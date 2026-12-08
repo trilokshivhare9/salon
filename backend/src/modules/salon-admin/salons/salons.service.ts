@@ -16,7 +16,8 @@ import * as bcrypt from 'bcrypt';
 import * as crypto from 'crypto';
 import { DateTime } from 'luxon';
 import { TimeUtility } from '../../../common/utils/time.utility';
-import { AdminRole, SalonStatus, StylistStatus, ServiceStatus, DayOfWeek, AppointmentStatus } from '@prisma/client';
+import { SalonCodeUtility } from '../../../common/utils/salon-code.utility';
+import { AdminRole, SalonStatus, StylistStatus, ServiceStatus, DayOfWeek, AppointmentStatus, WhatsAppMode } from '@prisma/client';
 import { WhatsAppService } from '../../channels/whatsapp/whatsapp.service';
 import { AppointmentsService } from '../appointments/appointments.service';
 
@@ -43,7 +44,7 @@ export class SalonsService {
           select: { id: true, name: true, email: true, phone: true },
         },
         whatsappAccount: {
-          select: { id: true, phoneNumberId: true, isActive: true },
+          select: { id: true, mode: true, phoneNumberId: true, displayPhoneNumber: true, isActive: true },
         },
         _count: {
           select: {
@@ -57,9 +58,21 @@ export class SalonsService {
       orderBy: { createdAt: 'desc' },
     });
 
-    const totalSalons = salons.length;
-    const activeSalons = salons.filter((s) => s.status === SalonStatus.ACTIVE).length;
-    const totalAppointments = salons.reduce((sum, s) => sum + s._count.appointments, 0);
+    const enrichedSalons = await Promise.all(
+      salons.map(async (s) => {
+        const waInfo = await this.whatsAppService.buildSalonWhatsAppBookingUrl(s);
+        return {
+          ...s,
+          whatsappMode: waInfo.mode,
+          whatsappBookingUrl: waInfo.whatsappBookingUrl,
+          whatsappDisplayPhoneNumber: waInfo.displayPhoneNumber,
+        };
+      }),
+    );
+
+    const totalSalons = enrichedSalons.length;
+    const activeSalons = enrichedSalons.filter((s) => s.status === SalonStatus.ACTIVE).length;
+    const totalAppointments = enrichedSalons.reduce((sum, s) => sum + s._count.appointments, 0);
 
     return {
       stats: {
@@ -67,7 +80,81 @@ export class SalonsService {
         activeSalons,
         totalAppointments,
       },
-      salons,
+      salons: enrichedSalons,
+    };
+  }
+
+  private normalizeSalonCode(raw: string): string {
+    return SalonCodeUtility.normalize(raw);
+  }
+
+  private async generateUniqueSalonCode(name: string): Promise<string> {
+    const clean = this.normalizeSalonCode(name);
+    let prefix = clean.slice(0, 5);
+    if (prefix.length < 3) {
+      prefix = (prefix || 'SLON').padEnd(3, 'X');
+    }
+
+    let index = 1;
+    let code = `${prefix}${String(index).padStart(2, '0')}`;
+    while (
+      SalonCodeUtility.isReserved(code) ||
+      (await this.prisma.salon.findUnique({ where: { salonCode: code } }))
+    ) {
+      index++;
+      code = `${prefix}${String(index).padStart(2, '0')}`;
+    }
+
+    return code;
+  }
+
+  async suggestSalonCode(name: string) {
+    if (!name || name.trim().length < 2) {
+      throw new BadRequestException('Salon name must be at least 2 characters.');
+    }
+    const suggestedCode = await this.generateUniqueSalonCode(name);
+    return {
+      suggestedCode,
+      available: true,
+    };
+  }
+
+  async getCentralWhatsAppInfo() {
+    const cfg = this.whatsAppService.getCentralWhatsAppConfig();
+    const resolvedDigits = await this.whatsAppService.resolveCentralDisplayPhone().catch(() => '');
+    return {
+      phoneNumberId: cfg.phoneNumberId || null,
+      displayPhoneNumber: cfg.displayPhone || (resolvedDigits ? `+${resolvedDigits}` : null),
+    };
+  }
+
+  async checkSalonCodeAvailability(rawCode: string) {
+    const code = this.normalizeSalonCode(rawCode);
+    if (!code || !SalonCodeUtility.isValidFormat(code)) {
+      return {
+        code,
+        available: false,
+        reason: 'Salon code must be 3-20 uppercase letters or digits (A-Z, 0-9).',
+      };
+    }
+
+    if (SalonCodeUtility.isReserved(code)) {
+      return {
+        code,
+        available: false,
+        reason: 'This keyword is reserved by the WhatsApp bot.',
+      };
+    }
+
+    const existing = await this.prisma.salon.findUnique({
+      where: { salonCode: code },
+      select: { id: true },
+    });
+
+    return {
+      code,
+      available: !existing,
+      reason: existing ? `Salon code "${code}" is already taken.` : undefined,
     };
   }
 
@@ -176,7 +263,11 @@ export class SalonsService {
     const platformPhoneId =
       this.configService.get<string>('whatsapp.phoneNumberId') ||
       process.env.WHATSAPP_PHONE_NUMBER_ID ||
-      '1266237649907696';
+      '';
+
+    if (!platformPhoneId) {
+      throw new BadRequestException('WHATSAPP_PHONE_NUMBER_ID is not configured in server environment.');
+    }
 
     // Probe the active Meta Cloud API Phone Number ID
     let metaPhone: any = null;
@@ -226,20 +317,55 @@ export class SalonsService {
       );
     }
 
-    // 2. Uniqueness check & Live Meta Verification: WhatsApp Phone ID (if provided)
-    let waId = dto.whatsappPhoneNumberId?.trim() || null;
-    if (waId) {
-      // Verify against Meta Graph API in real-time
-      await this.verifyMetaPhoneNumberId(waId);
+    // 2. Determine WhatsApp Mode (SHARED central number by default; DEDICATED only when explicitly linked)
+    const waId = dto.whatsappPhoneNumberId?.trim() || null;
+    const waMode =
+      dto.whatsappMode === 'DEDICATED' || Boolean(waId)
+        ? WhatsAppMode.DEDICATED
+        : WhatsAppMode.SHARED;
 
-      const existingWa = await this.prisma.whatsAppAccount.findUnique({
-        where: { phoneNumberId: waId },
+    if (waMode === WhatsAppMode.DEDICATED && !waId) {
+      throw new BadRequestException('Meta WhatsApp Phone Number ID is required for DEDICATED mode.');
+    }
+
+    let metaVerifiedDisplay: string | null = null;
+    if (waMode === WhatsAppMode.DEDICATED && waId) {
+      const metaCheck = await this.verifyMetaPhoneNumberId(waId);
+      metaVerifiedDisplay = metaCheck.displayPhoneNumber || null;
+
+      const existingWa = await this.prisma.whatsAppAccount.findFirst({
+        where: { phoneNumberId: waId, mode: WhatsAppMode.DEDICATED },
       });
       if (existingWa) {
         throw new ConflictException(
           `Meta WhatsApp Phone Number ID '${waId}' is already linked to another salon.`,
         );
       }
+    }
+
+    // 2B. Resolve & validate uppercase Salon Code
+    let salonCode: string;
+    if (dto.salonCode) {
+      salonCode = this.normalizeSalonCode(dto.salonCode);
+      if (!SalonCodeUtility.isValidFormat(salonCode)) {
+        throw new BadRequestException(
+          'Salon code must be 3-20 uppercase alphanumeric characters (A-Z, 0-9).',
+        );
+      }
+      if (SalonCodeUtility.isReserved(salonCode)) {
+        throw new BadRequestException(
+          `Salon code '${salonCode}' is a reserved WhatsApp bot keyword. Please choose another code.`,
+        );
+      }
+      const existingCode = await this.prisma.salon.findUnique({
+        where: { salonCode },
+        select: { id: true },
+      });
+      if (existingCode) {
+        throw new ConflictException(`Salon code '${salonCode}' is already taken.`);
+      }
+    } else {
+      salonCode = await this.generateUniqueSalonCode(dto.name);
     }
 
     // 3. Operating hours validation
@@ -273,6 +399,7 @@ export class SalonsService {
           createdByAdminId: superAdminId,
           name: dto.name.trim(),
           slug,
+          salonCode,
           phone,
           email,
           address: dto.address?.trim() || null,
@@ -378,14 +505,27 @@ export class SalonsService {
         }
       }
 
-      // 4. Configure WhatsApp Meta Account if waId is present
-      if (waId) {
+      // 4. Configure WhatsApp Account (SHARED default reads .env dynamically; DEDICATED stores own IDs)
+      const dedicatedDisplay = dto.whatsappDisplayPhoneNumber || metaVerifiedDisplay || null;
+      if (waMode === WhatsAppMode.DEDICATED && waId) {
         await tx.whatsAppAccount.create({
           data: {
             salonId: salon.id,
+            mode: WhatsAppMode.DEDICATED,
             phoneNumberId: waId,
+            displayPhoneNumber: dedicatedDisplay,
             accessTokenEncrypted: 'system_managed',
             webhookVerifyToken: 'salon_webhook_verify_token_mvp',
+            isActive: true,
+          },
+        });
+      } else {
+        await tx.whatsAppAccount.create({
+          data: {
+            salonId: salon.id,
+            mode: WhatsAppMode.SHARED,
+            phoneNumberId: null,
+            displayPhoneNumber: null,
             isActive: true,
           },
         });
@@ -411,6 +551,7 @@ export class SalonsService {
         id: salon.id,
         name: salon.name,
         slug: salon.slug,
+        salonCode: salon.salonCode,
         ownerName: dto.ownerName,
         email,
         phone,
@@ -425,11 +566,27 @@ export class SalonsService {
         closeTime,
         status: salon.status,
         bookingUrl: `/#book/${salon.slug}`,
+        whatsappMode: waMode,
+        whatsappPhoneNumberId: waMode === WhatsAppMode.DEDICATED ? waId : null,
+        whatsappDisplayPhoneNumber: waMode === WhatsAppMode.DEDICATED ? dedicatedDisplay : null,
         stylistsCount: 0,
         servicesCount: 0,
-        whatsappPhoneNumberId: waId,
       };
     }, { maxWait: 15000, timeout: 35000 });
+
+    const waLinkInfo = await this.whatsAppService.buildSalonWhatsAppBookingUrl({
+      salonCode: created.salonCode,
+      slug: created.slug,
+      whatsappAccount: {
+        mode: created.whatsappMode,
+        displayPhoneNumber: created.whatsappDisplayPhoneNumber,
+      },
+    });
+    const createdWithWa = {
+      ...created,
+      whatsappDisplayPhoneNumber: waLinkInfo.displayPhoneNumber,
+      whatsappBookingUrl: waLinkInfo.whatsappBookingUrl,
+    };
 
     // 5. Automatically dispatch Welcome WhatsApp Notification with Owner Credentials
     try {
@@ -438,6 +595,9 @@ export class SalonsService {
         process.env.FRONTEND_URL ||
         'http://localhost:8080';
       const portalUrl = `${frontendUrl}/#login`;
+      const waBookingLine = createdWithWa.whatsappBookingUrl
+        ? `\n💬 *WhatsApp Booking Link:* ${createdWithWa.whatsappBookingUrl}`
+        : '';
 
       const welcomeMessage =
         `🎉 *Welcome to StyleSlot!*
@@ -445,9 +605,10 @@ export class SalonsService {
 Your salon *${dto.name.trim()}* has been successfully registered.
 
 Here are your salon owner login credentials:
+🏷️ *Salon Code:* ${createdWithWa.salonCode}
 📱 *Login Mobile:* ${phone}
 🔑 *Password:* ${dto.password}
-🌐 *Portal URL:* ${portalUrl}
+🌐 *Portal URL:* ${portalUrl}${waBookingLine}
 
 👉 Please login at the link above using your mobile number and password to set up your stylists, services, and live bookings!`;
 
@@ -455,7 +616,7 @@ Here are your salon owner login credentials:
       await this.whatsAppService.sendMetaMessage(
         phone,
         { textBody: welcomeMessage },
-        waId || undefined,
+        waMode === WhatsAppMode.DEDICATED ? waId || undefined : undefined,
         created.id,
       );
       this.logger.log(`[SalonsService] ✅ Onboarding WhatsApp message sent to ${phone}`);
@@ -465,7 +626,7 @@ Here are your salon owner login credentials:
       );
     }
 
-    return created;
+    return createdWithWa;
   }
 
   async linkSalonWhatsAppAccount(salonId: string, phoneNumberId: string) {
@@ -476,9 +637,9 @@ Here are your salon owner login credentials:
     const metaCheck = await this.verifyMetaPhoneNumberId(phoneNumberId);
     const waId = phoneNumberId.trim();
 
-    // 2. Check if another salon is already using this phone ID
-    const existingWa = await this.prisma.whatsAppAccount.findUnique({
-      where: { phoneNumberId: waId },
+    // 2. Check if another dedicated salon is already using this phone ID
+    const existingWa = await this.prisma.whatsAppAccount.findFirst({
+      where: { phoneNumberId: waId, mode: WhatsAppMode.DEDICATED },
     });
     if (existingWa && existingWa.salonId !== salonId) {
       throw new ConflictException(`Meta WhatsApp Phone Number ID '${waId}' is already linked to another salon.`);
@@ -488,19 +649,25 @@ Here are your salon owner login credentials:
     const account = await this.prisma.whatsAppAccount.upsert({
       where: { salonId },
       update: {
+        mode: WhatsAppMode.DEDICATED,
         phoneNumberId: waId,
+        displayPhoneNumber: metaCheck.displayPhoneNumber || null,
         accessTokenEncrypted: 'system_managed',
         webhookVerifyToken: 'salon_webhook_verify_token_mvp',
         isActive: true,
       },
       create: {
         salonId,
+        mode: WhatsAppMode.DEDICATED,
         phoneNumberId: waId,
+        displayPhoneNumber: metaCheck.displayPhoneNumber || null,
         accessTokenEncrypted: 'system_managed',
         webhookVerifyToken: 'salon_webhook_verify_token_mvp',
         isActive: true,
       },
     });
+
+    this.whatsAppService.invalidateAccountCache(salonId);
 
     return {
       success: true,
@@ -668,9 +835,10 @@ Here are your salon owner login credentials:
     const salon = await this.prisma.salon.findUnique({ where: { id: salonId } });
     if (!salon) throw new NotFoundException('Salon not found.');
 
-    return this.prisma.whatsAppAccount.upsert({
+    const updated = await this.prisma.whatsAppAccount.upsert({
       where: { salonId },
       update: {
+        mode: WhatsAppMode.DEDICATED,
         phoneNumberId: dto.phoneNumberId,
         wabaId: dto.wabaId,
         accessTokenEncrypted: dto.accessToken || 'system_managed',
@@ -679,6 +847,7 @@ Here are your salon owner login credentials:
       },
       create: {
         salonId,
+        mode: WhatsAppMode.DEDICATED,
         phoneNumberId: dto.phoneNumberId,
         wabaId: dto.wabaId,
         accessTokenEncrypted: dto.accessToken || 'system_managed',
@@ -686,6 +855,8 @@ Here are your salon owner login credentials:
         isActive: true,
       },
     });
+    this.whatsAppService.invalidateAccountCache(salonId);
+    return updated;
   }
 
   // -------------------------------------------------------------
@@ -696,6 +867,9 @@ Here are your salon owner login credentials:
       where: { id: salonId },
       include: {
         workingHours: { orderBy: { dayOfWeek: 'asc' } },
+        whatsappAccount: {
+          select: { id: true, mode: true, phoneNumberId: true, displayPhoneNumber: true, isActive: true },
+        },
         _count: {
           select: {
             stylists: true,
@@ -711,7 +885,13 @@ Here are your salon owner login credentials:
       throw new NotFoundException('Salon not found.');
     }
 
-    return salon;
+    const waInfo = await this.whatsAppService.buildSalonWhatsAppBookingUrl(salon);
+    return {
+      ...salon,
+      whatsappMode: waInfo.mode,
+      whatsappBookingUrl: waInfo.whatsappBookingUrl,
+      whatsappDisplayPhoneNumber: waInfo.displayPhoneNumber,
+    };
   }
 
   async updateSalonProfile(salonId: string, dto: UpdateSalonDto) {

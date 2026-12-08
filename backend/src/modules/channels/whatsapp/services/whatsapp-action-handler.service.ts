@@ -6,6 +6,8 @@ import { WhatsAppSessionService, BookingLifecycleStage } from './whatsapp-sessio
 import { WhatsAppService } from '../whatsapp.service';
 import { ConversationState, AppointmentStatus } from '@prisma/client';
 import { TimeUtility } from '../../../../common/utils/time.utility';
+import { PhoneUtility } from '../../../../common/utils/phone.utility';
+import { SalonCodeUtility } from '../../../../common/utils/salon-code.utility';
 import { ActionContext, ActionResult } from '../actions/shared/action-context';
 import { ActionUtils } from '../actions/shared/action-utils';
 import { CatalogCacheService } from '../actions/shared/catalog-cache.service';
@@ -111,8 +113,10 @@ export class WhatsAppActionHandlerService {
     trace: { conversationId?: string; loadedState?: ConversationState },
   ): Promise<{ replyMessage: string; state: ConversationState; metadata?: any }> {
     const cleanNumber = this.sender.cleanPhone(customerPhone);
-    const input = (interactiveId || messageText || '').trim();
+    const unwrapped = ActionUtils.unwrapScopedButtonId(interactiveId);
+    const input = (unwrapped.rawInput || messageText || '').trim();
     const normalizedInput = input.toLowerCase();
+    const explicitAppointmentId = unwrapped.appointmentId;
 
     // 1. Fetch Salon Details & Active Services/Staff from Catalog Cache
     const salon: any = await this.catalogCache.getCachedSalon(salonId);
@@ -206,7 +210,25 @@ export class WhatsAppActionHandlerService {
     let targetAppointment: any = null;
     let pendingAppointment: any = null;
 
-    if (conversation.activeAppointmentId) {
+    if (explicitAppointmentId) {
+      const explicitAppt = await this.prisma.appointment.findUnique({
+        where: { id: explicitAppointmentId },
+        include: { service: true, stylist: true, salonUser: true },
+      });
+      if (
+        explicitAppt &&
+        explicitAppt.salonId === salonId &&
+        explicitAppt.salonUser?.userId === user.id
+      ) {
+        if (explicitAppt.status === AppointmentStatus.PENDING_ACCEPTANCE) {
+          pendingAppointment = explicitAppt;
+        } else {
+          targetAppointment = explicitAppt;
+        }
+      }
+    }
+
+    if (!targetAppointment && !pendingAppointment && conversation.activeAppointmentId) {
       targetAppointment = await this.prisma.appointment.findUnique({
         where: { id: conversation.activeAppointmentId },
         include: { service: true, stylist: true },
@@ -320,10 +342,75 @@ export class WhatsAppActionHandlerService {
       activeAppointment = targetAppointment;
     }
 
-    // 6. Global Priority 1: Main Menu, Greetings & Salon Info
+    // 6. Global Priority 1: Main Menu, Greetings, Strict Salon Code Switch Validation & Salon Info
+    const hasInteractiveId = Boolean(interactiveId);
+    const explicitCmd = !hasInteractiveId
+      ? SalonCodeUtility.parseExplicitCommand(input)
+      : { matched: false, code: '' };
+    const currentSalonCode = (salon?.salonCode || '').toUpperCase();
+
+    if (explicitCmd.matched) {
+      const requestedCode = explicitCmd.code;
+      if (!currentSalonCode || requestedCode !== currentSalonCode) {
+        const targetSalon = requestedCode
+          ? await this.prisma.salon.findFirst({
+              where: { salonCode: { equals: requestedCode, mode: 'insensitive' } },
+            })
+          : null;
+
+        if (!targetSalon) {
+          const notFoundReply =
+            `❌ *Salon Code Not Found*\n\nWe could not find any salon with code *${requestedCode || input}*.\n\n` +
+            `Please check your *Salon Code* (e.g. *GLAMO01*) and reply again.`;
+          await this.sendMessage(cleanNumber, { textBody: notFoundReply }, phoneNumberId, salonId);
+          return { replyMessage: notFoundReply, state: conversation.state };
+        }
+
+        if (targetSalon.status !== 'ACTIVE') {
+          const inactiveReply =
+            `⚠️ *${targetSalon.name}* (#${targetSalon.salonCode}) is currently inactive/under setup.\n\n` +
+            `Please reply with another active *Salon Code* to book.`;
+          await this.sendMessage(cleanNumber, { textBody: inactiveReply }, phoneNumberId, salonId);
+          return { replyMessage: inactiveReply, state: conversation.state };
+        }
+
+        if (targetSalon.id !== salonId) {
+          const lockingAppt = await ActionUtils.findActiveBookingLock(this.prisma, user.id, targetSalon.id);
+          if (lockingAppt) {
+            const lockReply = this.templates.buildSalonSwitchLockedReply(lockingAppt, targetSalon.name);
+            await this.sendMessage(cleanNumber, lockReply, phoneNumberId, lockingAppt.salonId || salonId);
+            return { replyMessage: lockReply.bodyText, state: conversation.state };
+          }
+
+          const canonicalPhone = PhoneUtility.normalizeToE164(cleanNumber);
+          if (canonicalPhone) {
+            await this.prisma.user
+              .updateMany({
+                where: { id: user.id },
+                data: { lastActiveSalonId: targetSalon.id },
+              })
+              .catch(() => {});
+          }
+          return this.handleIncomingAction(targetSalon.id, customerPhone, 'Hi', undefined, phoneNumberId, senderName);
+        }
+      }
+    }
+
+    const isFreeTextInputState =
+      conversation.state === ConversationState.COLLECT_NAME ||
+      conversation.state === ConversationState.QUICK_BOOK_CODE;
+
+    const matchesCurrentSalonCode =
+      Boolean(currentSalonCode) &&
+      ((explicitCmd.matched && explicitCmd.code === currentSalonCode) ||
+        (!hasInteractiveId &&
+          !isFreeTextInputState &&
+          SalonCodeUtility.parseStandaloneCode(input) === currentSalonCode));
+
     const isGreetingOrReset =
       [WhatsAppButtonId.MENU, WhatsAppButtonId.START, 'hi', 'hello', 'hey', 'start', 'menu', 'restart', 'reset'].includes(normalizedInput) ||
-      ['hi', 'hello', 'hey', 'start', 'menu'].some((kw) => normalizedInput === kw || normalizedInput.startsWith('hi ') || normalizedInput.startsWith('hello '));
+      ['hi', 'hello', 'hey', 'start', 'menu'].some((kw) => normalizedInput === kw || normalizedInput.startsWith('hi ') || normalizedInput.startsWith('hello ')) ||
+      matchesCurrentSalonCode;
 
     if (isGreetingOrReset) {
       await this.session.updateConversationState(
@@ -374,12 +461,52 @@ export class WhatsAppActionHandlerService {
       activeAppointment,
       targetAppointment,
       pendingAppointment,
+      explicitAppointmentId,
       phoneNumberId,
       senderName,
       tz,
     };
 
-    // 7. Global Priority 2: Stale Recovery Actions (Check Last Booking & Resume Draft)
+    // 7. Cross-Salon Active-Booking Front-Door Guard (protects DEDICATED numbers & stale funnel buttons)
+    const isNewBookingAttempt =
+      [
+        WhatsAppButtonId.BOOK,
+        WhatsAppButtonId.BOOK_NOW,
+        WhatsAppButtonId.NEW_BOOKING,
+        WhatsAppButtonId.QUICK_BOOK,
+        WhatsAppButtonId.SERVICES,
+        WhatsAppButtonId.RESUME_BOOKING,
+        WhatsAppButtonId.CONFIRM_QUICK,
+        WhatsAppButtonId.CONFIRM_YES,
+        WhatsAppButtonId.CONFIRM,
+        'quick_book_confirm',
+        'btn_confirm_quick',
+        'btn_resume_booking',
+      ].includes(input) ||
+      input.startsWith('cat_') ||
+      input.startsWith('svc_') ||
+      input.startsWith('staff_') ||
+      input.startsWith('date_') ||
+      input.startsWith('slot_') ||
+      input.startsWith('window_') ||
+      input.startsWith('gender_select_');
+
+    if (!activeAppointment && !pendingAppointment && isNewBookingAttempt) {
+      const crossSalonLock = await ActionUtils.findActiveBookingLock(this.prisma, user.id, salonId);
+      if (crossSalonLock) {
+        await this.session.updateConversationState(
+          conversation.id,
+          ConversationState.START,
+          null,
+          ActionUtils.getClearDraftData(),
+        );
+        const lockReply = this.templates.buildSalonSwitchLockedReply(crossSalonLock, salon.name);
+        await this.sendMessage(cleanNumber, lockReply, phoneNumberId, salonId);
+        return { replyMessage: lockReply.bodyText, state: ConversationState.START };
+      }
+    }
+
+    // 7B. Global Priority 2: Stale Recovery Actions (Check Last Booking & Resume Draft)
     if (
       input === WhatsAppButtonId.CHECK_LAST_BOOKING ||
       input === 'btn_last_booking' ||

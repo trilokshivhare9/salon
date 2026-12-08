@@ -138,7 +138,13 @@ export class CustomersService {
     });
 
     // Notify customer via WhatsApp that their account has been unblocked by the Salon Owner
-    if (salonUser.user?.phone && salonUser.salon?.whatsappAccount?.phoneNumberId) {
+    const canNotifyUnblock =
+      salonUser.user?.phone &&
+      (typeof (this.whatsAppService as any).canSendForSalon === 'function'
+        ? (this.whatsAppService as any).canSendForSalon(salonUser.salon)
+        : Boolean(salonUser.salon?.whatsappAccount?.phoneNumberId || process.env.WHATSAPP_PHONE_NUMBER_ID));
+
+    if (canNotifyUnblock) {
       const message = `🎉 *ACCOUNT UNBLOCKED!*
 
 Hi *${salonUser.user.name || 'Customer'}*, your appointment booking access has been restored by *${salonUser.salon.name}*!
@@ -152,7 +158,7 @@ You can now book appointment slots again anytime via WhatsApp.`;
           interactiveType: 'button',
           buttons: [{ id: 'btn_start', title: '📅 Book Appointment' }],
         },
-        salonUser.salon.whatsappAccount.phoneNumberId,
+        salonUser.salon?.whatsappAccount?.phoneNumberId || undefined,
         salonId,
       ).catch(() => {});
     }
@@ -211,12 +217,15 @@ You can now book appointment slots again anytime via WhatsApp.`;
     }
 
     // Notify customer via WhatsApp if they were previously blocked and are now unblocked
-    if (
+    const canNotifyStrikesUnblock =
       salonUser.isBookingBlocked &&
       !updated.isBookingBlocked &&
       salonUser.user?.phone &&
-      salonUser.salon?.whatsappAccount?.phoneNumberId
-    ) {
+      (typeof (this.whatsAppService as any).canSendForSalon === 'function'
+        ? (this.whatsAppService as any).canSendForSalon(salonUser.salon)
+        : Boolean(salonUser.salon?.whatsappAccount?.phoneNumberId || process.env.WHATSAPP_PHONE_NUMBER_ID));
+
+    if (canNotifyStrikesUnblock) {
       const message = `🎉 *ACCOUNT UNBLOCKED!*\n\nHi *${salonUser.user.name || 'Customer'}*, your appointment booking access has been restored by *${salonUser.salon.name}*!\n\nYou can now book appointment slots again anytime via WhatsApp.`;
       await this.whatsAppService.sendMetaMessage(
         salonUser.user.phone,
@@ -225,7 +234,7 @@ You can now book appointment slots again anytime via WhatsApp.`;
           interactiveType: 'button',
           buttons: [{ id: 'btn_start', title: '📅 Book Appointment' }],
         },
-        salonUser.salon.whatsappAccount.phoneNumberId,
+        salonUser.salon?.whatsappAccount?.phoneNumberId || undefined,
         salonId,
       ).catch(() => {});
     }

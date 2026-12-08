@@ -7983,6 +7983,11 @@ export class SalonDashboard {
 
     // SECTION 5: WHATSAPP & GROWTH
     if (subtab === 'whatsapp') {
+      const waMode = profile.whatsappMode || 'SHARED';
+      const isDedicated = waMode === 'DEDICATED';
+      const salonCode = profile.salonCode || 'N/A';
+      const waBookingLink = profile.whatsappBookingUrl || '';
+
       return `
         <div class="settings-panel-card">
           <div class="settings-panel-header">
@@ -7992,13 +7997,13 @@ export class SalonDashboard {
               </div>
               <div>
                 <h3 class="settings-panel-title">WhatsApp Cloud API & Growth Tools</h3>
-                <p class="settings-panel-subtitle">Meta Cloud API service quota and customer conversation audit logs.</p>
+                <p class="settings-panel-subtitle">Meta Cloud API service quota, salon routing code, and audit logs.</p>
               </div>
             </div>
           </div>
 
           <div class="settings-panel-body" style="gap: 10px;">
-            <!-- Meta Quota Meter -->
+            <!-- Meta Quota & Mode Meter -->
             <div style="padding: 12px 14px; background: rgba(30, 41, 59, 0.45); border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 12px; display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px;">
               <div>
                 <div style="font-size: 0.72rem; color: #94a3b8; font-weight: 700; text-transform: uppercase;">Meta Free Service Quota</div>
@@ -8006,9 +8011,19 @@ export class SalonDashboard {
                 <div style="font-size: 0.72rem; color: #64748b; margin-top: 1px;">Resets on ${quotaReset}</div>
               </div>
               <div>
-                <div style="font-size: 0.72rem; color: #94a3b8; font-weight: 700; text-transform: uppercase;">Webhook Channel Status</div>
-                <div style="font-size: 1rem; font-weight: 700; color: #38bdf8; margin-top: 3px;">🟢 Live & Connected</div>
-                <div style="font-size: 0.72rem; color: #64748b; margin-top: 1px;">Meta Cloud API v21.0</div>
+                <div style="font-size: 0.72rem; color: #94a3b8; font-weight: 700; text-transform: uppercase;">WhatsApp Channel &amp; Code</div>
+                <div style="font-size: 0.96rem; font-weight: 700; color: ${isDedicated ? '#c084fc' : '#34d399'}; margin-top: 3px;">
+                  ${isDedicated ? '👑 Dedicated WhatsApp Bot' : '⚡ Central Shared Bot'}
+                </div>
+                <div style="font-size: 0.75rem; color: #cbd5e1; margin-top: 2px;">
+                  Salon Code: <code style="color: #e9d5ff; font-weight: 800;">${salonCode}</code>
+                  ${isDedicated && profile.whatsappDisplayPhoneNumber ? ` • <code>${profile.whatsappDisplayPhoneNumber}</code>` : ''}
+                </div>
+                ${waBookingLink ? `
+                  <div style="font-size: 0.72rem; margin-top: 4px; word-break: break-all;">
+                    <a href="${waBookingLink}" target="_blank" style="color: #38bdf8;">${waBookingLink}</a>
+                  </div>
+                ` : ''}
               </div>
             </div>
 

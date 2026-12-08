@@ -326,12 +326,17 @@ export class CancellationService {
       where: { id: salonId },
       include: { whatsappAccount: true },
     });
-    if (!salon?.whatsappAccount?.phoneNumberId) return;
+    const canSendWa =
+      salon &&
+      (typeof (this.whatsappService as any)?.canSendForSalon === 'function'
+        ? (this.whatsappService as any).canSendForSalon(salon)
+        : Boolean(salon.whatsappAccount?.phoneNumberId || process.env.WHATSAPP_PHONE_NUMBER_ID));
+    if (!salon || !canSendWa) return;
 
     const userPhone = appointment.salonUser?.user?.phone;
     if (!userPhone) return;
 
-    const phoneNumberId = salon.whatsappAccount.phoneNumberId;
+    const phoneNumberId = salon.whatsappAccount?.phoneNumberId || undefined;
     const tz = salon.timezone || 'Asia/Kolkata';
     const userName = appointment.salonUser?.user?.name || 'Customer';
     const timeStr = TimeUtility.formatTime12h(appointment.startAt, tz);

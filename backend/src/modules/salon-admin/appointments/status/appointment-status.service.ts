@@ -179,11 +179,19 @@ export class AppointmentStatusService {
         const userPhone = updated.salonUser?.user?.phone;
         const userName = updated.salonUser?.user?.name || 'Customer';
 
-        if (!salon || !userPhone || !salon.whatsappAccount?.phoneNumberId || !this.whatsappService) {
+        const canSendWa =
+          salon &&
+          userPhone &&
+          this.whatsappService &&
+          (typeof (this.whatsappService as any).canSendForSalon === 'function'
+            ? (this.whatsappService as any).canSendForSalon(salon)
+            : Boolean(salon.whatsappAccount?.phoneNumberId || process.env.WHATSAPP_PHONE_NUMBER_ID));
+
+        if (!canSendWa) {
           return;
         }
 
-        const phoneNumberId = salon.whatsappAccount.phoneNumberId;
+        const phoneNumberId = salon.whatsappAccount?.phoneNumberId || undefined;
         const tz = salon.timezone || 'Asia/Kolkata';
 
         if (dto.status === AppointmentStatus.CHECKED_IN) {
@@ -294,7 +302,14 @@ export class AppointmentStatusService {
       if (peer?.name) stylistDisplayName = peer.name;
     }
 
-    if (userPhone && salon.whatsappAccount?.phoneNumberId && this.whatsappService) {
+    const canSendProposal =
+      userPhone &&
+      this.whatsappService &&
+      (typeof (this.whatsappService as any).canSendForSalon === 'function'
+        ? (this.whatsappService as any).canSendForSalon(salon)
+        : Boolean(salon.whatsappAccount?.phoneNumberId || process.env.WHATSAPP_PHONE_NUMBER_ID));
+
+    if (canSendProposal && this.whatsappService) {
       const proposalPayload = this.templates!.buildRescheduleProposalPrompt({
         salonName: salon.name,
         customerName: appointment.salonUser?.user?.name || 'Customer',
@@ -307,9 +322,9 @@ export class AppointmentStatusService {
       await this.whatsappService.sendMetaMessage(
         userPhone,
         proposalPayload,
-        salon.whatsappAccount.phoneNumberId,
+        salon.whatsappAccount?.phoneNumberId || undefined,
         salonId,
-      ).catch(() => { });
+      ).catch((err) => { });
     }
 
     return formatted;

@@ -3,12 +3,14 @@ import { ApiClient, formatTime12h } from './api.js';
 export class WhatsAppSimulator {
   constructor(containerId) {
     this.container = document.getElementById(containerId);
+    this.routingMode = 'central';
     this.currentSalonSlug = 'glamour-studio';
     this.customerPhone = '+919811122233';
+    this.activeBotLabel = 'Central Shared WhatsApp Bot';
     this.messages = [
       {
         sender: 'bot',
-        text: '👋 *Welcome to Glamour Studio & Lounge!*\n\nHow can we help you today?\n\n*1.* 📅 Book an Appointment\n*2.* ✂️ View Services Menu\n*3.* 📍 Salon Address & Timings\n\n_Reply with *1*, *2*, or *3* to continue._',
+        text: '👋 *StyleSlot Central WhatsApp Simulator*\n\nType *Hi* to test brand-new customer onboarding, or send *Hi_YOURCODE* / your *Salon Code* (e.g. *GLAMO01*) to connect & switch salons.',
         time: 'Just now',
       },
     ];
@@ -19,6 +21,7 @@ export class WhatsAppSimulator {
   }
 
   render() {
+    const isCentral = this.routingMode === 'central';
     this.container.innerHTML = `
       <div style="max-width: 500px; margin: 20px auto; padding: 0 12px;">
         <!-- Salon & Phone Config Controls -->
@@ -29,14 +32,23 @@ export class WhatsAppSimulator {
           </div>
           <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px;">
             <div>
-              <label style="font-size: 0.75rem; color: var(--text-muted);">Target Salon Slug</label>
-              <input type="text" class="form-control" id="sim-salon-slug" value="${this.currentSalonSlug}" style="padding: 6px 10px; font-size: 0.85rem;" />
+              <label style="font-size: 0.75rem; color: var(--text-muted);">Routing Mode</label>
+              <select class="form-control" id="sim-routing-mode" style="padding: 6px 10px; font-size: 0.85rem;">
+                <option value="central" ${isCentral ? 'selected' : ''}>⚡ Central Code Routing</option>
+                <option value="direct" ${!isCentral ? 'selected' : ''}>🎯 Direct Salon Slug</option>
+              </select>
             </div>
             <div>
               <label style="font-size: 0.75rem; color: var(--text-muted);">Customer Phone</label>
               <input type="tel" class="form-control" id="sim-customer-phone" value="${this.customerPhone}" style="padding: 6px 10px; font-size: 0.85rem;" />
             </div>
           </div>
+          ${!isCentral ? `
+            <div style="margin-top: 8px;">
+              <label style="font-size: 0.75rem; color: var(--text-muted);">Target Salon Slug</label>
+              <input type="text" class="form-control" id="sim-salon-slug" value="${this.currentSalonSlug}" style="padding: 6px 10px; font-size: 0.85rem;" />
+            </div>
+          ` : ''}
         </div>
 
         <!-- WhatsApp Phone Mockup Frame -->
@@ -47,7 +59,7 @@ export class WhatsAppSimulator {
               ✂️
             </div>
             <div style="flex: 1;">
-              <div style="font-weight: 700; color: #e9edef; font-size: 0.95rem;" id="sim-display-name">Glamour Studio Bot</div>
+              <div style="font-weight: 700; color: #e9edef; font-size: 0.95rem;" id="sim-display-name">${this.activeBotLabel}</div>
               <div style="font-size: 0.75rem; color: #25D366;">● Official WhatsApp Business</div>
             </div>
             <button class="btn btn-secondary btn-sm" id="btn-reset-chat" style="padding: 4px 8px; font-size: 0.75rem;">Reset</button>
@@ -112,18 +124,37 @@ export class WhatsAppSimulator {
     });
     this.render();
 
+    const modeEl = document.getElementById('sim-routing-mode');
+    if (modeEl) this.routingMode = modeEl.value;
+    const isCentral = this.routingMode === 'central';
     const slug = document.getElementById('sim-salon-slug')?.value || this.currentSalonSlug;
+    this.currentSalonSlug = slug;
     const phone = document.getElementById('sim-customer-phone')?.value || this.customerPhone;
+    this.customerPhone = phone;
 
     try {
       const res = await ApiClient.request('/whatsapp/simulate', {
         method: 'POST',
-        body: JSON.stringify({
-          salonSlug: slug,
-          customerPhone: phone,
-          messageText: msgText,
-        }),
+        body: JSON.stringify(
+          isCentral
+            ? {
+                useCentralRouting: true,
+                customerPhone: phone,
+                messageText: msgText,
+              }
+            : {
+                salonSlug: slug,
+                customerPhone: phone,
+                messageText: msgText,
+              },
+        ),
       });
+
+      if (res.routedSalonName) {
+        this.activeBotLabel = res.routedSalonCode
+          ? `${res.routedSalonName} (#${res.routedSalonCode})`
+          : res.routedSalonName;
+      }
 
       this.messages.push({
         sender: 'bot',
@@ -145,8 +176,18 @@ export class WhatsAppSimulator {
     const input = document.getElementById('sim-message-input');
     const sendBtn = document.getElementById('btn-send-msg');
     const resetBtn = document.getElementById('btn-reset-chat');
+    const modeSelect = document.getElementById('sim-routing-mode');
 
     input?.focus();
+
+    modeSelect?.addEventListener('change', () => {
+      this.routingMode = modeSelect.value;
+      this.activeBotLabel =
+        this.routingMode === 'central'
+          ? 'Central Shared WhatsApp Bot'
+          : `Direct: ${this.currentSalonSlug}`;
+      this.render();
+    });
 
     sendBtn?.addEventListener('click', () => {
       this.sendMessage(input.value);

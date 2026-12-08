@@ -42,6 +42,24 @@ export class SalonsController {
   }
 
   @Roles(AdminRole.SUPER_ADMIN)
+  @Get('platform/suggest-code')
+  async suggestSalonCode(@Query('name') name: string) {
+    return this.salonsService.suggestSalonCode(name);
+  }
+
+  @Roles(AdminRole.SUPER_ADMIN)
+  @Get('platform/check-code')
+  async checkSalonCode(@Query('code') code: string) {
+    return this.salonsService.checkSalonCodeAvailability(code);
+  }
+
+  @Roles(AdminRole.SUPER_ADMIN)
+  @Get('platform/central-whatsapp')
+  async getCentralWhatsAppInfo() {
+    return this.salonsService.getCentralWhatsAppInfo();
+  }
+
+  @Roles(AdminRole.SUPER_ADMIN)
   @Get('platform/:id/deactivation-preview')
   async getDeactivationPreview(@Param('id') salonId: string) {
     return this.salonsService.getDeactivationPreview(salonId);

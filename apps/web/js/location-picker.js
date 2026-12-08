@@ -14,7 +14,8 @@ export class LocationPicker {
   constructor(containerId, options = {}) {
     this.container = typeof containerId === 'string' ? document.getElementById(containerId) : containerId;
     this.options = {
-      defaultMode: 'search', // Default to search as requested by user
+      defaultMode: 'search', // Default to search unless overridden
+      allowedModes: ['search', 'gps', 'maps_pin', 'manual'],
       initialData: {},
       getCity: null,
       onChange: () => {},
@@ -24,7 +25,11 @@ export class LocationPicker {
       ...options,
     };
 
-    this.activeMode = this.options.defaultMode || 'search';
+    const allowed = Array.isArray(this.options.allowedModes) && this.options.allowedModes.length > 0
+      ? this.options.allowedModes
+      : ['search', 'gps', 'maps_pin', 'manual'];
+    this.allowedModes = allowed;
+    this.activeMode = allowed.includes(this.options.defaultMode) ? this.options.defaultMode : allowed[0];
     this.state = {
       address: this.options.initialData?.address || '',
       city: this.options.initialData?.city || '',
@@ -395,80 +400,164 @@ export class LocationPicker {
   // =========================================================================
   render() {
     const directionsUrl = this.getDirectionsUrl();
-    const hasCoordinates = this.state.latitude && this.state.longitude;
+    const hasCoordinates = Boolean(this.state.latitude && this.state.longitude);
     const activeCity = this.getActiveCity();
-    const isCompact = !!this.options.hideHeader;
+    const isCompact = Boolean(this.options.hideHeader);
+    const isTwoModeClean = this.allowedModes.length === 2 && this.allowedModes.includes('gps') && this.allowedModes.includes('manual');
+
+    const svgPin = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>`;
+    const svgEdit = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>`;
+    const svgTarget = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2"/><line x1="12" y1="2" x2="12" y2="5"/><line x1="12" y1="19" x2="12" y2="22"/><line x1="2" y1="12" x2="5" y2="12"/><line x1="19" y1="12" x2="22" y2="12"/></svg>`;
+    const svgExternal = `<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>`;
+
+    const tabDefs = [
+      { id: 'search', icon: '🔍', label: 'Search' },
+      { id: 'gps', icon: isTwoModeClean ? svgPin : '📍', label: 'Live Location' },
+      { id: 'maps_pin', icon: '🔗', label: 'Maps Link' },
+      { id: 'manual', icon: isTwoModeClean ? svgEdit : '✏️', label: 'Manual Address' },
+    ].filter((t) => this.allowedModes.includes(t.id));
+
+    if (isTwoModeClean) {
+      const isGps = this.activeMode === 'gps';
+      const gpsMsg = this.state.gpsStatus;
+      const isGpsErr = gpsMsg?.type === 'error';
+
+      this.container.innerHTML = `
+        <div class="location-picker-card" style="background: rgba(255,255,255,0.025); border: 1px solid rgba(255,255,255,0.09); border-radius: 12px; padding: 12px 14px;">
+          <!-- Clean Top Row: Label on Left + 2-Option Segmented Pill on Right -->
+          <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 10px;">
+            <label for="loc-address-input" style="font-size: 0.72rem; color: #cbd5e1; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; margin: 0;">
+              Shop Address &amp; Landmark *
+            </label>
+            <div class="loc-tab-grid" style="display: inline-grid; grid-template-columns: 1fr 1fr; gap: 3px; background: rgba(15, 23, 42, 0.85); border: 1px solid rgba(255, 255, 255, 0.1); border-radius: 8px; padding: 3px;">
+              ${tabDefs.map((t) => `
+                <button type="button" class="loc-tab-btn ${this.activeMode === t.id ? 'active' : ''}" data-mode="${t.id}" style="${this.getTabStyle(t.id)} padding: 5px 10px; font-size: 0.73rem;">
+                  <span style="display: inline-flex; align-items: center;">${t.icon}</span>
+                  <span>${t.label}</span>
+                </button>
+              `).join('')}
+            </div>
+          </div>
+
+          <!-- Compact Live Location Bar (Only shown in Live Location mode) -->
+          <div id="loc-panel-gps" style="display: ${isGps ? 'flex' : 'none'}; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding: 8px 10px; margin-bottom: 9px; border-radius: 9px; background: ${isGpsErr ? 'rgba(244,63,94,0.07)' : 'rgba(16,185,129,0.07)'}; border: 1px solid ${isGpsErr ? 'rgba(244,63,94,0.28)' : 'rgba(16,185,129,0.25)'};">
+            <div style="font-size: 0.74rem; color: ${isGpsErr ? '#fca5a5' : hasCoordinates ? '#6ee7b7' : '#cbd5e1'}; display: flex; align-items: center; gap: 6px; flex: 1; min-width: 170px;">
+              <span style="display: inline-flex; color: ${isGpsErr ? '#f87171' : '#34d399'}; flex-shrink: 0;">${svgTarget}</span>
+              <span>
+                ${this.state.isDetectingGps
+                  ? 'Reading GPS coordinates...'
+                  : (gpsMsg?.message
+                      ? gpsMsg.message
+                      : (hasCoordinates
+                          ? `GPS pinned (${this.state.latitude.toFixed(4)}, ${this.state.longitude.toFixed(4)})`
+                          : 'Use your current device GPS to auto-fill address'))}
+              </span>
+            </div>
+            <button type="button" id="btn-loc-detect-gps" class="btn" style="background: ${hasCoordinates ? 'rgba(16,185,129,0.18)' : 'linear-gradient(135deg, #10b981 0%, #059669 100%)'}; color: ${hasCoordinates ? '#6ee7b7' : '#fff'}; border: ${hasCoordinates ? '1px solid rgba(16,185,129,0.4)' : 'none'}; font-size: 0.74rem; font-weight: 700; padding: 6px 12px; border-radius: 7px; cursor: pointer; display: inline-flex; align-items: center; gap: 5px; white-space: nowrap;">
+              ${svgTarget}
+              <span>${this.state.isDetectingGps ? 'Detecting...' : (hasCoordinates ? 'Re-detect GPS' : 'Detect Live Location')}</span>
+            </button>
+          </div>
+
+          <!-- Address Input -->
+          ${this.options.hideCityInput ? `
+            <input type="text" class="form-control" id="loc-address-input" value="${(this.state.address || '').replace(/"/g, '&quot;')}" placeholder="e.g. Shop 12, Main Market, Near Rajwada" style="font-size: 0.84rem; height: 40px;" autocomplete="off" />
+          ` : `
+            <div style="display: grid; grid-template-columns: 2fr 1fr; gap: 10px;">
+              <input type="text" class="form-control" id="loc-address-input" value="${(this.state.address || '').replace(/"/g, '&quot;')}" placeholder="e.g. Shop 12, Main Market, Near Rajwada" style="font-size: 0.84rem; height: 40px;" autocomplete="off" />
+              <input type="text" class="form-control" id="loc-city-input" value="${(this.state.city || activeCity || '').replace(/"/g, '&quot;')}" placeholder="City" style="font-size: 0.84rem; height: 40px;" autocomplete="off" />
+            </div>
+          `}
+
+          <!-- Minimal Inline Route Verification Line -->
+          ${directionsUrl ? `
+            <div style="margin-top: 7px; display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 0.71rem; color: #94a3b8;">
+              <span style="display: inline-flex; align-items: center; gap: 5px; color: ${hasCoordinates ? '#34d399' : '#a5b4fc'};">
+                <span style="width: 6px; height: 6px; border-radius: 50%; background: ${hasCoordinates ? '#10b981' : '#8b5cf6'}; display: inline-block;"></span>
+                ${hasCoordinates
+                  ? `Exact GPS attached (${this.state.latitude.toFixed(4)}, ${this.state.longitude.toFixed(4)})`
+                  : 'Google Maps route link ready'}
+              </span>
+              <a href="${directionsUrl}" target="_blank" rel="noopener noreferrer" style="color: #c4b5fd; text-decoration: none; font-weight: 600; display: inline-flex; align-items: center; gap: 4px;">
+                <span>Preview Route</span>
+                ${svgExternal}
+              </a>
+            </div>
+          ` : ''}
+        </div>
+      `;
+
+      this.attachEventListeners();
+      return;
+    }
 
     this.container.innerHTML = `
-      <div class="location-picker-card" style="${isCompact ? 'margin-bottom: 0;' : 'background: rgba(255,255,255,0.025); border: 1px solid rgba(255,255,255,0.08); border-radius: 12px; padding: 12px; margin-bottom: 12px;'}">
+      <div class="location-picker-card" style="${isCompact ? 'margin-bottom: 0; background: rgba(255,255,255,0.02); border: 1px solid rgba(255,255,255,0.08); border-radius: 12px; padding: 12px;' : 'background: rgba(255,255,255,0.025); border: 1px solid rgba(255,255,255,0.08); border-radius: 12px; padding: 12px; margin-bottom: 12px;'}">
         
         ${!isCompact ? `
           <!-- Header & Mode Description (Only shown when not compact/embedded) -->
           <div style="margin-bottom: 10px;">
             <div style="font-weight: 700; font-size: 0.85rem; color: #fff; display: flex; align-items: center; gap: 6px;">
-              <span>📍</span> Shop Address & GPS Navigation
+              <span>📍</span> Shop Address &amp; Location
             </div>
             <div style="font-size: 0.72rem; color: var(--text-muted); margin-top: 1px;">
-              Powers free Google turn-by-turn navigation for clients.
+              Choose Live Location or enter the shop address manually.
             </div>
           </div>
         ` : ''}
 
-        <!-- Mode Selector Tabs (4-Segment Responsive Grid: Never Overflows) -->
-        <div class="loc-tab-grid" style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; background: rgba(15, 23, 42, 0.75); border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 9px; padding: 3px; margin-bottom: 8px;">
-          <button type="button" class="loc-tab-btn ${this.activeMode === 'search' ? 'active' : ''}" data-mode="search" style="${this.getTabStyle('search')}">
-            <span style="font-size: 0.8rem;">🔍</span>
-            <span>Search</span>
-          </button>
-          <button type="button" class="loc-tab-btn ${this.activeMode === 'gps' ? 'active' : ''}" data-mode="gps" style="${this.getTabStyle('gps')}">
-            <span style="font-size: 0.8rem;">📍</span>
-            <span>Live GPS</span>
-          </button>
-          <button type="button" class="loc-tab-btn ${this.activeMode === 'maps_pin' ? 'active' : ''}" data-mode="maps_pin" style="${this.getTabStyle('maps_pin')}">
-            <span style="font-size: 0.8rem;">🔗</span>
-            <span>Maps Link</span>
-          </button>
-          <button type="button" class="loc-tab-btn ${this.activeMode === 'manual' ? 'active' : ''}" data-mode="manual" style="${this.getTabStyle('manual')}">
-            <span style="font-size: 0.8rem;">✏️</span>
-            <span>Manual</span>
-          </button>
+        <!-- Mode Selector Tabs -->
+        <div class="loc-tab-grid" style="display: grid; grid-template-columns: repeat(${tabDefs.length}, 1fr); gap: 4px; background: rgba(15, 23, 42, 0.75); border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 9px; padding: 3px; margin-bottom: 10px;">
+          ${tabDefs.map((t) => `
+            <button type="button" class="loc-tab-btn ${this.activeMode === t.id ? 'active' : ''}" data-mode="${t.id}" style="${this.getTabStyle(t.id)}">
+              <span style="font-size: 0.8rem;">${t.icon}</span>
+              <span>${t.label}</span>
+            </button>
+          `).join('')}
         </div>
 
         <!-- Mode 1: Search Autocomplete (City Scoped) -->
-        <div id="loc-panel-search" style="display: ${this.activeMode === 'search' ? 'block' : 'none'}; position: relative; margin-bottom: 8px;">
-          <div style="font-size: 0.72rem; color: #a5b4fc; margin-bottom: 5px; display: flex; align-items: center; justify-content: space-between; gap: 6px;">
-            <span style="display: inline-flex; align-items: center; gap: 4px;">
-              <span style="color: #A855F7;">🎯</span> Target City: <strong style="color: #f1f5f9;">${activeCity || 'India'}</strong>
-            </span>
-            <span style="font-size: 0.68rem; color: var(--text-muted);">Scoped search</span>
+        ${this.allowedModes.includes('search') ? `
+          <div id="loc-panel-search" style="display: ${this.activeMode === 'search' ? 'block' : 'none'}; position: relative; margin-bottom: 8px;">
+            <div style="font-size: 0.72rem; color: #a5b4fc; margin-bottom: 5px; display: flex; align-items: center; justify-content: space-between; gap: 6px;">
+              <span style="display: inline-flex; align-items: center; gap: 4px;">
+                <span style="color: #A855F7;">🎯</span> Target City: <strong style="color: #f1f5f9;">${activeCity || 'India'}</strong>
+              </span>
+              <span style="font-size: 0.68rem; color: var(--text-muted);">Scoped search</span>
+            </div>
+            <div style="position: relative;">
+              <input type="text" class="form-control" id="loc-search-input" value="${(this.state.searchQuery || '').replace(/"/g, '&quot;')}" placeholder="${activeCity ? `Search landmark, market, or mall in ${activeCity}...` : 'Type area, landmark, or market...'}" style="font-size: 0.82rem; padding-left: 32px !important; height: 38px;" autocomplete="off" />
+              <span style="position: absolute; left: 10px; top: 50%; transform: translateY(-50%); font-size: 0.85rem; color: var(--text-muted); pointer-events: none;">🔍</span>
+            </div>
+            <div id="loc-search-dropdown" style="display: none; position: absolute; top: 100%; left: 0; right: 0; background: #182234; border: 1px solid rgba(139, 61, 255,0.4); border-radius: 8px; z-index: 999; margin-top: 4px; box-shadow: 0 10px 25px rgba(0,0,0,0.7); max-height: 240px; overflow-y: auto;"></div>
           </div>
-          <div style="position: relative;">
-            <input type="text" class="form-control" id="loc-search-input" value="${(this.state.searchQuery || '').replace(/"/g, '&quot;')}" placeholder="${activeCity ? `Search landmark, market, or mall in ${activeCity}...` : 'Type area, landmark, or market...'}" style="font-size: 0.82rem; padding-left: 32px !important; height: 38px;" autocomplete="off" />
-            <span style="position: absolute; left: 10px; top: 50%; transform: translateY(-50%); font-size: 0.85rem; color: var(--text-muted); pointer-events: none;">🔍</span>
-          </div>
-          <div id="loc-search-dropdown" style="display: none; position: absolute; top: 100%; left: 0; right: 0; background: #182234; border: 1px solid rgba(139, 61, 255,0.4); border-radius: 8px; z-index: 999; margin-top: 4px; box-shadow: 0 10px 25px rgba(0,0,0,0.7); max-height: 240px; overflow-y: auto;"></div>
-        </div>
+        ` : ''}
 
         <!-- Mode 2: Live GPS -->
-        <div id="loc-panel-gps" style="display: ${this.activeMode === 'gps' ? 'block' : 'none'}; margin-bottom: 8px;">
-          <div style="background: rgba(16,185,129,0.06); border: 1px dashed rgba(16,185,129,0.3); border-radius: 8px; padding: 10px 12px; text-align: center;">
-            <button type="button" id="btn-loc-detect-gps" class="btn" style="background: linear-gradient(135deg, #10b981 0%, #059669 100%); color: #fff; font-size: 0.8rem; font-weight: 700; padding: 7px 16px; border-radius: 8px; border: none; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; box-shadow: 0 4px 12px rgba(16,185,129,0.3);">
-              ${this.state.isDetectingGps ? '⏳ Accessing Device Satellite GPS...' : '📍 Detect Live Shop GPS'}
-            </button>
-            <div style="font-size: 0.7rem; color: #a7f3d0; margin-top: 5px;">
-              Tap while present at the salon to lock satellite precision coordinates.
+        ${this.allowedModes.includes('gps') ? `
+          <div id="loc-panel-gps" style="display: ${this.activeMode === 'gps' ? 'block' : 'none'}; margin-bottom: 10px;">
+            <div style="background: rgba(16,185,129,0.06); border: 1px dashed rgba(16,185,129,0.32); border-radius: 9px; padding: 10px 12px; display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;">
+              <div style="font-size: 0.75rem; color: #cbd5e1; flex: 1; min-width: 180px;">
+                <div style="font-weight: 600; color: #34d399;">Auto-fill address using device GPS</div>
+                <div style="font-size: 0.7rem; color: var(--text-muted); margin-top: 2px;">Captures coordinates &amp; fills street + city below.</div>
+                ${this.renderGpsStatus()}
+              </div>
+              <button type="button" id="btn-loc-detect-gps" class="btn" style="background: linear-gradient(135deg, #10b981 0%, #059669 100%); color: #fff; font-size: 0.78rem; font-weight: 700; padding: 8px 14px; border-radius: 8px; border: none; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; box-shadow: 0 4px 12px rgba(16,185,129,0.28);">
+                ${this.state.isDetectingGps ? '⏳ Detecting...' : '📍 Detect Live Location'}
+              </button>
             </div>
-            ${this.renderGpsStatus()}
           </div>
-        </div>
+        ` : ''}
 
         <!-- Mode 3: Google Maps Link -->
-        <div id="loc-panel-maps-pin" style="display: ${this.activeMode === 'maps_pin' ? 'block' : 'none'}; margin-bottom: 8px;">
-          <input type="url" class="form-control" id="loc-maps-url-input" value="${(this.state.googleMapsUrl || '').replace(/"/g, '&quot;')}" placeholder="Paste Google Maps Share Link (e.g. https://maps.app.goo.gl/...)" style="font-size: 0.82rem; height: 38px;" />
-          <div style="font-size: 0.7rem; color: var(--text-muted); margin-top: 4px;">
-            Open Google Maps → Tap "Share" on your salon → Tap "Copy Link" and paste here.
+        ${this.allowedModes.includes('maps_pin') ? `
+          <div id="loc-panel-maps-pin" style="display: ${this.activeMode === 'maps_pin' ? 'block' : 'none'}; margin-bottom: 8px;">
+            <input type="url" class="form-control" id="loc-maps-url-input" value="${(this.state.googleMapsUrl || '').replace(/"/g, '&quot;')}" placeholder="Paste Google Maps Share Link (e.g. https://maps.app.goo.gl/...)" style="font-size: 0.82rem; height: 38px;" />
+            <div style="font-size: 0.7rem; color: var(--text-muted); margin-top: 4px;">
+              Open Google Maps → Tap "Share" on your salon → Tap "Copy Link" and paste here.
+            </div>
           </div>
-        </div>
+        ` : ''}
 
         <!-- Unified Address & City Form Fields -->
         ${this.options.hideCityInput ? `

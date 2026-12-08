@@ -206,7 +206,12 @@ export class RemindersService implements OnModuleInit, OnModuleDestroy {
 
     const salon = appointment.salon;
     const tz = salon.timezone || 'Asia/Kolkata';
-    const phoneNumberId = salon.whatsappAccount?.phoneNumberId;
+    const canSendWa =
+      salon.status === 'ACTIVE' &&
+      (typeof this.whatsAppService?.canSendForSalon === 'function'
+        ? this.whatsAppService.canSendForSalon(salon)
+        : Boolean(salon.whatsappAccount?.phoneNumberId || process.env.WHATSAPP_PHONE_NUMBER_ID));
+    const phoneNumberId = salon.whatsappAccount?.phoneNumberId || undefined;
     const user = appointment.salonUser?.user;
 
     switch (actionType) {
@@ -217,7 +222,7 @@ export class RemindersService implements OnModuleInit, OnModuleDestroy {
           return null;
         }
 
-        if (user?.phone && phoneNumberId) {
+        if (user?.phone && canSendWa) {
           const timeStr = TimeUtility.formatTime12h(appointment.startAt, tz);
           const dateStr = TimeUtility.formatDateFriendly(appointment.startAt, tz);
           const displayName =
@@ -236,6 +241,8 @@ export class RemindersService implements OnModuleInit, OnModuleDestroy {
             timeStr,
             salon.address || '',
             directionsUrl,
+            (salon as any).salonCode,
+            appointment.id,
           );
 
           await this.whatsAppService.sendMetaMessage(
@@ -332,7 +339,7 @@ export class RemindersService implements OnModuleInit, OnModuleDestroy {
           return null;
         }
 
-        if (user?.phone && phoneNumberId) {
+        if (user?.phone && canSendWa) {
           const timeStr = TimeUtility.formatTime12h(appointment.startAt, tz);
           const displayName =
             user.name && user.name !== 'WhatsApp Customer' && user.name !== 'Customer' && user.name !== 'Valued Client'
@@ -344,6 +351,8 @@ export class RemindersService implements OnModuleInit, OnModuleDestroy {
             displayName,
             appointment.stylist?.name || 'Stylist',
             timeStr,
+            (salon as any).salonCode,
+            appointment.id,
           );
 
           await this.whatsAppService.sendMetaMessage(
@@ -429,7 +438,11 @@ export class RemindersService implements OnModuleInit, OnModuleDestroy {
       });
     }
 
-    if (userPhone && phoneNumberId) {
+    const canSendPenalty =
+      Boolean(userPhone) &&
+      (Boolean(phoneNumberId) || Boolean(process.env.WHATSAPP_PHONE_NUMBER_ID));
+
+    if (canSendPenalty) {
       const payload = remainingPenalties > 0
         ? this.whatsAppTemplateService.buildPenaltyStrikePrompt(
             userName || 'Customer',

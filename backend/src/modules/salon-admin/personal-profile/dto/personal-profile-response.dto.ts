@@ -12,6 +12,10 @@ export interface SalonProfileInfo {
   id: string;
   name: string;
   slug: string;
+  salonCode: string | null;
+  whatsappMode: string;
+  whatsappBookingUrl: string | null;
+  whatsappDisplayPhoneNumber: string | null;
   phone: string;
   email: string;
   address: string | null;

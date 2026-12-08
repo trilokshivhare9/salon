@@ -52,7 +52,7 @@ export class AppointmentAction {
    * Handles Cancellation Flow (Cancel prompt, confirm yes, keep no)
    */
   async handleCancellation(ctx: ActionContext): Promise<ActionResult> {
-    const { input, normalizedInput, cleanNumber, phoneNumberId, salonId, conversation, activeAppointment, pendingAppointment } = ctx;
+    const { input, normalizedInput, cleanNumber, phoneNumberId, salonId, conversation, activeAppointment, pendingAppointment, explicitAppointmentId } = ctx;
     this.logger.log(`[AppointmentAction] handleCancellation input="${input}" user=${cleanNumber}`);
 
     // If customer has a pending quick booking request or clicked CANCEL_PENDING_QUICK, cancel directly with ZERO penalty
@@ -121,7 +121,7 @@ export class AppointmentAction {
     }
 
     if (input === WhatsAppButtonId.CANCEL_YES || normalizedInput.includes('yes') || normalizedInput === '1') {
-      const apptId = conversation.activeAppointmentId || activeAppointment?.id;
+      const apptId = explicitAppointmentId || conversation.activeAppointmentId || activeAppointment?.id;
       if (apptId) {
         await this.cancellationService.cancelBooking(salonId, apptId, {
           source: 'CUSTOMER_WHATSAPP',
@@ -480,6 +480,7 @@ export class AppointmentAction {
 
       if (
         !appt ||
+        appt.salonId !== salonId ||
         appt.status !== AppointmentStatus.PENDING_RESCHEDULE ||
         !appt.proposedStartAt ||
         !appt.proposedEndAt ||
@@ -538,7 +539,7 @@ export class AppointmentAction {
         include: { service: true, stylist: true, salonUser: { include: { user: true } } },
       });
 
-      if (!appt || appt.status !== AppointmentStatus.PENDING_RESCHEDULE) {
+      if (!appt || appt.salonId !== salonId || appt.status !== AppointmentStatus.PENDING_RESCHEDULE) {
         const staleReply = this.templates.buildRescheduleStaleExpiredReply();
         await this.sendMessage(cleanNumber, staleReply, phoneNumberId, salonId);
         return { replyMessage: staleReply.bodyText, state: ConversationState.START };

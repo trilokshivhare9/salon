@@ -19,6 +19,7 @@ type Row = Record<string, any>;
 
 export interface SeedData {
   salons?: Row[];
+  whatsappAccounts?: Row[];
   users?: Row[];
   salonUsers?: Row[];
   conversations?: Row[];
@@ -57,7 +58,8 @@ export class InMemoryPrisma {
 
   constructor(seed: SeedData = {}) {
     this.tables.salon = (seed.salons || []).map((r) => clone(r));
-    this.tables.user = (seed.users || []).map((r) => ({ createdAt: new Date(), ...clone(r) }));
+    this.tables.whatsAppAccount = (seed.whatsappAccounts || []).map((r) => clone(r));
+    this.tables.user = (seed.users || []).map((r) => ({ createdAt: new Date(), lastActiveSalonId: null, ...clone(r) }));
     this.tables.salonUser = (seed.salonUsers || []).map((r) => ({ id: randomUUID(), isBookingBlocked: false, ...clone(r) }));
     this.tables.conversation = (seed.conversations || []).map((r) => this.withConversationDefaults(clone(r)));
     this.tables.appointment = (seed.appointments || []).map((r) => ({ createdAt: new Date(), ...clone(r) }));
@@ -73,7 +75,12 @@ export class InMemoryPrisma {
       if ('in' in cond) return (cond.in as any[]).some((c) => this.eq(value, c));
       if ('notIn' in cond) return !(cond.notIn as any[]).some((c) => this.eq(value, c));
       if ('not' in cond) return !this.eq(value, cond.not);
-      if ('equals' in cond) return this.eq(value, cond.equals);
+      if ('equals' in cond) {
+        if (cond.mode === 'insensitive') {
+          return String(value ?? '').toLowerCase() === String(cond.equals ?? '').toLowerCase();
+        }
+        return this.eq(value, cond.equals);
+      }
       if ('gte' in cond || 'lte' in cond || 'gt' in cond || 'lt' in cond) {
         const v = value instanceof Date ? value.getTime() : value;
         const n = (x: any) => (x instanceof Date ? x.getTime() : x);
@@ -117,6 +124,16 @@ export class InMemoryPrisma {
         if (!(cond as Row[]).some((c) => this.rowMatches(row, c))) return false;
         continue;
       }
+      if (key === 'whatsappAccount' && cond && typeof cond === 'object') {
+        const wa = this.tables.whatsAppAccount.find((w) => w.salonId === row.id);
+        if (!wa || !this.rowMatches(wa, cond as Row)) return false;
+        continue;
+      }
+      if (key === 'salon' && cond && typeof cond === 'object' && row.salonId) {
+        const s = this.tables.salon.find((sal) => sal.id === row.salonId);
+        if (!s || !this.rowMatches(s, cond as Row)) return false;
+        continue;
+      }
       if (key === 'salonUser' && cond && typeof cond === 'object') {
         if (!this.salonUserMatches(row.salonUserId, cond as Row)) return false;
         continue;
@@ -156,6 +173,13 @@ export class InMemoryPrisma {
     const salon = this.tables.salon.find((s) => s.id === row.salonId);
     if (include.service) out.service = clone((salon?.services || []).find((s: Row) => s.id === row.serviceId) || null);
     if (include.stylist) out.stylist = clone((salon?.stylists || []).find((s: Row) => s.id === row.stylistId) || null);
+    if (include.salon && salon) {
+      const salOut = clone(salon);
+      if (include.salon?.select?.whatsappAccount !== false) {
+        salOut.whatsappAccount = clone(this.tables.whatsAppAccount.find((w) => w.salonId === salon.id) || null);
+      }
+      out.salon = salOut;
+    }
     return out;
   }
 
@@ -196,23 +220,68 @@ export class InMemoryPrisma {
   // Model delegates (only the surface used by the WhatsApp module)
   // ---------------------------------------------------------------------------
 
+  private includeSalon(row: Row, include?: Row): Row {
+    const out = clone(row);
+    if (!include) return out;
+    if (include.whatsappAccount) {
+      out.whatsappAccount = clone(this.tables.whatsAppAccount.find((w) => w.salonId === row.id) || null);
+    }
+    return out;
+  }
+
   salon = {
-    findUnique: jest.fn(async ({ where }: Row) => clone(this.tables.salon.find((s) => this.rowMatches(s, where)) || null)),
-    findFirst: jest.fn(async ({ where }: Row = {}) => clone(this.tables.salon.find((s) => this.rowMatches(s, where)) || null)),
-    update: jest.fn(async ({ where, data }: Row) => {
+    findUnique: jest.fn(async ({ where, include }: Row) => {
+      const row = this.tables.salon.find((s) => this.rowMatches(s, where));
+      return row ? this.includeSalon(row, include) : null;
+    }),
+    findFirst: jest.fn(async ({ where, include }: Row = {}) => {
+      const row = this.tables.salon.find((s) => this.rowMatches(s, where));
+      return row ? this.includeSalon(row, include) : null;
+    }),
+    findMany: jest.fn(async ({ where, include }: Row = {}) =>
+      this.tables.salon
+        .filter((s) => this.rowMatches(s, where))
+        .map((s) => this.includeSalon(s, include)),
+    ),
+    update: jest.fn(async ({ where, data, include }: Row) => {
       const row = this.tables.salon.find((s) => this.rowMatches(s, where));
       if (!row) throw new Error('Salon not found');
       Object.assign(row, clone(data));
-      return clone(row);
+      return this.includeSalon(row, include);
     }),
   };
 
+  private includeUser(row: Row, include?: Row): Row {
+    const out = clone(row);
+    if (!include) return out;
+    if (include.lastActiveSalon) {
+      const s = row.lastActiveSalonId
+        ? this.tables.salon.find((sal) => sal.id === row.lastActiveSalonId) || null
+        : null;
+      if (!s) {
+        out.lastActiveSalon = null;
+      } else {
+        const salOut = clone(s);
+        if (include.lastActiveSalon?.include?.whatsappAccount) {
+          salOut.whatsappAccount = clone(
+            this.tables.whatsAppAccount.find((w) => w.salonId === s.id) || null,
+          );
+        }
+        out.lastActiveSalon = salOut;
+      }
+    }
+    return out;
+  }
+
   user = {
-    findFirst: jest.fn(async ({ where, orderBy }: Row = {}) => {
+    findFirst: jest.fn(async ({ where, orderBy, include }: Row = {}) => {
       const rows = this.sort(this.tables.user.filter((u) => this.rowMatches(u, where)), orderBy);
-      return clone(rows[0] || null);
+      return rows[0] ? this.includeUser(rows[0], include) : null;
     }),
-    findUnique: jest.fn(async ({ where }: Row) => clone(this.tables.user.find((u) => this.rowMatches(u, where)) || null)),
+    findUnique: jest.fn(async ({ where, include }: Row) => {
+      const row = this.tables.user.find((u) => this.rowMatches(u, where));
+      return row ? this.includeUser(row, include) : null;
+    }),
     create: jest.fn(async ({ data }: Row) => {
       const row = { id: randomUUID(), createdAt: new Date(), name: null, ...clone(data) };
       this.tables.user.push(row);
@@ -338,8 +407,25 @@ export class InMemoryPrisma {
   };
 
   whatsAppAccount = {
-    findFirst: jest.fn(async () => null),
-    upsert: jest.fn(async ({ create }: Row) => clone(create)),
+    findFirst: jest.fn(async ({ where, include }: Row = {}) => {
+      const row = this.tables.whatsAppAccount.find((w) => this.rowMatches(w, where));
+      if (!row) return null;
+      const out = clone(row);
+      if (include?.salon) {
+        out.salon = clone(this.tables.salon.find((s) => s.id === row.salonId) || null);
+      }
+      return out;
+    }),
+    upsert: jest.fn(async ({ where, create, update }: Row) => {
+      const existing = where ? this.tables.whatsAppAccount.find((w) => this.rowMatches(w, where)) : null;
+      if (existing) {
+        Object.assign(existing, clone(update || {}));
+        return clone(existing);
+      }
+      const created = clone(create);
+      this.tables.whatsAppAccount.push(created);
+      return clone(created);
+    }),
     deleteMany: jest.fn(async () => ({ count: 0 })),
   };
 

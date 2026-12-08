@@ -35,8 +35,8 @@ export class CheckinAction {
    * Handles Remind Confirm, On The Way, Arrived, and Running Late actions
    */
   async handle(ctx: ActionContext): Promise<ActionResult> {
-    const { input, cleanNumber, phoneNumberId, salonId, conversation, activeAppointment } = ctx;
-    const apptId = conversation.activeAppointmentId || activeAppointment?.id;
+    const { input, cleanNumber, phoneNumberId, salonId, conversation, activeAppointment, explicitAppointmentId } = ctx;
+    const apptId = explicitAppointmentId || conversation.activeAppointmentId || activeAppointment?.id;
 
     this.logger.log(`[CheckinAction] Handling action="${input}" for user=${cleanNumber} apptId=${apptId}`);
 

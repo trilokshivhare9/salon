@@ -9,7 +9,8 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '../../../database/prisma.service';
-import { WhatsAppMessageDirection, ConversationState, WhatsAppMessageStatus } from '@prisma/client';
+import { WhatsAppMessageDirection, ConversationState, WhatsAppMessageStatus, WhatsAppMode } from '@prisma/client';
+import { PhoneUtility } from '../../../common/utils/phone.utility';
 import { AvailabilityService } from '../../salon-admin/availability/availability.service';
 import { AppointmentsService } from '../../salon-admin/appointments/appointments.service';
 import { CancellationService } from '../../salon-admin/appointments/cancellation/cancellation.service';
@@ -228,6 +229,71 @@ export class WhatsAppService {
   }
 
   // 4. Inbound Logging & Status Callbacks
+  public canSendForSalon(salon?: { whatsappAccount?: any } | null): boolean {
+    if (this.whatsAppSenderService) {
+      return this.whatsAppSenderService.canSendForSalon(salon);
+    }
+    const acc = salon?.whatsappAccount;
+    if (acc?.mode === WhatsAppMode.DEDICATED) {
+      return Boolean(acc.isActive && acc.phoneNumberId);
+    }
+    if (acc && acc.isActive === false) return false;
+    return Boolean(
+      acc?.phoneNumberId ||
+        this.configService?.get<string>('whatsapp.phoneNumberId') ||
+        process.env.WHATSAPP_PHONE_NUMBER_ID,
+    );
+  }
+
+  public async resolveCentralDisplayPhone(): Promise<string> {
+    if (this.whatsAppSenderService) {
+      return this.whatsAppSenderService.resolveCentralDisplayPhone();
+    }
+    return PhoneUtility.toWaMeDigits(
+      this.configService?.get<string>('whatsapp.displayPhone') ||
+        process.env.WHATSAPP_DISPLAY_PHONE ||
+        '',
+    );
+  }
+
+  public async buildSalonWhatsAppBookingUrl(salon: {
+    salonCode?: string | null;
+    slug?: string;
+    whatsappAccount?: {
+      mode?: WhatsAppMode | string;
+      displayPhoneNumber?: string | null;
+    } | null;
+  }): Promise<{
+    mode: WhatsAppMode;
+    displayPhoneNumber: string | null;
+    whatsappBookingUrl: string | null;
+  }> {
+    const mode =
+      salon?.whatsappAccount?.mode === WhatsAppMode.DEDICATED
+        ? WhatsAppMode.DEDICATED
+        : WhatsAppMode.SHARED;
+
+    if (mode === WhatsAppMode.DEDICATED) {
+      const digits = PhoneUtility.toWaMeDigits(salon.whatsappAccount?.displayPhoneNumber);
+      return {
+        mode,
+        displayPhoneNumber: digits ? `+${digits}` : null,
+        whatsappBookingUrl: digits ? `https://wa.me/${digits}?text=Hi` : null,
+      };
+    }
+
+    const centralDigits = await this.resolveCentralDisplayPhone();
+    const code = (salon?.salonCode || '').trim().toUpperCase();
+    const prefill = code ? `Hi_${code}` : 'Hi';
+    return {
+      mode: WhatsAppMode.SHARED,
+      displayPhoneNumber: centralDigits ? `+${centralDigits}` : null,
+      whatsappBookingUrl: centralDigits
+        ? `https://wa.me/${centralDigits}?text=${encodeURIComponent(prefill)}`
+        : null,
+    };
+  }
+
   async recordInboundLog(
     salonId: string | null,
     phone: string,
@@ -235,6 +301,7 @@ export class WhatsAppService {
     interactiveId?: string,
     rawPayload?: any,
     metaMessageId?: string,
+    phoneNumberId?: string | null,
   ) {
     const cleanPhone = this.whatsAppSenderService.cleanPhone(phone);
     setImmediate(() => {
@@ -242,6 +309,7 @@ export class WhatsAppService {
         .create({
           data: {
             salonId: salonId || null,
+            phoneNumberId: phoneNumberId || null,
             phone: cleanPhone,
             direction: WhatsAppMessageDirection.INBOUND,
             messageText,
@@ -349,22 +417,33 @@ export class WhatsAppService {
 
     if (!salon) throw new NotFoundException('Salon not found.');
 
-    const isConnected = !!salon.whatsappAccount && salon.whatsappAccount.isActive;
-    const cleanPhone = salon.phone ? salon.phone.replace(/[^\d]/g, '') : '';
-    const waChatUrl = isConnected && cleanPhone
-      ? `https://wa.me/${cleanPhone}`
-      : `https://wa.me/15556749314?text=BOOK%20${salon.slug}`;
+    const mode =
+      salon.whatsappAccount?.mode === WhatsAppMode.DEDICATED
+        ? WhatsAppMode.DEDICATED
+        : WhatsAppMode.SHARED;
+    const isConnected = this.canSendForSalon(salon);
+    const linkInfo = await this.buildSalonWhatsAppBookingUrl(salon);
+    const central = this.whatsAppSenderService.getCentralConfig();
 
     return {
       isConnected,
       salonId: salon.id,
       salonName: salon.name,
       salonSlug: salon.slug,
+      salonCode: salon.salonCode,
       phone: salon.phone,
-      phoneNumberId: salon.whatsappAccount?.phoneNumberId || null,
-      wabaId: salon.whatsappAccount?.wabaId || null,
-      waChatUrl,
-      metaAppId: process.env.META_APP_ID || '4157743837690470',
+      whatsappMode: mode,
+      displayPhoneNumber: linkInfo.displayPhoneNumber,
+      phoneNumberId:
+        mode === WhatsAppMode.DEDICATED
+          ? salon.whatsappAccount?.phoneNumberId || null
+          : central.phoneNumberId || null,
+      wabaId:
+        mode === WhatsAppMode.DEDICATED
+          ? salon.whatsappAccount?.wabaId || null
+          : central.wabaId || null,
+      waChatUrl: linkInfo.whatsappBookingUrl,
+      metaAppId: central.metaAppId || process.env.META_APP_ID || '',
     };
   }
 
@@ -427,7 +506,9 @@ export class WhatsAppService {
     await this.prisma.whatsAppAccount.upsert({
       where: { salonId },
       update: {
+        mode: WhatsAppMode.DEDICATED,
         phoneNumberId: data.phoneNumberId,
+        displayPhoneNumber: verifiedDisplayNumber || null,
         wabaId: data.wabaId || undefined,
         accessTokenEncrypted: 'system_managed',
         webhookVerifyToken: 'salon_webhook_verify_token_mvp',
@@ -435,20 +516,15 @@ export class WhatsAppService {
       },
       create: {
         salonId,
+        mode: WhatsAppMode.DEDICATED,
         phoneNumberId: data.phoneNumberId,
+        displayPhoneNumber: verifiedDisplayNumber || null,
         wabaId: data.wabaId || null,
         accessTokenEncrypted: 'system_managed',
         webhookVerifyToken: 'salon_webhook_verify_token_mvp',
         isActive: true,
       },
     });
-
-    if (verifiedDisplayNumber) {
-      await this.prisma.salon.update({
-        where: { id: salonId },
-        data: { phone: verifiedDisplayNumber },
-      });
-    }
 
     if (this.whatsAppSenderService) {
       this.whatsAppSenderService.invalidateAccountCache(salonId);
@@ -482,7 +558,26 @@ export class WhatsAppService {
     const salon = await this.prisma.salon.findUnique({ where: { id: salonId } });
     if (!salon) throw new NotFoundException('Salon not found.');
 
-    await this.prisma.whatsAppAccount.deleteMany({ where: { salonId } });
+    // Revert back to central SHARED mode instead of removing WhatsApp access
+    await this.prisma.whatsAppAccount.upsert({
+      where: { salonId },
+      update: {
+        mode: WhatsAppMode.SHARED,
+        phoneNumberId: null,
+        displayPhoneNumber: null,
+        wabaId: null,
+        accessTokenEncrypted: null,
+        webhookVerifyToken: null,
+        isActive: true,
+      },
+      create: {
+        salonId,
+        mode: WhatsAppMode.SHARED,
+        phoneNumberId: null,
+        displayPhoneNumber: null,
+        isActive: true,
+      },
+    });
 
     if (this.whatsAppSenderService) {
       this.whatsAppSenderService.invalidateAccountCache(salonId);
@@ -507,28 +602,21 @@ export class WhatsAppService {
       throw new NotFoundException('Salon not found.');
     }
 
-    const phoneNumberId = salon.whatsappAccount?.phoneNumberId || 'sandbox_whatsapp_phone_id';
+    const dedicatedPhoneId =
+      salon.whatsappAccount?.mode === WhatsAppMode.DEDICATED
+        ? salon.whatsappAccount.phoneNumberId || undefined
+        : undefined;
 
     try {
       await this.sendMetaMessage(
         cleanNumber,
         { bodyText: messageText },
-        phoneNumberId,
+        dedicatedPhoneId,
         salonId,
       );
     } catch (err: any) {
       this.logger.warn(`[Staff Chat] Meta API send skipped/simulated: ${err?.message || err}`);
     }
-
-    await this.prisma.whatsAppLog.create({
-      data: {
-        salonId,
-        phone: cleanNumber,
-        direction: WhatsAppMessageDirection.OUTBOUND,
-        messageText,
-        status: 'SENT',
-      },
-    });
 
     const botPausedUntil = new Date(Date.now() + 15 * 60 * 1000);
     await this.prisma.conversation.upsert({
@@ -590,6 +678,29 @@ export class WhatsAppService {
       logs,
       isBotPaused: conversation?.isBotPaused || false,
       botPausedUntil: conversation?.botPausedUntil || null,
+    };
+  }
+
+  getCentralWhatsAppConfig() {
+    if (this.whatsAppSenderService) {
+      return this.whatsAppSenderService.getCentralConfig();
+    }
+    return {
+      phoneNumberId: this.configService?.get<string>('whatsapp.phoneNumberId') || process.env.WHATSAPP_PHONE_NUMBER_ID || '',
+      accessToken: this.configService?.get<string>('whatsapp.accessToken') || process.env.WHATSAPP_ACCESS_TOKEN || '',
+      displayPhone: this.configService?.get<string>('whatsapp.displayPhone') || process.env.WHATSAPP_DISPLAY_PHONE || '',
+      wabaId: this.configService?.get<string>('whatsapp.wabaId') || process.env.WHATSAPP_WABA_ID || '',
+      metaAppId: this.configService?.get<string>('whatsapp.metaAppId') || process.env.META_APP_ID || '',
+    };
+  }
+
+  buildSalonSwitchLockedReply(activeAppt: any, requestedSalonName?: string) {
+    if (this.whatsAppTemplateService) {
+      return this.whatsAppTemplateService.buildSalonSwitchLockedReply(activeAppt, requestedSalonName);
+    }
+    const activeSalonName = activeAppt?.salon?.name || 'another salon';
+    return {
+      bodyText: `⚠️ *Active Booking In Progress*\n\nPlease finish or cancel your active booking at *${activeSalonName}* first.`,
     };
   }
 

@@ -1161,6 +1161,18 @@ export class ApiClient {
     });
   }
 
+  static async suggestSalonCode(name) {
+    return this.request(ENDPOINTS.SALONS.PLATFORM_SUGGEST_CODE(name));
+  }
+
+  static async checkSalonCode(code) {
+    return this.request(ENDPOINTS.SALONS.PLATFORM_CHECK_CODE(code));
+  }
+
+  static async getCentralWhatsAppConfig() {
+    return this.request(ENDPOINTS.SALONS.PLATFORM_CENTRAL_WHATSAPP);
+  }
+
   static async getDeactivationPreview(salonId) {
     return this.request(ENDPOINTS.SALONS.PLATFORM_DEACTIVATION_PREVIEW(salonId));
   }

@@ -41,17 +41,57 @@ export class BookingQrView {
     return view;
   }
 
+  static getWhatsAppLinkInfo(profile) {
+    const p = profile || {};
+    const slug = p.slug || 'salon';
+    const bookingUrl = `${window.location.origin}/#book/${slug}`;
+    const salonCode = (p.salonCode || '').trim().toUpperCase();
+    const mode = p.whatsappMode || p.whatsappAccount?.mode || 'SHARED';
+    const isShared = mode !== 'DEDICATED';
+    const backendWaUrl = p.whatsappBookingUrl || null;
+    const displayDigits = (p.whatsappDisplayPhoneNumber || p.whatsappAccount?.displayPhoneNumber || '').replace(/\D/g, '');
+
+    let whatsappUrl = backendWaUrl;
+    if (!whatsappUrl && displayDigits.length >= 10) {
+      const text = isShared && salonCode ? `Hi_${salonCode}` : 'Hi';
+      whatsappUrl = `https://wa.me/${displayDigits}?text=${encodeURIComponent(text)}`;
+    }
+
+    const hasWaUrl = Boolean(whatsappUrl);
+    const targetUrl = whatsappUrl || bookingUrl;
+    const step2Text = isShared && salonCode ? `2. SEND "Hi_${salonCode}"` : '2. SEND "Hi"';
+    const badgeLabel = isShared
+      ? (salonCode ? `⚡ Shared Bot • #${salonCode}` : '⚡ Shared Bot')
+      : (displayDigits ? `👑 Dedicated (+${displayDigits})` : '👑 Dedicated Bot');
+
+    return {
+      isShared,
+      mode,
+      salonCode,
+      bookingUrl,
+      whatsappUrl,
+      hasWaUrl,
+      targetUrl,
+      displayPhone: displayDigits ? `+${displayDigits}` : (hasWaUrl ? 'Central WhatsApp' : 'Not configured'),
+      step2Text,
+      badgeLabel,
+    };
+  }
+
   async loadAndRender() {
-    this.profile = this.app?.salonProfile || {};
+    this.profile = { ...(this.app?.currentUser?.salon || {}), ...(this.app?.salonProfile || {}) };
     this.servicesCount = (this.app?.servicesList || []).length;
     this.staffCount = (this.app?.staffList || []).length;
 
-    // Refresh profile in background if needed
-    if (!this.profile.name || !this.profile.phone) {
+    // Refresh profile in background if salonCode or WhatsApp booking URL is missing
+    if (!this.profile.name || !this.profile.salonCode || !this.profile.whatsappBookingUrl) {
       try {
         const fullProfile = await ApiClient.getPersonalProfile(true);
         if (fullProfile?.salon) {
           this.profile = { ...this.profile, ...fullProfile.salon };
+          if (this.app) {
+            this.app.salonProfile = { ...(this.app.salonProfile || {}), ...fullProfile.salon };
+          }
         }
       } catch (e) {
         console.warn('[BookingQrView] Profile load fallback:', e);
@@ -81,14 +121,11 @@ export class BookingQrView {
 
     const profile = this.profile || {};
     const salonName = profile.name || 'Salon Command';
-    const slug = profile.slug || 'salon';
-    const salonPhone = this.getFormattedPhone();
-    const hasValidPhone = Boolean(salonPhone && salonPhone.length >= 10);
-
-    const bookingUrl = `${window.location.origin}/#book/${slug}`;
-    const whatsappUrl = hasValidPhone ? `https://wa.me/${salonPhone}?text=Hi` : bookingUrl;
+    const waInfo = BookingQrView.getWhatsAppLinkInfo(profile);
+    const bookingUrl = waInfo.bookingUrl;
+    const whatsappUrl = waInfo.targetUrl;
     const qrImgUrl = `https://api.qrserver.com/v1/create-qr-code/?size=260x260&data=${encodeURIComponent(whatsappUrl)}`;
-    const whatsappShareUrl = hasValidPhone
+    const whatsappShareUrl = waInfo.hasWaUrl
       ? `https://api.whatsapp.com/send?text=${encodeURIComponent(`Book your appointment with ${salonName} on WhatsApp: ${whatsappUrl}`)}`
       : `https://api.whatsapp.com/send?text=${encodeURIComponent(`Book your appointment with ${salonName} online: ${bookingUrl}`)}`;
 
@@ -124,7 +161,7 @@ export class BookingQrView {
                 <span>Reception Counter Walk-In QR Badge</span>
               </div>
               <span style="font-size: 0.68rem; color: #34d399; background: rgba(52, 211, 153, 0.12); border: 1px solid rgba(52, 211, 153, 0.28); padding: 2px 8px; border-radius: 999px; font-weight: 700;">
-                ⚡ Instant Chair Queue
+                ${waInfo.badgeLabel}
               </span>
             </div>
 
@@ -142,7 +179,7 @@ export class BookingQrView {
                 <span style="font-size: 0.70rem; font-weight: 800; color: #25D366; letter-spacing: 0.04em; text-transform: uppercase; display: flex; align-items: center; gap: 4px;">
                   ${Icons.whatsapp ? Icons.whatsapp({ size: 12 }) : '💬'} Direct WhatsApp Link
                 </span>
-                <span style="font-size: 0.66rem; color: #94a3b8; font-weight: 600;">${hasValidPhone ? `+${salonPhone}` : 'No phone set'}</span>
+                <span style="font-size: 0.66rem; color: #94a3b8; font-weight: 600;">${waInfo.displayPhone}</span>
               </div>
               <div style="display: flex; align-items: center; gap: 8px; background: rgba(0, 0, 0, 0.45); border: 1px solid rgba(37, 211, 102, 0.3); border-radius: 8px; padding: 6px 10px; width: 100%; box-sizing: border-box; overflow: hidden;">
                 <span style="color: #25D366; flex-shrink: 0; display: flex; align-items: center;">${Icons.whatsapp ? Icons.whatsapp({ size: 14 }) : '💬'}</span>
@@ -331,12 +368,9 @@ export class BookingQrView {
 
     const profile = this.profile || {};
     const salonName = profile.name || 'Salon Command';
-    const salonPhone = this.getFormattedPhone();
-    const hasValidPhone = Boolean(salonPhone && salonPhone.length >= 10);
-    const slug = profile.slug || 'salon';
-
-    const bookingUrl = `${window.location.origin}/#book/${slug}`;
-    const targetUrl = hasValidPhone ? `https://wa.me/${salonPhone}?text=Hi` : bookingUrl;
+    const waInfo = BookingQrView.getWhatsAppLinkInfo(profile);
+    const bookingUrl = waInfo.bookingUrl;
+    const targetUrl = waInfo.targetUrl;
     const qrImgUrl = `https://api.qrserver.com/v1/create-qr-code/?size=360x360&data=${encodeURIComponent(targetUrl)}`;
     const city = profile.city || (profile.address ? profile.address.split(',')[0].trim() : 'Indore');
 
@@ -379,7 +413,7 @@ export class BookingQrView {
                 <div style="font-size: 0.60rem; color: #64748b;">With phone camera</div>
               </div>
               <div style="background: #f1f5f9; padding: 6px 4px; border-radius: 8px;">
-                <div style="font-size: 0.68rem; font-weight: 800; color: #16a34a;">2. SEND "Hi"</div>
+                <div style="font-size: 0.68rem; font-weight: 800; color: #16a34a;">${waInfo.step2Text}</div>
                 <div style="font-size: 0.60rem; color: #64748b;">On WhatsApp</div>
               </div>
               <div style="background: #f1f5f9; padding: 6px 4px; border-radius: 8px;">
@@ -389,7 +423,7 @@ export class BookingQrView {
             </div>
 
             <div style="font-family: monospace; font-size: 0.78rem; font-weight: 800; color: #16a34a; word-break: break-all;">
-              ${hasValidPhone ? `💬 wa.me/${salonPhone}` : bookingUrl}
+              ${waInfo.hasWaUrl ? `💬 ${waInfo.whatsappUrl.replace('https://', '')}` : bookingUrl}
             </div>
             <div style="font-size: 0.62rem; color: #94a3b8; margin-top: 4px;">
               Powered by StyleSlot WhatsApp Automation · ${city}
@@ -530,7 +564,7 @@ export class BookingQrView {
                 <div class="step-desc">With Phone Camera</div>
               </div>
               <div class="step-box">
-                <div class="step-num" style="color: #16a34a;">2. SEND "Hi"</div>
+                <div class="step-num" style="color: #16a34a;">${waInfo.step2Text}</div>
                 <div class="step-desc">On WhatsApp</div>
               </div>
               <div class="step-box">
@@ -538,7 +572,7 @@ export class BookingQrView {
                 <div class="step-desc">Stylist & Service</div>
               </div>
             </div>
-            <div class="url-box">${hasValidPhone ? `wa.me/${salonPhone}` : bookingUrl}</div>
+            <div class="url-box">${waInfo.hasWaUrl ? waInfo.whatsappUrl.replace('https://', '') : bookingUrl}</div>
             <div class="footer-note">Powered by StyleSlot WhatsApp Automation · ${city}</div>
           </div>
           <script>
@@ -561,12 +595,8 @@ export class BookingQrView {
     if (!modalContainer) return;
 
     const profile = this.profile || {};
-    const slug = profile.slug || 'salon';
-    const salonPhone = this.getFormattedPhone();
-    const hasValidPhone = Boolean(salonPhone && salonPhone.length >= 10);
-
-    const bookingUrl = `${window.location.origin}/#book/${slug}`;
-    const targetUrl = hasValidPhone ? `https://wa.me/${salonPhone}?text=Hi` : bookingUrl;
+    const waInfo = BookingQrView.getWhatsAppLinkInfo(profile);
+    const targetUrl = waInfo.targetUrl;
     const qrImgUrl = `https://api.qrserver.com/v1/create-qr-code/?size=240x240&data=${encodeURIComponent(targetUrl)}`;
 
     modalContainer.innerHTML = `
@@ -580,8 +610,8 @@ export class BookingQrView {
           </div>
 
           <p style="font-size: 0.80rem; color: #94a3b8; margin-bottom: 14px;">
-            ${hasValidPhone
-              ? 'Scan this QR code with any phone camera to immediately launch the automated <strong>WhatsApp Booking Chat</strong>.'
+            ${waInfo.hasWaUrl
+              ? `Scan this QR code with any phone camera to open <strong>WhatsApp Booking</strong>${waInfo.salonCode ? ` (Salon Code: <code>#${waInfo.salonCode}</code>)` : ''}.`
               : 'Scan this QR code to open the online customer booking portal.'
             }
           </p>
@@ -591,14 +621,14 @@ export class BookingQrView {
           </div>
 
           <div style="background: rgba(37,211,102,0.08); padding: 8px 12px; border-radius: 8px; border: 1px solid rgba(37,211,102,0.25); margin-bottom: 16px; text-align: left; width: 100%; box-sizing: border-box; overflow: hidden;">
-            <div style="font-size: 0.65rem; color: #25D366; font-weight: 800; letter-spacing: 0.04em;">${hasValidPhone ? 'DIRECT WHATSAPP CHAT LINK' : 'ONLINE BOOKING LINK'}</div>
+            <div style="font-size: 0.65rem; color: #25D366; font-weight: 800; letter-spacing: 0.04em;">${waInfo.hasWaUrl ? 'DIRECT WHATSAPP CHAT LINK' : 'ONLINE BOOKING LINK'}</div>
             <div style="font-size: 0.78rem; font-family: monospace; color: #e2e8f0; word-break: break-all; margin-top: 3px;">${targetUrl}</div>
           </div>
 
           <div style="display: flex; gap: 8px;">
             <button class="btn btn-secondary" style="flex: 1; height: 38px;" id="btn-copy-wa-modal-link">📋 Copy Link</button>
             <a href="${targetUrl}" target="_blank" rel="noopener noreferrer" class="btn btn-primary" style="flex: 1; height: 38px; background: #25D366; border-color: #25D366; color: #ffffff; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; text-decoration: none;">
-              ${hasValidPhone ? 'Open WhatsApp 💬' : 'Open Booking 🌐'}
+              ${waInfo.hasWaUrl ? 'Open WhatsApp 💬' : 'Open Booking 🌐'}
             </a>
           </div>
         </div>

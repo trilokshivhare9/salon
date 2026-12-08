@@ -3,6 +3,7 @@ import { WhatsAppButtonId, InteractiveButton, InteractiveListRow } from './whats
 import { TimeUtility } from '../../../../common/utils/time.utility';
 import { AppointmentStatus } from '@prisma/client';
 import { TimeSlotWindowEngine, SlotWindowType } from './time-slot-window.engine';
+import { ActionUtils } from '../actions/shared/action-utils';
 
 @Injectable()
 export class WhatsAppTemplateService {
@@ -812,15 +813,17 @@ export class WhatsAppTemplateService {
     timeStr: string,
     salonAddress: string,
     directionsUrl?: string,
+    salonCode?: string | null,
+    appointmentId?: string | null,
   ) {
     const directionsBlock = directionsUrl ? `\n🚗 *Get Directions:*\n${directionsUrl}` : '';
     return {
       bodyText: `⏰ *APPOINTMENT REMINDER*\n\nHello *${userName || 'Customer'}*, your upcoming visit at *${salonName}* is in ~2 hours:\n\n• *Service:* *${serviceName}* (₹${price})\n• *Stylist:* *${stylistName}*\n• *Date:* *${dateStr}*\n• *Time:* *${timeStr}*\n\n📍 *${salonName}*\n${salonAddress || ''}${directionsBlock}\n\n⚠️ *Action Required within 1 Hour:*\nPlease tap *Confirm Booking* below. If not confirmed at least 1 hour before your slot, the appointment will be *automatically canceled with a penalty strike* to release the slot for other waiting clients.`,
       interactiveType: 'button' as const,
       buttons: [
-        { id: WhatsAppButtonId.REMIND_CONFIRM, title: '✅ Confirm Booking' },
-        { id: WhatsAppButtonId.REMIND_RESCHEDULE, title: '🔄 Reschedule' },
-        { id: WhatsAppButtonId.REMIND_CANCEL, title: '❌ Cancel' },
+        { id: ActionUtils.scopeButtonId(salonCode, WhatsAppButtonId.REMIND_CONFIRM, appointmentId), title: '✅ Confirm Booking' },
+        { id: ActionUtils.scopeButtonId(salonCode, WhatsAppButtonId.REMIND_RESCHEDULE, appointmentId), title: '🔄 Reschedule' },
+        { id: ActionUtils.scopeButtonId(salonCode, WhatsAppButtonId.REMIND_CANCEL, appointmentId), title: '❌ Cancel' },
       ],
     };
   }
@@ -879,14 +882,16 @@ export class WhatsAppTemplateService {
     userName: string,
     stylistName: string,
     timeStr: string,
+    salonCode?: string | null,
+    appointmentId?: string | null,
   ) {
     return {
       bodyText: `👋 Hi *${userName || 'there'}*, just a reminder!\n\nYour appointment with *${stylistName}* at *${salonName}* is coming up at *${timeStr}*.\n\nPlease tap below to let us know your status:\n\n_If we don't hear back in 10 minutes, your slot will be automatically released._`,
       interactiveType: 'button' as const,
       buttons: [
-        { id: WhatsAppButtonId.ETA_ARRIVED, title: "📍 I've Arrived" },
-        { id: WhatsAppButtonId.ETA_ON_THE_WAY, title: '🚗 On My Way' },
-        { id: WhatsAppButtonId.ETA_CANCEL, title: '❌ Cancel Visit' },
+        { id: ActionUtils.scopeButtonId(salonCode, WhatsAppButtonId.ETA_ARRIVED, appointmentId), title: "📍 I've Arrived" },
+        { id: ActionUtils.scopeButtonId(salonCode, WhatsAppButtonId.ETA_ON_THE_WAY, appointmentId), title: '🚗 On My Way' },
+        { id: ActionUtils.scopeButtonId(salonCode, WhatsAppButtonId.ETA_CANCEL, appointmentId), title: '❌ Cancel Visit' },
       ],
     };
   }
@@ -1089,6 +1094,38 @@ export class WhatsAppTemplateService {
       bodyText: `⚠️ *Offer No Longer Available*\n\nThis reschedule proposal has expired as the response cutoff passed, and the slot was released. Your booking was cancelled with zero penalty.\n\nPlease tap below to return to the main menu.`,
       interactiveType: 'button' as const,
       buttons: [{ id: WhatsAppButtonId.START, title: '🏠 Main Menu' }],
+    };
+  }
+
+  /**
+   * Reply shown when a customer with an active booking attempts to switch to or book at another salon.
+   */
+  buildSalonSwitchLockedReply(activeAppt: any, requestedSalonName?: string) {
+    const activeSalon = activeAppt?.salon;
+    const activeSalonName = activeSalon?.name || 'another salon';
+    const activeSalonCode = activeSalon?.salonCode || null;
+    const tz = activeSalon?.timezone || TimeUtility.DEFAULT_TIMEZONE;
+    const startVal = activeAppt?.startAt || activeAppt?.startTime;
+    const dateStr = startVal ? TimeUtility.formatDateFriendly(startVal, tz, 'dd LLL, EEE') : 'Upcoming';
+    const timeStr = startVal ? TimeUtility.formatTime12h(startVal, tz) : '';
+    const serviceName = activeAppt?.service?.name || activeAppt?.serviceNameSnapshot || 'Service';
+    const whenLine = timeStr ? `${dateStr} at ${timeStr}` : dateStr;
+    const targetPhrase = requestedSalonName ? `before switching to *${requestedSalonName}*` : 'before booking at another salon';
+
+    return {
+      bodyText:
+        `⚠️ *Active Booking In Progress*\n\n` +
+        `You already have an active appointment at *${activeSalonName}*${activeSalonCode ? ` (#${activeSalonCode})` : ''}:\n` +
+        `• *Service:* ${serviceName}\n` +
+        `• *Time:* ${whenLine}\n\n` +
+        `Please finish or cancel your current booking ${targetPhrase}.`,
+      interactiveType: 'button' as const,
+      buttons: [
+        {
+          id: ActionUtils.scopeButtonId(activeSalonCode, WhatsAppButtonId.START),
+          title: '📋 Manage Booking',
+        },
+      ],
     };
   }
 }

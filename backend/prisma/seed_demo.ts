@@ -7,6 +7,7 @@ import {
   ServiceStatus,
   StylistStatus,
   DayOfWeek,
+  WhatsAppMode,
 } from '@prisma/client';
 import * as bcrypt from 'bcrypt';
 
@@ -53,6 +54,7 @@ async function main() {
       createdByAdminId: superAdmin.id,
       name: 'SalonFlow Luxury Salon',
       slug: 'luxury-salon',
+      salonCode: 'LUXUR01',
       phone: '+919876543210',
       email: 'contact@luxurysalon.com',
       address: '123 Main Street',
@@ -88,6 +90,7 @@ async function main() {
   const whatsappAccount = await prisma.whatsAppAccount.create({
     data: {
       salonId: salon.id,
+      mode: WhatsAppMode.DEDICATED,
       phoneNumberId: phoneNumberId,
       wabaId: '123456789',
       accessTokenEncrypted: 'system_managed',

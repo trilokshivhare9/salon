@@ -455,13 +455,21 @@ export class QuickBookingService {
         const userPhone = appointment.salonUser?.user?.phone;
         const tz = salon?.timezone || TimeUtility.DEFAULT_TIMEZONE;
 
-        if (salon?.whatsappAccount?.phoneNumberId && userPhone && this.whatsappService) {
+        const canSendWa =
+          salon &&
+          userPhone &&
+          this.whatsappService &&
+          (typeof (this.whatsappService as any).canSendForSalon === 'function'
+            ? (this.whatsappService as any).canSendForSalon(salon)
+            : Boolean(salon.whatsappAccount?.phoneNumberId || process.env.WHATSAPP_PHONE_NUMBER_ID));
+
+        if (canSendWa && this.whatsappService) {
           const templates = this.templates || new WhatsAppTemplateService();
           const acceptMsg = templates.buildQuickBookAcceptedReply(updated, tz, salon);
           await this.whatsappService.sendMetaMessage(
             userPhone,
             acceptMsg,
-            salon.whatsappAccount.phoneNumberId,
+            salon.whatsappAccount?.phoneNumberId || undefined,
             salonId,
           ).catch((err) => {
             this.logger.error(`Failed to send WhatsApp acceptance message: ${err?.message || err}`);

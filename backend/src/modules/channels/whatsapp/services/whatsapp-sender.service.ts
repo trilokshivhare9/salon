@@ -1,7 +1,8 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '../../../../database/prisma.service';
-import { WhatsAppMessageDirection } from '@prisma/client';
+import { WhatsAppMessageDirection, WhatsAppMode } from '@prisma/client';
+import { PhoneUtility } from '../../../../common/utils/phone.utility';
 
 export enum WhatsAppButtonId {
   // Navigation
@@ -70,7 +71,7 @@ export interface InteractiveListRow {
 }
 
 @Injectable()
-export class WhatsAppSenderService {
+export class WhatsAppSenderService implements OnModuleInit {
   private readonly logger = new Logger(WhatsAppSenderService.name);
   public whatsAppService?: any;
   private _isDispatching = false;
@@ -79,11 +80,154 @@ export class WhatsAppSenderService {
   private readonly accountCache = new Map<string, { account: any; cachedAt: number }>();
   private readonly ACCOUNT_CACHE_TTL_MS = 5 * 60 * 1000;
   private readonly MAX_ACCOUNT_CACHE_SIZE = 500;
+  private centralDisplayPhoneCache: string | null = null;
 
   constructor(
     private prisma: PrismaService,
     private configService: ConfigService,
   ) { }
+
+  onModuleInit(): void {
+    const { phoneNumberId, accessToken, displayPhone } = this.getCentralConfig();
+    if (!phoneNumberId || !accessToken) {
+      this.logger.warn(
+        '[WhatsAppSenderService] Central WHATSAPP_PHONE_NUMBER_ID or WHATSAPP_ACCESS_TOKEN is missing; SHARED salons cannot send outbound WhatsApp messages until configured.',
+      );
+    }
+    if (!displayPhone) {
+      this.logger.warn(
+        '[WhatsAppSenderService] WHATSAPP_DISPLAY_PHONE is unset; wa.me booking links will fall back to Meta Graph API lookup.',
+      );
+    }
+  }
+
+  public getCentralConfig() {
+    const phoneNumberId =
+      this.configService?.get<string>('whatsapp.phoneNumberId') ||
+      process.env.WHATSAPP_PHONE_NUMBER_ID ||
+      '';
+    const accessToken =
+      this.configService?.get<string>('whatsapp.accessToken') ||
+      process.env.WHATSAPP_ACCESS_TOKEN ||
+      '';
+    const displayPhone =
+      this.configService?.get<string>('whatsapp.displayPhone') ||
+      process.env.WHATSAPP_DISPLAY_PHONE ||
+      '';
+    const wabaId =
+      this.configService?.get<string>('whatsapp.wabaId') ||
+      process.env.WHATSAPP_WABA_ID ||
+      '';
+    const metaAppId =
+      this.configService?.get<string>('whatsapp.metaAppId') ||
+      process.env.META_APP_ID ||
+      '';
+
+    return { phoneNumberId, accessToken, displayPhone, wabaId, metaAppId };
+  }
+
+  /**
+   * Resolves the central WhatsApp display digits for wa.me/ links.
+   * Prefers WHATSAPP_DISPLAY_PHONE from .env; falls back to Meta Graph lookup once and caches in RAM.
+   */
+  public async resolveCentralDisplayPhone(): Promise<string> {
+    const { phoneNumberId, accessToken, displayPhone } = this.getCentralConfig();
+    if (displayPhone) {
+      const digits = PhoneUtility.toWaMeDigits(displayPhone);
+      if (digits) return digits;
+    }
+
+    if (this.centralDisplayPhoneCache) {
+      return this.centralDisplayPhoneCache;
+    }
+
+    if (phoneNumberId && accessToken) {
+      try {
+        const res = await fetch(
+          `https://graph.facebook.com/v20.0/${phoneNumberId}?fields=display_phone_number`,
+          {
+            headers: { Authorization: `Bearer ${accessToken}` },
+            signal: AbortSignal.timeout(5000),
+          },
+        );
+        if (res.ok) {
+          const data: any = await res.json();
+          const digits = PhoneUtility.toWaMeDigits(data?.display_phone_number);
+          if (digits) {
+            this.centralDisplayPhoneCache = digits;
+            return digits;
+          }
+        }
+      } catch (err: any) {
+        this.logger.warn(`[WhatsAppSenderService] Could not fetch central display phone: ${err?.message || err}`);
+      }
+    }
+
+    return '';
+  }
+
+  /**
+   * Synchronous guard for outbound callers: returns true when a salon can send via DEDICATED or SHARED (.env).
+   */
+  public canSendForSalon(salon?: { whatsappAccount?: any } | null): boolean {
+    if (!salon) return false;
+    const acc = salon.whatsappAccount;
+    const { phoneNumberId: centralPhoneId } = this.getCentralConfig();
+
+    if (acc?.mode === WhatsAppMode.DEDICATED) {
+      return Boolean(acc.isActive && acc.phoneNumberId);
+    }
+
+    if (acc && acc.isActive === false) {
+      return false;
+    }
+
+    return Boolean(acc?.phoneNumberId || centralPhoneId);
+  }
+
+  private async resolveOutboundTarget(
+    salonId?: string,
+    passedPhoneNumberId?: string,
+  ): Promise<{
+    allowed: boolean;
+    isSimulator?: boolean;
+    phoneId?: string;
+    accessToken?: string;
+    reason?: string;
+  }> {
+    if (passedPhoneNumberId === 'simulator') {
+      return { allowed: true, isSimulator: true, phoneId: 'simulator' };
+    }
+
+    const central = this.getCentralConfig();
+    let accessToken = central.accessToken;
+    let phoneId = passedPhoneNumberId || central.phoneNumberId;
+
+    if (salonId) {
+      const acc = await this.getCachedAccount(salonId);
+      if (acc) {
+        if (acc.isActive === false) {
+          return {
+            allowed: false,
+            reason: 'WhatsApp is disabled for this salon.',
+          };
+        }
+
+        if (acc.mode === WhatsAppMode.DEDICATED && acc.phoneNumberId) {
+          phoneId = acc.phoneNumberId;
+          if (acc.accessTokenEncrypted && acc.accessTokenEncrypted !== 'system_managed') {
+            accessToken = acc.accessTokenEncrypted;
+          }
+        } else {
+          // SHARED mode: always read central phoneNumberId & token from .env
+          phoneId = central.phoneNumberId || passedPhoneNumberId || '';
+          accessToken = central.accessToken;
+        }
+      }
+    }
+
+    return { allowed: true, phoneId, accessToken };
+  }
 
   public invalidateAccountCache(salonId: string): void {
     this.accountCache.delete(salonId);
@@ -97,7 +241,7 @@ export class WhatsAppSenderService {
     }
 
     const acc = await this.prisma.whatsAppAccount.findFirst({
-      where: { salonId, isActive: true },
+      where: { salonId },
     });
 
     if (this.accountCache.size >= this.MAX_ACCOUNT_CACHE_SIZE) {
@@ -129,29 +273,20 @@ export class WhatsAppSenderService {
     phoneNumberId?: string,
     salonId?: string,
   ): Promise<boolean> {
-    if (phoneNumberId === 'simulator') {
+    const target = await this.resolveOutboundTarget(salonId, phoneNumberId);
+    if (target.isSimulator) {
       this.logger.log(`[WhatsAppSenderService] 🧪 Simulator bypass: skipped external Meta Graph API call for ${toPhone}`);
       return true;
     }
 
-    let accessToken =
-      this.configService.get<string>('whatsapp.accessToken') ||
-      process.env.WHATSAPP_ACCESS_TOKEN;
-    let phoneId =
-      phoneNumberId ||
-      this.configService.get<string>('whatsapp.phoneNumberId');
-
-    if (salonId) {
-      const acc = await this.getCachedAccount(salonId);
-      if (acc) {
-        if (acc.phoneNumberId) phoneId = acc.phoneNumberId;
-        if (acc.accessTokenEncrypted && acc.accessTokenEncrypted !== 'system_managed') {
-          accessToken = acc.accessTokenEncrypted;
-        }
-      }
+    const cleanTo = this.cleanPhone(toPhone);
+    if (!target.allowed) {
+      this.logger.warn(`[WhatsAppSenderService] Outbound skipped for ${toPhone} (salon=${salonId}): ${target.reason}`);
+      return false;
     }
 
-    const cleanTo = this.cleanPhone(toPhone);
+    const phoneId = target.phoneId;
+    const accessToken = target.accessToken;
 
     if (!phoneId) {
       this.logger.warn(
@@ -161,12 +296,13 @@ export class WhatsAppSenderService {
         .create({
           data: {
             salonId: salonId || null,
+            phoneNumberId: null,
             phone: cleanTo,
             direction: WhatsAppMessageDirection.OUTBOUND,
             messageText: payload.bodyText || payload.textBody || '',
             interactiveId: payload.interactiveType || null,
             status: 'FAILED',
-            errorMessage: 'No WhatsApp Phone ID registered for this salon in DB.',
+            errorMessage: 'No WhatsApp Phone ID registered for this salon or .env.',
           },
         })
         .catch(() => { });
@@ -181,6 +317,7 @@ export class WhatsAppSenderService {
         .create({
           data: {
             salonId: salonId || null,
+            phoneNumberId: phoneId,
             phone: cleanTo,
             direction: WhatsAppMessageDirection.OUTBOUND,
             messageText: payload.bodyText || payload.textBody || '',
@@ -309,6 +446,7 @@ export class WhatsAppSenderService {
             .create({
               data: {
                 salonId: salonId || null,
+                phoneNumberId: phoneId,
                 phone: cleanTo,
                 direction: WhatsAppMessageDirection.OUTBOUND,
                 messageText: payload.bodyText || payload.textBody || '',
@@ -330,6 +468,7 @@ export class WhatsAppSenderService {
           .create({
             data: {
               salonId: salonId || null,
+              phoneNumberId: phoneId,
               phone: cleanTo,
               direction: WhatsAppMessageDirection.OUTBOUND,
               messageText: payload.bodyText || payload.textBody || '',
@@ -364,23 +503,16 @@ export class WhatsAppSenderService {
     phoneNumberId?: string,
     salonId?: string,
   ): Promise<boolean> {
-    let accessToken =
-      this.configService.get<string>('whatsapp.accessToken') ||
-      process.env.WHATSAPP_ACCESS_TOKEN;
-    let phoneId =
-      phoneNumberId ||
-      this.configService.get<string>('whatsapp.phoneNumberId');
-
-    if (salonId) {
-      const acc = await this.getCachedAccount(salonId);
-      if (acc) {
-        if (acc.phoneNumberId) phoneId = acc.phoneNumberId;
-        if (acc.accessTokenEncrypted && acc.accessTokenEncrypted !== 'system_managed') {
-          accessToken = acc.accessTokenEncrypted;
-        }
-      }
+    const target = await this.resolveOutboundTarget(salonId, phoneNumberId);
+    if (target.isSimulator) {
+      return true;
+    }
+    if (!target.allowed) {
+      return false;
     }
 
+    const phoneId = target.phoneId;
+    const accessToken = target.accessToken;
     const cleanTo = this.cleanPhone(toPhone);
 
     if (!phoneId || !accessToken) {
@@ -432,6 +564,7 @@ export class WhatsAppSenderService {
             .create({
               data: {
                 salonId: salonId || null,
+                phoneNumberId: phoneId,
                 phone: cleanTo,
                 direction: WhatsAppMessageDirection.OUTBOUND,
                 messageText: `[TEMPLATE: ${templateName}]`,
@@ -450,6 +583,7 @@ export class WhatsAppSenderService {
           .create({
             data: {
               salonId: salonId || null,
+              phoneNumberId: phoneId,
               phone: cleanTo,
               direction: WhatsAppMessageDirection.OUTBOUND,
               messageText: `[TEMPLATE: ${templateName}]`,

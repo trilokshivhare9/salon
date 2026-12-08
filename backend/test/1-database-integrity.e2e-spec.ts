@@ -2,7 +2,7 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { INestApplication, ValidationPipe } from '@nestjs/common';
 import { AppModule } from '../src/app.module';
 import { PrismaService } from '../src/database/prisma.service';
-import { AdminRole, DayOfWeek, AppointmentStatus, BookingSource } from '@prisma/client';
+import { AdminRole, DayOfWeek, AppointmentStatus, BookingSource, WhatsAppMode } from '@prisma/client';
 import * as bcrypt from 'bcrypt';
 
 describe('Suite 1: Database Integrity, Constraints & Schema Enforcement (Section 3)', () => {
@@ -134,22 +134,24 @@ describe('Suite 1: Database Integrity, Constraints & Schema Enforcement (Section
       ).rejects.toThrow();
     });
 
-    it('should reject creating duplicate WhatsAppAccount phoneNumberId at database level', async () => {
+    it('should reject creating duplicate DEDICATED WhatsAppAccount phoneNumberId and allow multiple SHARED NULL rows', async () => {
       const waId = `PHONE-ID-${Date.now()}`;
       await prisma.whatsAppAccount.create({
         data: {
           salon: { connect: { id: testSalonId } },
+          mode: WhatsAppMode.DEDICATED,
           phoneNumberId: waId,
           accessTokenEncrypted: 'mock_encrypted_token',
           webhookVerifyToken: 'mock_verify_token',
         },
       });
 
-      // Create a second salon to test cross-salon duplicate phoneNumberId
+      // Create a second and third salon to test DEDICATED conflict and SHARED NULL allowance
       const secondSalon = await prisma.salon.create({
         data: {
           name: 'Second Test Salon',
           slug: `second-salon-${Date.now()}`,
+          salonCode: `SEC${Date.now().toString().slice(-4)}`,
           phone: '+919000000088',
           email: 'second@salontest.com',
           createdByAdmin: { connect: { id: superAdminId } },
@@ -160,15 +162,47 @@ describe('Suite 1: Database Integrity, Constraints & Schema Enforcement (Section
         prisma.whatsAppAccount.create({
           data: {
             salon: { connect: { id: secondSalon.id } },
-            phoneNumberId: waId, // DUPLICATE META PHONE NUMBER ID
+            mode: WhatsAppMode.DEDICATED,
+            phoneNumberId: waId, // DUPLICATE DEDICATED META PHONE NUMBER ID
             accessTokenEncrypted: 'mock_encrypted_token',
             webhookVerifyToken: 'mock_verify_token',
           },
         }),
       ).rejects.toThrow();
 
-      // Clean up second salon
+      // Convert secondSalon to SHARED with null phoneNumberId alongside another SHARED salon
+      const thirdSalon = await prisma.salon.create({
+        data: {
+          name: 'Third Test Salon',
+          slug: `third-salon-${Date.now()}`,
+          salonCode: `THD${Date.now().toString().slice(-4)}`,
+          phone: '+919000000089',
+          email: 'third@salontest.com',
+          createdByAdmin: { connect: { id: superAdminId } },
+        },
+      });
+
+      const sharedA = await prisma.whatsAppAccount.create({
+        data: {
+          salon: { connect: { id: secondSalon.id } },
+          mode: WhatsAppMode.SHARED,
+          phoneNumberId: null,
+        },
+      });
+      const sharedB = await prisma.whatsAppAccount.create({
+        data: {
+          salon: { connect: { id: thirdSalon.id } },
+          mode: WhatsAppMode.SHARED,
+          phoneNumberId: null,
+        },
+      });
+      expect(sharedA.phoneNumberId).toBeNull();
+      expect(sharedB.phoneNumberId).toBeNull();
+
+      // Clean up additional salons
+      await prisma.whatsAppAccount.deleteMany({ where: { salonId: { in: [secondSalon.id, thirdSalon.id] } } });
       await prisma.salon.delete({ where: { id: secondSalon.id } });
+      await prisma.salon.delete({ where: { id: thirdSalon.id } });
     });
 
     it('should reject creating duplicate user phone number at database level', async () => {

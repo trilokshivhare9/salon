@@ -108,8 +108,27 @@ export class CreateSalonPlatformDto {
 
   @IsOptional()
   @IsString()
+  @Transform(({ value }) =>
+    typeof value === 'string' ? value.trim().toUpperCase().replace(/[^A-Z0-9]/g, '') : value,
+  )
+  @Matches(/^[A-Z0-9]{3,20}$/, {
+    message: 'Salon code must be 3-20 uppercase alphanumeric characters (e.g. GLAMO01)',
+  })
+  salonCode?: string;
+
+  @IsOptional()
+  @IsString()
+  @IsIn(['SHARED', 'DEDICATED'], { message: 'WhatsApp mode must be SHARED or DEDICATED' })
+  whatsappMode?: 'SHARED' | 'DEDICATED';
+
+  @IsOptional()
+  @IsString()
+  whatsappDisplayPhoneNumber?: string;
+
+  @IsOptional()
+  @IsString()
   @Matches(/^\d{10,20}$/, {
-    message: 'Meta WhatsApp Phone Number ID must be numeric (typically 15-17 digits, e.g. 1266237649907696)',
+    message: 'Meta WhatsApp Phone Number ID must be numeric (typically 15-17 digits)',
   })
   whatsappPhoneNumberId?: string;
 

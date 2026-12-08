@@ -719,8 +719,14 @@ export class AppointmentCreationService {
         });
 
         // 2. Dispatch via WhatsApp
-        if (salon.whatsappAccount?.phoneNumberId && this.whatsappService) {
-          const phoneNumberId = salon.whatsappAccount.phoneNumberId;
+        const canSendWa =
+          this.whatsappService &&
+          (typeof (this.whatsappService as any).canSendForSalon === 'function'
+            ? (this.whatsappService as any).canSendForSalon(salon)
+            : Boolean(salon.whatsappAccount?.phoneNumberId || process.env.WHATSAPP_PHONE_NUMBER_ID));
+
+        if (canSendWa && this.whatsappService) {
+          const phoneNumberId = salon.whatsappAccount?.phoneNumberId || undefined;
 
           // Attempt Meta Pre-Approved Template dispatch first (bypasses 24h window)
           const templateParams = [

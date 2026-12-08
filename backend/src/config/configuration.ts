@@ -13,7 +13,10 @@ export default () => ({
   },
   whatsapp: {
     phoneNumberId: process.env.WHATSAPP_PHONE_NUMBER_ID || '',
+    displayPhone: process.env.WHATSAPP_DISPLAY_PHONE || '',
     accessToken: process.env.WHATSAPP_ACCESS_TOKEN || '',
     verifyToken: process.env.WHATSAPP_VERIFY_TOKEN || 'salon_webhook_verify_token_mvp',
+    wabaId: process.env.WHATSAPP_WABA_ID || '',
+    metaAppId: process.env.META_APP_ID || '',
   },
 });

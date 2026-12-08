@@ -454,7 +454,15 @@ export class RescheduleService {
           include: { whatsappAccount: true },
         });
 
-        if (userPhone && salon?.whatsappAccount?.phoneNumberId && this.whatsappService) {
+        const canSendProposal =
+          userPhone &&
+          salon &&
+          this.whatsappService &&
+          (typeof (this.whatsappService as any).canSendForSalon === 'function'
+            ? (this.whatsappService as any).canSendForSalon(salon)
+            : Boolean(salon.whatsappAccount?.phoneNumberId || process.env.WHATSAPP_PHONE_NUMBER_ID));
+
+        if (canSendProposal && this.whatsappService) {
           const dateFriendly = TimeUtility.formatDateFriendly(startDt.toJSDate(), timezone);
           const timeFriendly = TimeUtility.formatTime12h(startDt.toJSDate(), timezone);
           let stylistName = updated.stylist?.name || 'Stylist';
@@ -478,7 +486,7 @@ export class RescheduleService {
           await this.whatsappService.sendMetaMessage(
             userPhone,
             proposalPayload,
-            salon.whatsappAccount.phoneNumberId,
+            salon.whatsappAccount?.phoneNumberId || undefined,
             salonId,
           ).catch((err) => {
             this.logger.warn(`Failed to send reschedule proposal WhatsApp message: ${err.message}`);

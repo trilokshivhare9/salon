@@ -121,6 +121,11 @@ enum WhatsAppMessageStatus {
   IGNORED
 }
 
+enum WhatsAppMode {
+  SHARED
+  DEDICATED
+}
+
 enum ConversationState {
   START
   ACTIVE_HUB
@@ -264,6 +269,7 @@ model Salon {
   createdByAdminId     String      @map("created_by_admin_id")
   name                 String
   slug                 String      @unique
+  salonCode            String?     @unique @map("salon_code")
   logoUrl              String?     @map("logo_url")
   phone                String
   email                String
@@ -311,6 +317,7 @@ model Salon {
   quickCode            SalonQuickCode?
   salonBreaks          SalonBreak[]
   stylistBreaks        StylistBreak[]
+  activeUsers          User[]      @relation("UserActiveSalon")
 
   @@index([createdByAdminId])
   @@index([slug])
@@ -506,18 +513,21 @@ model StylistBreak {
 // 6. CUSTOMERS / USERS & SALON USERS
 // -----------------------------------------------------------------------------
 model User {
-  id        String     @id @default(uuid())
-  name      String?
-  phone     String     @unique
-  email     String?
-  status    UserStatus @default(ACTIVE)
-  createdAt DateTime   @default(now()) @map("created_at")
-  updatedAt DateTime   @updatedAt @map("updated_at")
+  id                String     @id @default(uuid())
+  name              String?
+  phone             String     @unique
+  email             String?
+  lastActiveSalonId String?    @map("last_active_salon_id")
+  status            UserStatus @default(ACTIVE)
+  createdAt         DateTime   @default(now()) @map("created_at")
+  updatedAt         DateTime   @updatedAt @map("updated_at")
 
+  lastActiveSalon  Salon?         @relation("UserActiveSalon", fields: [lastActiveSalonId], references: [id], onDelete: SetNull)
   salonMemberships SalonUser[]
   notifications    Notification[]
 
   @@index([phone])
+  @@index([lastActiveSalonId])
   @@map("users")
 }
 
@@ -683,24 +693,28 @@ model SalonQuickCode {
 }
 
 model WhatsAppAccount {
-  id                   String   @id @default(uuid())
-  salonId              String   @unique @map("salon_id")
-  phoneNumberId        String   @unique @map("phone_number_id")
-  wabaId               String?  @map("waba_id")
-  accessTokenEncrypted String   @map("access_token_encrypted")
-  webhookVerifyToken   String   @map("webhook_verify_token")
-  isActive             Boolean  @default(true) @map("is_active")
-  createdAt            DateTime @default(now()) @map("created_at")
-  updatedAt            DateTime @updatedAt @map("updated_at")
+  id                   String       @id @default(uuid())
+  salonId              String       @unique @map("salon_id")
+  mode                 WhatsAppMode @default(SHARED)
+  phoneNumberId        String?      @map("phone_number_id")
+  displayPhoneNumber   String?      @map("display_phone_number")
+  wabaId               String?      @map("waba_id")
+  accessTokenEncrypted String?      @map("access_token_encrypted")
+  webhookVerifyToken   String?      @map("webhook_verify_token")
+  isActive             Boolean      @default(true) @map("is_active")
+  createdAt            DateTime     @default(now()) @map("created_at")
+  updatedAt            DateTime     @updatedAt @map("updated_at")
 
-  salon                Salon    @relation(fields: [salonId], references: [id], onDelete: Cascade)
+  salon                Salon        @relation(fields: [salonId], references: [id], onDelete: Cascade)
 
+  @@index([phoneNumberId, mode])
   @@map("whatsapp_accounts")
 }
 
 model WhatsAppLog {
   id                String                   @id @default(uuid())
   salonId           String?                  @map("salon_id")
+  phoneNumberId     String?                  @map("phone_number_id")
   phone             String
   direction         WhatsAppMessageDirection @default(INBOUND)
   messageText       String?                  @map("message_text")
@@ -718,6 +732,7 @@ model WhatsAppLog {
   @@index([phone])
   @@index([salonId, createdAt])
   @@index([salonId, status])
+  @@index([phoneNumberId, createdAt])
   @@map("whatsapp_logs")
 }
 

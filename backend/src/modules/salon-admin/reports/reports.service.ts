@@ -95,11 +95,11 @@ export class ReportsService implements OnModuleInit, OnModuleDestroy {
     const startUnix = Math.floor(startOfMonth.toSeconds());
     const endUnix = Math.floor(DateTime.now().setZone(timezone).toSeconds());
 
-    // Local count (fast DB query)
+    // Local count (strictly scoped to this salonId so shared central numbers don't mix logs)
     const distinctWhatsAppUsers = await this.prisma.whatsAppLog.findMany({
       where: {
         createdAt: { gte: startOfMonth.toJSDate() },
-        OR: [{ salonId }, { salonId: null }],
+        salonId,
       },
       distinct: ['phone'],
       select: { phone: true },
@@ -115,7 +115,10 @@ export class ReportsService implements OnModuleInit, OnModuleDestroy {
     });
 
     const accessToken = process.env.WHATSAPP_ACCESS_TOKEN;
-    const wabaId = salon?.whatsappAccount?.wabaId || process.env.WHATSAPP_WABA_ID;
+    const isDedicatedWithOwnWaba =
+      salon?.whatsappAccount?.mode === 'DEDICATED' &&
+      Boolean(salon.whatsappAccount?.wabaId);
+    const wabaId = isDedicatedWithOwnWaba ? salon.whatsappAccount?.wabaId : null;
 
     if (wabaId && accessToken) {
       try {

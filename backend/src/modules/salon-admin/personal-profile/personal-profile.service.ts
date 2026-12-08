@@ -1,32 +1,26 @@
-import { Injectable, NotFoundException, ConflictException } from '@nestjs/common';
+import { Injectable, NotFoundException, ConflictException, Inject, forwardRef, Optional } from '@nestjs/common';
 import { PrismaService } from '../../../database/prisma.service';
+import { WhatsAppService } from '../../channels/whatsapp/whatsapp.service';
 import { UpdatePersonalProfileDto } from './dto/update-personal-profile.dto';
 import { PersonalProfileResponse } from './dto/personal-profile-response.dto';
 
 @Injectable()
 export class PersonalProfileService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Inject(forwardRef(() => WhatsAppService))
+    @Optional()
+    private readonly whatsAppService?: WhatsAppService,
+  ) {}
 
-  /**
-   * Retrieves unified personal profile information (Salon details + Owner credentials)
-   */
-  async getPersonalProfile(salonId: string, adminId: string): Promise<PersonalProfileResponse> {
-    const [salon, admin] = await Promise.all([
-      this.prisma.salon.findUnique({
-        where: { id: salonId },
-      }),
-      this.prisma.admin.findUnique({
-        where: { id: adminId },
-      }),
-    ]);
-
-    if (!salon) {
-      throw new NotFoundException('Salon not found.');
-    }
-
-    if (!admin) {
-      throw new NotFoundException('Admin user not found.');
-    }
+  private async buildProfileResponse(admin: any, salon: any): Promise<PersonalProfileResponse> {
+    const waInfo = this.whatsAppService
+      ? await this.whatsAppService.buildSalonWhatsAppBookingUrl(salon)
+      : {
+          mode: salon?.whatsappAccount?.mode || 'SHARED',
+          displayPhoneNumber: salon?.whatsappAccount?.displayPhoneNumber || null,
+          whatsappBookingUrl: null,
+        };
 
     return {
       owner: {
@@ -42,6 +36,10 @@ export class PersonalProfileService {
         id: salon.id,
         name: salon.name,
         slug: salon.slug,
+        salonCode: salon.salonCode || null,
+        whatsappMode: waInfo.mode,
+        whatsappBookingUrl: waInfo.whatsappBookingUrl,
+        whatsappDisplayPhoneNumber: waInfo.displayPhoneNumber,
         phone: salon.phone,
         email: salon.email,
         address: salon.address,
@@ -57,6 +55,31 @@ export class PersonalProfileService {
         updatedAt: salon.updatedAt,
       },
     };
+  }
+
+  /**
+   * Retrieves unified personal profile information (Salon details + Owner credentials)
+   */
+  async getPersonalProfile(salonId: string, adminId: string): Promise<PersonalProfileResponse> {
+    const [salon, admin] = await Promise.all([
+      this.prisma.salon.findUnique({
+        where: { id: salonId },
+        include: { whatsappAccount: true },
+      }),
+      this.prisma.admin.findUnique({
+        where: { id: adminId },
+      }),
+    ]);
+
+    if (!salon) {
+      throw new NotFoundException('Salon not found.');
+    }
+
+    if (!admin) {
+      throw new NotFoundException('Admin user not found.');
+    }
+
+    return this.buildProfileResponse(admin, salon);
   }
 
   /**
@@ -138,8 +161,12 @@ export class PersonalProfileService {
         ? await tx.salon.update({
           where: { id: salonId },
           data: salonUpdateData,
+          include: { whatsappAccount: true },
         })
-        : await tx.salon.findUnique({ where: { id: salonId } });
+        : await tx.salon.findUnique({
+          where: { id: salonId },
+          include: { whatsappAccount: true },
+        });
 
       return [adminUpdate, salonUpdate];
     });
@@ -151,34 +178,6 @@ export class PersonalProfileService {
       throw new NotFoundException('Admin user not found.');
     }
 
-    return {
-      owner: {
-        id: updatedAdmin.id,
-        name: updatedAdmin.name,
-        email: updatedAdmin.email,
-        phone: updatedAdmin.phone,
-        role: updatedAdmin.role,
-        status: updatedAdmin.status,
-        createdAt: updatedAdmin.createdAt,
-      },
-      salon: {
-        id: updatedSalon.id,
-        name: updatedSalon.name,
-        slug: updatedSalon.slug,
-        phone: updatedSalon.phone,
-        email: updatedSalon.email,
-        address: updatedSalon.address,
-        city: updatedSalon.city,
-        state: updatedSalon.state,
-        country: updatedSalon.country,
-        latitude: updatedSalon.latitude,
-        longitude: updatedSalon.longitude,
-        googleMapsUrl: updatedSalon.googleMapsUrl,
-        locationType: updatedSalon.locationType,
-        status: updatedSalon.status,
-        createdAt: updatedSalon.createdAt,
-        updatedAt: updatedSalon.updatedAt,
-      },
-    };
+    return this.buildProfileResponse(updatedAdmin, updatedSalon);
   }
 }

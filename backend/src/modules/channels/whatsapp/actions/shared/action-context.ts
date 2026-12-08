@@ -13,6 +13,7 @@ export interface ActionContext {
   activeAppointment: any;
   targetAppointment: any;
   pendingAppointment?: any;
+  explicitAppointmentId?: string;
   phoneNumberId?: string;
   senderName?: string;
   tz: string;

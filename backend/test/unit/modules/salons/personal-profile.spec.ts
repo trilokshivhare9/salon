@@ -2,6 +2,7 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { NotFoundException, ConflictException } from '@nestjs/common';
 import { PersonalProfileService } from '../../../../src/modules/salon-admin/personal-profile/personal-profile.service';
 import { PrismaService } from '../../../../src/database/prisma.service';
+import { WhatsAppService } from '../../../../src/modules/channels/whatsapp/whatsapp.service';
 
 describe('PersonalProfileService', () => {
   let service: PersonalProfileService;
@@ -54,6 +55,19 @@ describe('PersonalProfileService', () => {
       providers: [
         PersonalProfileService,
         { provide: PrismaService, useValue: prisma },
+        {
+          provide: WhatsAppService,
+          useValue: {
+            resolveCentralDisplayPhone: jest.fn(async () => '+919999999999'),
+            buildSalonWhatsAppBookingUrl: jest.fn(async (salon: any) => ({
+              mode: salon?.whatsappAccount?.mode || 'SHARED',
+              displayPhoneNumber: '+919999999999',
+              whatsappBookingUrl: salon?.salonCode
+                ? `https://wa.me/919999999999?text=Hi_${salon.salonCode}`
+                : null,
+            })),
+          },
+        },
       ],
     }).compile();
 
@@ -123,16 +137,18 @@ describe('PersonalProfileService', () => {
         where: { id: 'admin-uuid-1' },
         data: { name: 'Trilok Shivhare Updated', email: 'updated@gmail.com' },
       });
-      expect(prisma.salon.update).toHaveBeenCalledWith({
-        where: { id: 'salon-uuid-1' },
-        data: expect.objectContaining({
-          name: 'Updated Salon Name',
-          city: 'Bhopal',
-          address: 'New Market, Bhopal',
-          latitude: 23.2599,
-          longitude: 77.4126,
+      expect(prisma.salon.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { id: 'salon-uuid-1' },
+          data: expect.objectContaining({
+            name: 'Updated Salon Name',
+            city: 'Bhopal',
+            address: 'New Market, Bhopal',
+            latitude: 23.2599,
+            longitude: 77.4126,
+          }),
         }),
-      });
+      );
       expect(result.owner.name).toBe('Trilok Shivhare Updated');
       expect(result.salon.name).toBe('Updated Salon Name');
     });
@@ -161,10 +177,12 @@ describe('PersonalProfileService', () => {
         where: { id: 'admin-uuid-1' },
         data: { name: 'Flat Name' },
       });
-      expect(prisma.salon.update).toHaveBeenCalledWith({
-        where: { id: 'salon-uuid-1' },
-        data: expect.objectContaining({ name: 'Flat Salon' }),
-      });
+      expect(prisma.salon.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { id: 'salon-uuid-1' },
+          data: expect.objectContaining({ name: 'Flat Salon' }),
+        }),
+      );
       expect(result.owner.name).toBe('Flat Name');
     });
   });

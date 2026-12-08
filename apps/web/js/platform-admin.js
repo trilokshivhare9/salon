@@ -1,4 +1,4 @@
-import { ApiClient, PlatformAuth } from './api.js';
+import { ApiClient, PlatformAuth, formatTime12h } from './api.js';
 import { LocationPicker } from './location-picker.js';
 import { AppSnackbar } from './modules/shared/app-snackbar.js';
 import { CalendarState } from './modules/calendar/index.js';
@@ -191,15 +191,14 @@ export class PlatformAdminPortal {
                     <div style="font-size: 0.78rem; color: var(--text-muted); font-family: monospace;">
                       📞 Phone: ${s.phone || 'N/A'}
                     </div>
-                    ${s.whatsappAccount ? `
-                      <div style="font-size: 0.72rem; color: #34d399; margin-top: 4px; display: flex; align-items: center; gap: 4px;">
-                        <span>💬 WhatsApp Connected:</span> <code>${s.whatsappAccount.displayPhoneNumber || s.whatsappAccount.phoneNumberId}</code>
-                      </div>
-                    ` : `
-                      <div style="font-size: 0.72rem; color: var(--warning); margin-top: 4px;">
-                        ⚠️ WhatsApp Bot Not Connected
-                      </div>
-                    `}
+                    <div style="font-size: 0.72rem; color: #34d399; margin-top: 4px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
+                      ${s.salonCode ? `<span style="background: rgba(168,85,247,0.18); border: 1px solid rgba(168,85,247,0.4); color: #e9d5ff; padding: 1px 6px; border-radius: 4px; font-family: monospace; font-weight: 700;">CODE: ${s.salonCode}</span>` : ''}
+                      ${(s.whatsappMode === 'DEDICATED' && s.whatsappAccount?.phoneNumberId) ? `
+                        <span>👑 Dedicated WA:</span> <code>${s.whatsappAccount.displayPhoneNumber || s.whatsappAccount.phoneNumberId}</code>
+                      ` : `
+                        <span>⚡ Central Shared Bot</span>
+                      `}
+                    </div>
                   </div>
 
                   <div style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; text-align: center; background: rgba(0,0,0,0.2); padding: 10px; border-radius: var(--radius-sm); margin-bottom: 16px;">
@@ -698,13 +697,18 @@ export class PlatformAdminPortal {
       const hasMinCatalog = staffCount >= 1 && serviceCount >= 1;
       const isOperational = s.status === 'ACTIVE' && hasMinCatalog;
       const waId = s.whatsappAccount?.phoneNumberId;
+      const waMode = s.whatsappMode || s.whatsappAccount?.mode || (waId ? 'DEDICATED' : 'SHARED');
+      const isDedicated = waMode === 'DEDICATED' && Boolean(waId);
 
       return `
                 <div class="staff-card" style="display: flex; flex-direction: column; justify-content: space-between;">
                   <div>
                     <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 10px;">
                       <div>
-                        <div style="font-weight: 800; font-size: 1.15rem; color: #fff;">${s.name}</div>
+                        <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+                          <div style="font-weight: 800; font-size: 1.15rem; color: #fff;">${s.name}</div>
+                          ${s.salonCode ? `<span style="font-size: 0.72rem; font-family: monospace; font-weight: 800; padding: 2px 7px; border-radius: 5px; background: rgba(168,85,247,0.18); border: 1px solid rgba(168,85,247,0.45); color: #e9d5ff; letter-spacing: 0.04em;">${s.salonCode}</span>` : ''}
+                        </div>
                         <div style="font-size: 0.8rem; color: #A855F7; font-family: monospace;">/#book/${s.slug}</div>
                       </div>
                       <span class="badge ${isOperational ? 'badge-completed' : 'badge-cancelled'}" style="font-size: 0.65rem; ${!hasMinCatalog ? 'background: rgba(245,158,11,0.15); border-color: rgba(245,158,11,0.4); color: #f59e0b;' : ''}">
@@ -720,22 +724,22 @@ export class PlatformAdminPortal {
 
                     <!-- Meta WhatsApp Bot Status -->
                     <div style="margin-bottom: 14px; padding: 8px 10px; background: rgba(0,0,0,0.3); border-radius: var(--radius-sm); border: 1px solid rgba(255,255,255,0.06); font-size: 0.78rem;">
-                      ${waId ? `
-                        <div style="display: flex; justify-content: space-between; align-items: center;">
+                      ${isDedicated ? `
+                        <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px; flex-wrap: wrap;">
                           <span style="color: #10b981; font-weight: 700; display: flex; align-items: center; gap: 4px;">
                             <span style="display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: #10b981;"></span>
-                            WhatsApp Bot Active
+                            👑 Dedicated Bot Active
                           </span>
-                          <code style="color: #cbd5e1; font-size: 0.75rem; background: rgba(255,255,255,0.06); padding: 2px 6px; border-radius: 4px;">${waId}</code>
+                          <code style="color: #cbd5e1; font-size: 0.75rem; background: rgba(255,255,255,0.06); padding: 2px 6px; border-radius: 4px;">${s.whatsappAccount?.displayPhoneNumber || waId}</code>
                         </div>
                       ` : `
-                        <div style="display: flex; justify-content: space-between; align-items: center;">
-                          <span style="color: #f59e0b; font-weight: 600; display: flex; align-items: center; gap: 4px;">
-                            <span style="display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: #f59e0b;"></span>
-                            No WhatsApp Bot Linked
+                        <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px; flex-wrap: wrap;">
+                          <span style="color: #34d399; font-weight: 700; display: flex; align-items: center; gap: 4px;">
+                            <span style="display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: #34d399;"></span>
+                            ⚡ Central Shared Bot
                           </span>
-                          <button class="btn btn-xs btn-open-link-wa" data-id="${s.id}" data-name="${s.name}" style="background: rgba(245,158,11,0.15); border: 1px solid rgba(245,158,11,0.35); color: #f59e0b; font-size: 0.72rem; padding: 3px 8px; border-radius: 4px; cursor: pointer; font-weight: 600;">
-                            🔗 Link Phone ID
+                          <button class="btn btn-xs btn-open-link-wa" data-id="${s.id}" data-name="${s.name}" style="background: rgba(168,85,247,0.15); border: 1px solid rgba(168,85,247,0.35); color: #d8b4fe; font-size: 0.72rem; padding: 3px 8px; border-radius: 4px; cursor: pointer; font-weight: 600;">
+                            👑 Upgrade to Dedicated
                           </button>
                         </div>
                       `}
@@ -785,218 +789,333 @@ export class PlatformAdminPortal {
   showCreateSalonModal() {
     const modalContainer = document.getElementById('superadmin-modal-container');
 
+    const iconBolt = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>`;
+    const iconCalendar = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>`;
+    const iconClock = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>`;
+    const iconCoffee = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8h1a4 4 0 0 1 0 8h-1"/><path d="M2 8h16v9a4 4 0 0 1-4 4H6a4 4 0 0 1-4-4V8z"/><line x1="6" y1="1" x2="6" y2="4"/><line x1="10" y1="1" x2="10" y2="4"/><line x1="14" y1="1" x2="14" y2="4"/></svg>`;
+
     modalContainer.innerHTML = `
       <div class="modal-backdrop show">
-        <div class="modal-content" style="max-width: 580px; max-height: 90vh; overflow-y: auto;">
-          <div class="modal-header">
-            <div style="display: flex; align-items: center; gap: 10px;">
-              <div class="brand-icon-box" style="width: 38px; height: 38px; font-size: 1.2rem; background: linear-gradient(135deg, rgba(236,72,153,0.3), rgba(139, 61, 255,0.3));">⚡</div>
-              <div>
-                <h3 style="font-size: 1.25rem; font-weight: 800; color: #fff;">Create New Salon</h3>
-                <p style="font-size: 0.78rem; color: var(--text-muted);">Starts clean as Deactivated until owner adds staff & services</p>
+        <style>
+          .prov-wizard-modal {
+            max-width: 700px !important;
+            width: 95% !important;
+            max-height: 90vh !important;
+            padding: 0 !important;
+            display: flex !important;
+            flex-direction: column !important;
+            overflow: hidden !important;
+          }
+          .prov-modal-head {
+            padding: 16px 22px 14px;
+            border-bottom: 1px solid rgba(255,255,255,0.07);
+            background: rgba(20, 12, 32, 0.55);
+            flex-shrink: 0;
+          }
+          .prov-modal-body {
+            flex: 1;
+            overflow-y: auto;
+            padding: 16px 22px;
+          }
+          .prov-modal-footer {
+            padding: 12px 22px;
+            border-top: 1px solid rgba(255,255,255,0.07);
+            background: rgba(16, 10, 26, 0.88);
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+            flex-shrink: 0;
+          }
+          .prov-field-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            min-height: 20px;
+            margin-bottom: 6px;
+          }
+          .prov-field-header label {
+            margin-bottom: 0 !important;
+            white-space: nowrap;
+          }
+          #create-salon-form input:-webkit-autofill,
+          #create-salon-form input:-webkit-autofill:hover,
+          #create-salon-form input:-webkit-autofill:focus {
+            -webkit-text-fill-color: #f8fafc !important;
+            -webkit-box-shadow: 0 0 0 1000px #1f1632 inset !important;
+            transition: background-color 5000s ease-in-out 0s;
+            caret-color: #f8fafc;
+          }
+          @media (max-width: 620px) {
+            .prov-grid-2col { grid-template-columns: 1fr !important; }
+          }
+        </style>
+        <div class="modal-content prov-wizard-modal">
+          <!-- Pinned Top Header + Stepper -->
+          <div class="prov-modal-head">
+            <div class="modal-header" style="margin-bottom: 12px;">
+              <div style="display: flex; align-items: center; gap: 10px;">
+                <div class="brand-icon-box" style="width: 36px; height: 36px; color: #f472b6; background: linear-gradient(135deg, rgba(236,72,153,0.24), rgba(139, 61, 255,0.24)); display: flex; align-items: center; justify-content: center;">
+                  ${iconBolt}
+                </div>
+                <div>
+                  <h3 style="font-size: 1.15rem; font-weight: 800; color: #fff; line-height: 1.2;">Create New Salon</h3>
+                  <p style="font-size: 0.74rem; color: var(--text-muted); margin-top: 2px;">Starts clean as Deactivated until owner adds staff &amp; services</p>
+                </div>
+              </div>
+              <button class="close-btn" id="btn-close-super-modal">&times;</button>
+            </div>
+
+            <!-- 3-Step Wizard Progress Strip -->
+            <div id="prov-wizard-pills" style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px;">
+              <div class="prov-pill-step" data-step="1" style="padding: 7px 10px; border-radius: 8px; font-size: 0.75rem; font-weight: 700; display: flex; align-items: center; gap: 6px; background: rgba(168,85,247,0.18); border: 1px solid rgba(168,85,247,0.55); color: #f3e8ff;">
+                <span>1.</span><span>Salon &amp; Location</span>
+              </div>
+              <div class="prov-pill-step" data-step="2" style="padding: 7px 10px; border-radius: 8px; font-size: 0.75rem; font-weight: 600; display: flex; align-items: center; gap: 6px; background: rgba(255,255,255,0.03); border: 1px solid var(--border-subtle); color: var(--text-muted);">
+                <span>2.</span><span>Weekly Hours</span>
+              </div>
+              <div class="prov-pill-step" data-step="3" style="padding: 7px 10px; border-radius: 8px; font-size: 0.75rem; font-weight: 600; display: flex; align-items: center; gap: 6px; background: rgba(255,255,255,0.03); border: 1px solid var(--border-subtle); color: var(--text-muted);">
+                <span>3.</span><span>Review &amp; Create</span>
               </div>
             </div>
-            <button class="close-btn" id="btn-close-super-modal">&times;</button>
           </div>
 
-          <form id="create-salon-form">
-            
-            <!-- Salon Name -->
-            <div class="form-group" style="margin-bottom: 14px;">
-              <label>Salon Business Name *</label>
-              <input type="text" class="form-control" id="prov-name" placeholder="e.g. Royal Men's Barber Shop / Looks Unisex Salon" minlength="3" required />
-            </div>
-
-            <!-- Owner & Contact Details -->
-            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-bottom: 14px;">
-              <div class="form-group">
-                <label>Owner Full Name *</label>
-                <input type="text" class="form-control" id="prov-owner-name" placeholder="e.g. Rahul Sharma" minlength="2" required />
-              </div>
-
-              <div class="form-group">
-                <label>Owner Email *</label>
-                <input type="email" class="form-control" id="prov-email" placeholder="owner@example.com" required />
-              </div>
-            </div>
-
-            <!-- Meta WhatsApp Phone Number ID with Live Auto-Fetch -->
-            <div class="form-group" style="margin-bottom: 14px;">
-              <label for="prov-whatsapp-phone-id">Meta WhatsApp Phone Number ID *</label>
-              <div style="display: flex; gap: 8px; align-items: stretch;">
-                <input type="text" class="form-control" id="prov-whatsapp-phone-id" placeholder="Enter 15-17 digit Phone Number ID (e.g. 109876543210987)" style="flex: 1; min-width: 0;" required />
-                <button type="button" id="btn-verify-meta-phone" class="btn btn-secondary btn-sm" style="flex-shrink: 0; white-space: nowrap; font-size: 0.8rem; padding: 8px 14px; background: rgba(139, 61, 255,0.18); border: 1px solid rgba(139, 61, 255,0.4); color: #a5b4fc; cursor: pointer; border-radius: var(--radius-sm); font-weight: 600;">
-                  🔍 Verify & Fetch Phone
-                </button>
-              </div>
-              <div id="prov-wa-verify-result" style="margin-top: 8px; display: none;"></div>
-              <div style="font-size: 0.72rem; color: var(--text-muted); margin-top: 4px;">
-                Enter your Meta Phone ID. Live Meta probe verifies account and auto-fills the phone number below.
-              </div>
-            </div>
-
-            <!-- Mobile / WhatsApp Number (Auto-Filled from Meta - Read Only) -->
-            <div class="form-group" style="margin-bottom: 14px;">
-              <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
-                <label for="prov-phone" style="margin-bottom: 0;">Mobile / WhatsApp Number *</label>
-                <span style="font-size: 0.72rem; color: #a5b4fc; font-weight: 600; display: flex; align-items: center; gap: 3px;">
-                  🔒 Auto-fetched from Meta (Read-only)
-                </span>
-              </div>
-              <input type="tel" class="form-control" id="prov-phone" placeholder="Auto-filled from Meta once Phone ID is verified" readonly style="background: rgba(255,255,255,0.04); cursor: not-allowed; opacity: 0.9; border: 1px solid var(--border-subtle);" required autocomplete="off" />
-              <div id="prov-phone-hint" style="font-size: 0.72rem; color: var(--text-muted); margin-top: 4px;">
-                🔒 Not editable. Enter Meta Phone ID above & click "Verify & Fetch Phone" to auto-fill this number.
-              </div>
-            </div>
-
-            <!-- City & Password (Clean Equal Alignment) -->
-            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-bottom: 14px;">
-              <div class="form-group">
-                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
-                  <label style="margin-bottom: 0;">City *</label>
-                </div>
-                <input type="text" class="form-control" id="prov-city" placeholder="e.g. Indore / Bhopal" required />
-              </div>
-
-              <div class="form-group">
-                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
-                  <label style="margin-bottom: 0;">Password *</label>
-                  <a href="#" id="btn-gen-pass" style="font-size: 0.72rem; color: var(--accent); font-weight: 700; text-decoration: none;">⚡ Gen Pass</a>
-                </div>
-                <input type="text" class="form-control" id="prov-password" value="Pass@${Math.floor(100000 + Math.random() * 900000)}" minlength="6" required />
-              </div>
-            </div>
-
-            <!-- Step Wizard Container -->
-            <div id="super-provision-step-container">
-              
-              <!-- STEP 1: Basic Salon & Owner Info -->
+          <form id="create-salon-form" style="display: flex; flex-direction: column; flex: 1; min-height: 0;">
+            <div id="super-provision-step-container" class="prov-modal-body">
+              <!-- STEP 1: Basic Salon, Owner, WhatsApp & Address -->
               <div id="prov-step-1" class="prov-wizard-step" style="display: block;">
-                <!-- Operating Hours Summary Header -->
-                <div style="background: rgba(139, 61, 255,0.08); border: 1px solid rgba(139, 61, 255,0.25); border-radius: var(--radius-sm); padding: 12px 14px; margin-bottom: 16px; font-size: 0.82rem; color: var(--text-secondary); display: flex; align-items: center; justify-content: space-between;">
-                  <div>
-                    <strong style="color: #fff;">🗓️ Step 1 of 3: Basic Salon Info & Credentials</strong>
-                    <div style="font-size: 0.75rem; color: var(--text-muted); margin-top: 2px;">Enter owner details and Meta Phone ID. Step 2 configures the 7-day weekly operating schedule.</div>
+                <!-- Salon Name & Auto-Generated Uppercase Salon Code -->
+                <div class="prov-grid-2col" style="display: grid; grid-template-columns: 1.35fr 1fr; gap: 14px; margin-bottom: 12px;">
+                  <div class="form-group" style="margin-bottom: 0;">
+                    <div class="prov-field-header">
+                      <label for="prov-name">Salon Business Name *</label>
+                    </div>
+                    <input type="text" class="form-control" id="prov-name" placeholder="e.g. Royal Men's Barber Shop" minlength="3" required autocomplete="off" />
+                  </div>
+
+                  <div class="form-group" style="margin-bottom: 0;">
+                    <div class="prov-field-header">
+                      <label for="prov-salon-code">Salon Code *</label>
+                      <button type="button" id="btn-suggest-salon-code" style="background: none; border: none; padding: 0; font-size: 0.72rem; color: #c084fc; font-weight: 700; cursor: pointer;">
+                        Auto
+                      </button>
+                    </div>
+                    <input type="text" class="form-control" id="prov-salon-code" placeholder="E.G. ROYAL01" maxlength="12" minlength="3" required autocomplete="off" style="text-transform: uppercase; font-family: monospace; font-weight: 800; letter-spacing: 0.08em;" />
+                    <div id="prov-salon-code-status" style="font-size: 0.7rem; margin-top: 4px; color: var(--text-muted);">
+                      Unique ID (A-Z, 0-9) for shared routing
+                    </div>
                   </div>
                 </div>
 
-                <!-- 4-in-1 Zero-Cost Location & GPS Directions Component -->
-                <div id="prov-location-picker-container"></div>
+                <!-- Owner Details -->
+                <div class="prov-grid-2col" style="display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-bottom: 12px;">
+                  <div class="form-group" style="margin-bottom: 0;">
+                    <div class="prov-field-header">
+                      <label for="prov-owner-name">Owner Full Name *</label>
+                    </div>
+                    <input type="text" class="form-control" id="prov-owner-name" placeholder="e.g. Rahul Sharma" minlength="2" required autocomplete="off" />
+                  </div>
 
-                <div style="display: flex; justify-content: flex-end; gap: 12px; margin-top: 20px;">
-                  <button type="button" class="btn btn-secondary" id="btn-cancel-super-modal">Cancel</button>
-                  <button type="button" class="btn btn-primary" id="btn-next-step-2" style="background: linear-gradient(135deg, #ec4899 0%, #be185d 100%);">
-                    Next: Configure Operating Schedule 🗓️ →
-                  </button>
+                  <div class="form-group" style="margin-bottom: 0;">
+                    <div class="prov-field-header">
+                      <label for="prov-email">Owner Email *</label>
+                    </div>
+                    <input type="email" class="form-control" id="prov-email" placeholder="owner@example.com" required autocomplete="off" />
+                  </div>
                 </div>
-              </div>
 
-              <!-- STEP 2: Weekly Operating Schedule (7 Days) -->
-              <div id="prov-step-2" class="prov-wizard-step" style="display: none;">
-                <div style="background: rgba(16,185,129,0.08); border: 1px solid rgba(16,185,129,0.25); border-radius: var(--radius-sm); padding: 12px 14px; margin-bottom: 14px; font-size: 0.82rem; color: var(--text-secondary);">
-                  <strong style="color: #fff;">🗓️ Step 2 of 3: Weekly Operating Schedule</strong>
-                  <div style="font-size: 0.75rem; color: var(--text-muted); margin-top: 2px;">Set the recurring weekly schedule. Configure default operating hours and lunch break once at the top, or adjust individual days below.</div>
-                </div>
-
-                <!-- ⚡ Quick Fill Master Template Control -->
-                <div style="background: rgba(255,255,255,0.03); border: 1px solid rgba(16,185,129,0.3); border-radius: var(--radius-sm); padding: 14px 16px; margin-bottom: 16px; box-shadow: 0 4px 20px rgba(0,0,0,0.3);">
-                  <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
-                    <div style="display: flex; align-items: center; gap: 8px;">
-                      <span style="font-size: 1.05rem;">⚡</span>
-                      <strong style="color: #fff; font-size: 0.88rem; font-family: var(--font-heading);">Quick Setup: Default Hours for All Days</strong>
-                    </div>
-                    <span id="tmpl-lunch-mode-badge" class="badge" style="background: rgba(59,130,246,0.15); color: #60a5fa; border: 1px solid rgba(59,130,246,0.3); font-size: 0.68rem; font-weight: 700;">
-                      LUNCH ENABLED
-                    </span>
+                <!-- WhatsApp Onboarding Mode (Compact Side-by-Side Cards) -->
+                <div class="form-group" style="margin-bottom: 12px;">
+                  <div class="prov-field-header">
+                    <label>WhatsApp Onboarding Mode *</label>
+                    <span id="prov-wa-mode-hint" style="font-size: 0.7rem; color: #34d399; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">Central Phone ID prefilled</span>
                   </div>
-
-                  <!-- Default Operating Times -->
-                  <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-bottom: 12px;">
-                    <div>
-                      <label style="font-size: 0.72rem; color: var(--text-muted); display: block; margin-bottom: 4px;">Default Open Time</label>
-                      <input type="time" class="form-control" id="tmpl-open-time" value="09:00" style="padding: 6px 10px; font-size: 0.85rem;" />
-                    </div>
-                    <div>
-                      <label style="font-size: 0.72rem; color: var(--text-muted); display: block; margin-bottom: 4px;">Default Close Time</label>
-                      <input type="time" class="form-control" id="tmpl-close-time" value="19:00" style="padding: 6px 10px; font-size: 0.85rem;" />
-                    </div>
-                  </div>
-
-                  <!-- Lunch Break Toggle & Options -->
-                  <div style="border-top: 1px dashed rgba(255,255,255,0.08); padding-top: 10px; margin-bottom: 12px;">
-                    <div style="margin-bottom: 8px;">
-                      <label style="display: flex; align-items: center; gap: 8px; font-size: 0.82rem; font-weight: 700; color: #fff; cursor: pointer; margin: 0;">
-                        <input type="checkbox" id="tmpl-has-lunch" checked style="accent-color: #3b82f6; width: 15px; height: 15px; cursor: pointer;" />
-                        <span>Include Midday Lunch Break</span>
-                      </label>
-                    </div>
-
-                    <!-- Lunch Start/End Fields (shown when checked) -->
-                    <div id="tmpl-lunch-fields" style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px;">
-                      <div>
-                        <label style="font-size: 0.72rem; color: var(--text-muted); display: block; margin-bottom: 4px;">Break Title</label>
-                        <input type="text" class="form-control" id="tmpl-lunch-title" value="Lunch Break" placeholder="Lunch Break" style="padding: 6px 10px; font-size: 0.85rem;" />
+                  <input type="hidden" id="prov-whatsapp-mode" value="SHARED" />
+                  <div class="prov-grid-2col" style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
+                    <button type="button" id="btn-wa-mode-shared" data-wa-mode="SHARED" style="text-align: left; padding: 9px 12px; border-radius: 10px; border: 1.5px solid #10b981; background: rgba(16,185,129,0.12); color: #fff; cursor: pointer; transition: all 0.15s;">
+                      <div style="font-weight: 700; font-size: 0.82rem; color: #34d399; display: flex; align-items: center; gap: 5px;">
+                        ${iconBolt}<span>Shared Central Bot</span>
                       </div>
-                      <div>
-                        <label style="font-size: 0.72rem; color: var(--text-muted); display: block; margin-bottom: 4px;">Lunch Start Time</label>
-                        <input type="time" class="form-control" id="tmpl-lunch-start" value="13:00" style="padding: 6px 10px; font-size: 0.85rem;" />
-                      </div>
-                      <div>
-                        <label style="font-size: 0.72rem; color: var(--text-muted); display: block; margin-bottom: 4px;">Lunch End Time</label>
-                        <input type="time" class="form-control" id="tmpl-lunch-end" value="14:00" style="padding: 6px 10px; font-size: 0.85rem;" />
-                      </div>
-                    </div>
-
-                    <!-- Continuous Mode Notice (shown when unchecked) -->
-                    <div id="tmpl-continuous-notice" style="display: none; font-size: 0.75rem; color: #34d399; background: rgba(16,185,129,0.08); border: 1px dashed rgba(16,185,129,0.3); border-radius: 6px; padding: 8px 12px; line-height: 1.4;">
-                      ⚡ <strong>Continuous Operations Mode:</strong> No midday breaks will be scheduled. Stylists will be bookable continuously without downtime.
-                    </div>
-                  </div>
-
-                  <!-- 1-Click Apply Button -->
-                  <div style="display: flex; justify-content: space-between; align-items: center; border-top: 1px solid rgba(255,255,255,0.06); padding-top: 10px;">
-                    <span style="font-size: 0.73rem; color: var(--text-muted);">Clicking apply updates all 7 days below. You can still customize each day individually afterwards.</span>
-                    <button type="button" class="btn btn-primary btn-sm" id="btn-apply-schedule-template" style="background: linear-gradient(135deg, #10b981 0%, #059669 100%); border-color: rgba(16,185,129,0.4); color: #fff; font-weight: 700; font-size: 0.82rem; padding: 6px 16px; display: inline-flex; align-items: center; gap: 6px; white-space: nowrap;">
-                      <span>⚡ Apply Template to All Days</span>
+                      <div style="font-size: 0.7rem; color: #cbd5e1; margin-top: 2px;">Uses central Phone ID + Salon Code</div>
+                    </button>
+                    <button type="button" id="btn-wa-mode-dedicated" data-wa-mode="DEDICATED" style="text-align: left; padding: 9px 12px; border-radius: 10px; border: 1.5px solid var(--border-subtle); background: rgba(255,255,255,0.03); color: #cbd5e1; cursor: pointer; transition: all 0.15s;">
+                      <div style="font-weight: 700; font-size: 0.82rem; color: #c084fc;">Dedicated Meta Number</div>
+                      <div style="font-size: 0.7rem; color: var(--text-muted); margin-top: 2px;">Salon connects its own Meta Phone ID</div>
                     </button>
                   </div>
                 </div>
 
-                <!-- 7-Day Schedule Editor Grid -->
-                <div id="prov-schedule-days-container" style="display: flex; flex-direction: column; gap: 12px; max-height: 48vh; overflow-y: auto; padding-right: 4px;">
-                  <!-- Dynamically populated 7 days -->
+                <!-- Meta WhatsApp Phone Number ID -->
+                <div id="prov-dedicated-wa-section" class="form-group" style="margin-bottom: 12px; padding: 10px 12px; background: rgba(16,185,129,0.06); border: 1px solid rgba(16,185,129,0.26); border-radius: 10px;">
+                  <div class="prov-field-header" style="margin-bottom: 5px;">
+                    <label for="prov-whatsapp-phone-id">Meta Phone Number ID *</label>
+                    <span id="prov-wa-id-badge" style="font-size: 0.7rem; color: #34d399; font-weight: 600;">
+                      Central .env Phone ID
+                    </span>
+                  </div>
+                  <div style="display: flex; gap: 8px; align-items: stretch;">
+                    <input type="text" class="form-control" id="prov-whatsapp-phone-id" placeholder="Loading central Phone Number ID..." readonly style="flex: 1; min-width: 0; height: 36px; font-size: 0.84rem; background: rgba(16,185,129,0.08); border-color: rgba(16,185,129,0.35); color: #34d399; font-family: monospace; font-weight: 700; cursor: not-allowed;" />
+                    <button type="button" id="btn-verify-meta-phone" class="btn btn-secondary btn-sm" style="display: none; flex-shrink: 0; white-space: nowrap; font-size: 0.78rem; padding: 6px 12px; background: rgba(139, 61, 255,0.18); border: 1px solid rgba(139, 61, 255,0.4); color: #c4b5fd; cursor: pointer; border-radius: var(--radius-sm); font-weight: 600;">
+                      Verify &amp; Fetch
+                    </button>
+                  </div>
+                  <div id="prov-wa-verify-result" style="margin-top: 6px; display: none;"></div>
+                  <div id="prov-wa-id-hint" style="font-size: 0.69rem; color: #6ee7b7; margin-top: 4px;">
+                    Prefilled from central config. Clients reach this salon via its Salon Code.
+                  </div>
                 </div>
 
-                <div style="display: flex; justify-content: space-between; gap: 12px; margin-top: 20px;">
-                  <button type="button" class="btn btn-secondary" id="btn-back-step-1">← Back to Basic Info</button>
-                  <button type="button" class="btn btn-primary" id="btn-next-step-3" style="background: linear-gradient(135deg, #ec4899 0%, #be185d 100%);">
-                    Next: Review & Confirm 📋 →
-                  </button>
+                <!-- Owner WhatsApp / Mobile & Portal Password (Cleanly Aligned) -->
+                <div class="prov-grid-2col" style="display: grid; grid-template-columns: 1.2fr 1fr; gap: 14px; margin-bottom: 12px;">
+                  <div class="form-group" style="margin-bottom: 0;">
+                    <div class="prov-field-header">
+                      <label for="prov-phone">Owner WhatsApp / Mobile *</label>
+                      <span id="prov-phone-mode-badge" style="font-size: 0.69rem; color: #34d399; font-weight: 600;">
+                        Login &amp; alerts
+                      </span>
+                    </div>
+                    <input type="tel" class="form-control" id="prov-phone" placeholder="e.g. +919876543210" required autocomplete="off" />
+                    <div id="prov-phone-hint" style="font-size: 0.69rem; color: var(--text-muted); margin-top: 4px;">
+                      Include country code (e.g. +919876543210)
+                    </div>
+                  </div>
+
+                  <div class="form-group" style="margin-bottom: 0;">
+                    <div class="prov-field-header">
+                      <label for="prov-password">Owner Password *</label>
+                      <a href="#" id="btn-gen-pass" style="font-size: 0.72rem; color: var(--accent); font-weight: 700; text-decoration: none;">Gen Pass</a>
+                    </div>
+                    <input type="text" class="form-control" id="prov-password" value="Pass@${Math.floor(100000 + Math.random() * 900000)}" minlength="6" required autocomplete="off" />
+                  </div>
+                </div>
+
+                <!-- City + Clean 2-Option Address Picker -->
+                <div class="form-group" style="margin-bottom: 12px;">
+                  <div class="prov-field-header">
+                    <label for="prov-city">City *</label>
+                  </div>
+                  <input type="text" class="form-control" id="prov-city" placeholder="e.g. Indore / Bhopal" required autocomplete="new-password" style="color-scheme: dark;" />
+                </div>
+
+                <div id="prov-location-picker-container"></div>
+              </div>
+
+              <!-- STEP 2: Weekly Operating Schedule (Clean Salon Settings UI Style) -->
+              <div id="prov-step-2" class="prov-wizard-step" style="display: none;">
+                <div class="stylist-routine-card" style="padding: 14px; background: rgba(15, 23, 42, 0.55); border: 1px solid rgba(255,255,255,0.08); border-radius: 14px;">
+                  <!-- Top Segmented Tabs -->
+                  <div class="stylist-schedule-top-row" style="margin-bottom: 12px; justify-content: space-between; flex-wrap: wrap; gap: 8px;">
+                    <div class="stylist-schedule-segmented-tabs" id="prov-schedule-tabs" style="max-width: 340px; width: 100%;">
+                      <button type="button" class="schedule-tab-btn active" data-tab="shifts" id="prov-tab-btn-shifts">
+                        <span style="display: inline-flex; align-items: center; gap: 5px;">${iconClock}<span>Operating Hours</span></span>
+                      </button>
+                      <button type="button" class="schedule-tab-btn" data-tab="breaks" id="prov-tab-btn-breaks">
+                        <span style="display: inline-flex; align-items: center; gap: 5px;">${iconCoffee}<span>Facility Breaks</span></span>
+                        <span class="breaks-count-chip" id="prov-breaks-count">1</span>
+                      </button>
+                    </div>
+                    <span style="font-size: 0.72rem; color: var(--text-muted);">Toggle days open/closed or edit hours</span>
+                  </div>
+
+                  <!-- TAB 1: OPERATING HOURS -->
+                  <div id="prov-tab-content-shifts" style="display: block;">
+                    <div style="display: flex; flex-direction: column; gap: 10px;">
+                      <!-- Bulk All-Day Default Hours Card -->
+                      <div class="stylist-bulk-setter-card">
+                        <div class="bulk-setter-row" style="flex-wrap: wrap; gap: 10px;">
+                          <div class="bulk-setter-info">
+                            <span class="bulk-setter-title">${iconBolt}<span>All-Day Default Hours</span></span>
+                            <span class="bulk-setter-sub">Apply same opening &amp; closing time to all open days</span>
+                          </div>
+                          <div class="bulk-time-inputs" style="flex-wrap: wrap; gap: 8px;">
+                            <div class="bulk-time-group">
+                              <span class="bulk-time-label">Opens</span>
+                              <input type="time" class="form-control bulk-time-inp" id="tmpl-open-time" value="09:00" />
+                            </div>
+                            <span class="bulk-time-sep" style="margin-top: 14px;">to</span>
+                            <div class="bulk-time-group">
+                              <span class="bulk-time-label">Closes</span>
+                              <input type="time" class="form-control bulk-time-inp" id="tmpl-close-time" value="19:00" />
+                            </div>
+                            <button type="button" class="btn btn-sm btn-primary" id="btn-apply-schedule-template" style="margin-top: 14px; background: linear-gradient(135deg, #10b981 0%, #059669 100%); border: none; padding: 7px 12px; font-size: 0.75rem; font-weight: 700; white-space: nowrap;">
+                              Apply to Open Days
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+
+                      <!-- 7-Day Compact Weekly Schedule Roster -->
+                      <div class="stylist-roster-card">
+                        <div class="stylist-roster-header">
+                          <div class="stylist-roster-header-left">
+                            <span style="display: inline-flex; color: #c4b5fd;">${iconCalendar}</span>
+                            <span class="stylist-roster-title">Weekly Schedule</span>
+                          </div>
+                          <span class="stylist-roster-count" id="prov-roster-active-count">6 of 7 Open Days</span>
+                        </div>
+                        <div id="prov-schedule-days-container">
+                          <!-- Dynamically populated compact roster rows -->
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <!-- TAB 2: FACILITY BREAKS -->
+                  <div id="prov-tab-content-breaks" style="display: none;">
+                    <div class="stylist-breaks-container">
+                      <div class="stylist-breaks-header-row">
+                        <div style="display: flex; align-items: center; gap: 8px;">
+                          <span style="display: inline-flex; color: #fbbf24;">${iconCoffee}</span>
+                          <h4 style="font-size: 0.88rem; font-weight: 800; color: #fff; margin: 0;">Routine Daily Breaks</h4>
+                          <span class="breaks-count-chip" id="prov-breaks-header-count">1</span>
+                        </div>
+                        <button type="button" class="btn-compact-add-break" id="btn-add-prov-routine-break">
+                          + Add Break
+                        </button>
+                      </div>
+                      <div id="prov-routine-breaks-list" style="display: flex; flex-direction: column; gap: 8px;">
+                        <!-- Dynamically populated routine break cards -->
+                      </div>
+                    </div>
+                  </div>
                 </div>
               </div>
 
               <!-- STEP 3: Review & Confirmation -->
               <div id="prov-step-3" class="prov-wizard-step" style="display: none;">
-                <div style="background: rgba(236,72,153,0.08); border: 1px solid rgba(236,72,153,0.25); border-radius: var(--radius-sm); padding: 12px 14px; margin-bottom: 16px; font-size: 0.82rem; color: var(--text-secondary);">
-                  <strong style="color: #fff;">📋 Step 3 of 3: Review Salon Provisioning Payload</strong>
-                  <div style="font-size: 0.75rem; color: var(--text-muted); margin-top: 2px;">Verify basic information and persisted 7-day operating schedule before executing creation.</div>
-                </div>
-
-                <div id="prov-review-summary-container" style="background: rgba(0,0,0,0.3); border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); padding: 16px; margin-bottom: 16px;">
+                <div id="prov-review-summary-container">
                   <!-- Summary HTML -->
                 </div>
 
                 <!-- Error Banner -->
-                <div id="prov-error" style="background: rgba(244,63,94,0.15); border: 1px solid var(--danger-border); color: #f43f5e; padding: 12px; border-radius: var(--radius-sm); font-size: 0.85rem; margin-bottom: 16px; display: none;"></div>
-
-                <div style="display: flex; justify-content: space-between; gap: 12px; margin-top: 20px;">
-                  <button type="button" class="btn btn-secondary" id="btn-back-step-2">← Back to Schedule</button>
-                  <button type="submit" class="btn btn-primary" id="btn-submit-provision" style="background: linear-gradient(135deg, #ec4899 0%, #be185d 100%); font-weight: 800; font-size: 0.95rem; padding: 10px 20px;">
-                    ⚡ Confirm & Provision Salon Shard →
-                  </button>
-                </div>
+                <div id="prov-error" style="background: rgba(244,63,94,0.15); border: 1px solid var(--danger-border); color: #f43f5e; padding: 12px; border-radius: var(--radius-sm); font-size: 0.85rem; margin-top: 12px; display: none;"></div>
               </div>
+            </div>
 
+            <!-- Pinned Modal Footer -->
+            <div class="prov-modal-footer">
+              <!-- Footer Actions: Step 1 -->
+              <div id="prov-footer-1" style="display: flex; justify-content: flex-end; align-items: center; gap: 10px; width: 100%;">
+                <button type="button" class="btn btn-secondary" id="btn-cancel-super-modal">Cancel</button>
+                <button type="button" class="btn btn-primary" id="btn-next-step-2" style="background: linear-gradient(135deg, #ec4899 0%, #be185d 100%);">
+                  Next: Weekly Hours →
+                </button>
+              </div>
+              <!-- Footer Actions: Step 2 -->
+              <div id="prov-footer-2" style="display: none; justify-content: space-between; align-items: center; gap: 10px; width: 100%;">
+                <button type="button" class="btn btn-secondary" id="btn-back-step-1">← Back to Basic Info</button>
+                <button type="button" class="btn btn-primary" id="btn-next-step-3" style="background: linear-gradient(135deg, #ec4899 0%, #be185d 100%);">
+                  Next: Review &amp; Confirm →
+                </button>
+              </div>
+              <!-- Footer Actions: Step 3 -->
+              <div id="prov-footer-3" style="display: none; justify-content: space-between; align-items: center; gap: 10px; width: 100%;">
+                <button type="button" class="btn btn-secondary" id="btn-back-step-2">← Back to Schedule</button>
+                <button type="submit" class="btn btn-primary" id="btn-submit-provision" style="background: linear-gradient(135deg, #ec4899 0%, #be185d 100%); font-weight: 800; padding: 10px 20px;">
+                  Confirm &amp; Create Salon →
+                </button>
+              </div>
             </div>
           </form>
         </div>
@@ -1007,8 +1126,13 @@ export class PlatformAdminPortal {
     document.getElementById('btn-close-super-modal')?.addEventListener('click', () => { modalContainer.innerHTML = ''; });
     document.getElementById('btn-cancel-super-modal')?.addEventListener('click', () => { modalContainer.innerHTML = ''; });
 
-    // Mount Zero-Cost 4-in-1 Location & GPS Direction Engine
+    // Mount Clean 2-Option Location & Address Picker (Live Location | Manual Address only)
     const locationPicker = new LocationPicker('prov-location-picker-container', {
+      allowedModes: ['gps', 'manual'],
+      defaultMode: 'manual',
+      hideHeader: true,
+      hideCityInput: true,
+      syncCityInputId: 'prov-city',
       getCity: () => document.getElementById('prov-city')?.value?.trim() || '',
       onChange: (locData) => {
         if (locData.city) {
@@ -1018,27 +1142,21 @@ export class PlatformAdminPortal {
       },
     });
 
-    // Auto-update location picker scope when city input changes
-    document.getElementById('prov-city')?.addEventListener('input', () => {
-      if (locationPicker.activeMode === 'search') {
-        locationPicker.render();
-      }
-    });
-
-    // Initial 7-Day Schedule Data Model (Defaults: Mon, Wed-Sun 09:00-19:00 with 13:00-14:00 Lunch Break; Tue CLOSED)
+    // Initial 7-Day Schedule & Routine Breaks State (Defaults: Mon, Wed-Sun 09:00-19:00 with 13:00-14:00 Lunch Break; Tue CLOSED)
     const dayNames = [
-      { key: 'MONDAY', label: 'Monday', defaultOpen: true },
-      { key: 'TUESDAY', label: 'Tuesday', defaultOpen: false },
-      { key: 'WEDNESDAY', label: 'Wednesday', defaultOpen: true },
-      { key: 'THURSDAY', label: 'Thursday', defaultOpen: true },
-      { key: 'FRIDAY', label: 'Friday', defaultOpen: true },
-      { key: 'SATURDAY', label: 'Saturday', defaultOpen: true },
-      { key: 'SUNDAY', label: 'Sunday', defaultOpen: true },
+      { key: 'MONDAY', label: 'Monday', short: 'MON', defaultOpen: true },
+      { key: 'TUESDAY', label: 'Tuesday', short: 'TUE', defaultOpen: false },
+      { key: 'WEDNESDAY', label: 'Wednesday', short: 'WED', defaultOpen: true },
+      { key: 'THURSDAY', label: 'Thursday', short: 'THU', defaultOpen: true },
+      { key: 'FRIDAY', label: 'Friday', short: 'FRI', defaultOpen: true },
+      { key: 'SATURDAY', label: 'Saturday', short: 'SAT', defaultOpen: true },
+      { key: 'SUNDAY', label: 'Sunday', short: 'SUN', defaultOpen: true },
     ];
 
     let provScheduleState = dayNames.map((d) => ({
       dayOfWeek: d.key,
       label: d.label,
+      short: d.short,
       isClosed: !d.defaultOpen,
       startTime: '09:00',
       endTime: '19:00',
@@ -1047,80 +1165,205 @@ export class PlatformAdminPortal {
         : [],
     }));
 
-    const renderProvScheduleDays = () => {
-      const container = document.getElementById('prov-schedule-days-container');
-      if (!container) return;
+    let provRoutineBreaks = [
+      {
+        id: 'prov-rb-lunch',
+        title: 'Lunch Break',
+        startTime: '13:00',
+        endTime: '14:00',
+        days: dayNames.filter((d) => d.defaultOpen).map((d) => d.key),
+      },
+    ];
+    let editingDayIndex = null;
 
-      container.innerHTML = provScheduleState.map((day, idx) => `
-        <div class="day-sched-card ${day.isClosed ? 'is-closed' : ''}">
-          <div class="day-sched-header">
-            <div class="day-sched-title-wrap">
-              <strong class="day-sched-name">${day.label}</strong>
-              ${day.isClosed ? '<span class="day-sched-closed-tag">Closed</span>' : ''}
+    const syncRoutineBreaksToDays = () => {
+      provScheduleState.forEach((day) => {
+        if (day.isClosed) {
+          day.breaks = [];
+        } else {
+          day.breaks = provRoutineBreaks
+            .filter((rb) => rb.days.includes(day.dayOfWeek))
+            .map((rb) => ({
+              id: `${rb.id}-${day.dayOfWeek}`,
+              title: (rb.title || 'Facility Break').trim(),
+              startTime: rb.startTime,
+              endTime: rb.endTime,
+            }));
+        }
+      });
+    };
+
+    const renderProvRoutineBreaks = () => {
+      const list = document.getElementById('prov-routine-breaks-list');
+      const count1 = document.getElementById('prov-breaks-count');
+      const count2 = document.getElementById('prov-breaks-header-count');
+      if (count1) count1.textContent = String(provRoutineBreaks.length);
+      if (count2) count2.textContent = String(provRoutineBreaks.length);
+      if (!list) return;
+
+      if (provRoutineBreaks.length === 0) {
+        list.innerHTML = `
+          <div class="empty-routine-breaks">
+            <div class="empty-breaks-icon">☕</div>
+            <div class="empty-breaks-text">
+              <strong>No Routine Breaks Configured</strong>
+              <span>Continuous operating hours with zero scheduled facility pauses</span>
             </div>
-            <button type="button" class="btn-prov-toggle-day day-sched-toggle-btn ${day.isClosed ? 'is-closed' : 'is-open'}" data-idx="${idx}" title="${day.isClosed ? 'Click to open this day' : 'Click to close this day'}">
-              <span class="day-sched-toggle-dot"></span>
-              <span>${day.isClosed ? 'Closed' : 'Open'}</span>
-            </button>
           </div>
+        `;
+        return;
+      }
 
-          ${!day.isClosed ? `
-            <div class="day-sched-times-grid">
-              <div class="day-sched-time-col">
-                <label class="day-sched-lbl">Opens</label>
-                <input type="time" class="day-sched-time-inp prov-day-start" data-idx="${idx}" value="${day.startTime}" aria-label="${day.label} Open Time" />
-              </div>
-              <div class="day-sched-time-col">
-                <label class="day-sched-lbl">Closes</label>
-                <input type="time" class="day-sched-time-inp prov-day-end" data-idx="${idx}" value="${day.endTime}" aria-label="${day.label} Close Time" />
-              </div>
+      const dayLetters = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
+      list.innerHTML = provRoutineBreaks.map((rb, idx) => `
+        <div class="routine-break-row-card" style="cursor: default;">
+          <div class="routine-break-card-top" style="gap: 8px; flex-wrap: wrap;">
+            <div class="routine-break-title-wrap" style="flex: 1; min-width: 150px;">
+              <div class="routine-break-icon-wrap">☕</div>
+              <input type="text" class="form-control prov-rb-title" data-idx="${idx}" value="${(rb.title || 'Lunch Break').replace(/"/g, '&quot;')}" style="height: 30px; padding: 2px 8px; font-size: 0.82rem; font-weight: 700;" />
             </div>
-
-            <div class="day-sched-breaks-bar">
-              <div class="day-sched-breaks-title-wrap">
-                <span class="day-sched-breaks-title">Breaks</span>
-                ${day.breaks.length > 0 ? `<span class="day-sched-badge-count">${day.breaks.length}</span>` : ''}
-              </div>
-              <div class="day-sched-break-btns">
-                <button type="button" class="day-sched-sm-btn btn-prov-add-break" data-idx="${idx}" title="Add custom break">
-                  + Break
-                </button>
-              </div>
+            <div style="display: flex; align-items: center; gap: 6px;">
+              <input type="time" class="form-control prov-rb-start" data-idx="${idx}" value="${rb.startTime}" style="height: 30px; padding: 2px 6px; font-size: 0.78rem; width: 105px;" />
+              <span style="color: var(--text-muted); font-size: 0.75rem;">to</span>
+              <input type="time" class="form-control prov-rb-end" data-idx="${idx}" value="${rb.endTime}" style="height: 30px; padding: 2px 6px; font-size: 0.78rem; width: 105px;" />
+              <button type="button" class="btn-del-routine-break-direct btn-prov-del-rb" data-idx="${idx}" title="Delete Break">🗑️</button>
             </div>
-
-            ${day.breaks.length === 0 ? `
-              <div class="day-sched-continuous-banner">
-                <span class="day-sched-green-dot"></span>
-                <span>Continuous operations (no breaks)</span>
-              </div>
-            ` : `
-              <div class="day-sched-breaks-container">
-                ${day.breaks.map((b, bIdx) => `
-                  <div class="day-sched-break-box">
-                    <div class="day-sched-break-row1">
-                      <input type="text" class="day-sched-break-name-inp prov-break-title" data-idx="${idx}" data-bidx="${bIdx}" value="${b.title || 'Break'}" placeholder="Break Title" />
-                      <button type="button" class="day-sched-break-trash btn-prov-del-break" data-idx="${idx}" data-bidx="${bIdx}" title="Remove Break" aria-label="Remove Break">
-                        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/><line x1="10" y1="11" x2="10" y2="17"/><line x1="14" y1="11" x2="14" y2="17"/></svg>
-                      </button>
-                    </div>
-                    <div class="day-sched-break-row2">
-                      <input type="time" class="day-sched-time-inp prov-break-start" data-idx="${idx}" data-bidx="${bIdx}" value="${b.startTime}" aria-label="Break Start Time" />
-                      <span class="day-sched-to-sep">to</span>
-                      <input type="time" class="day-sched-time-inp prov-break-end" data-idx="${idx}" data-bidx="${bIdx}" value="${b.endTime}" aria-label="Break End Time" />
-                    </div>
-                  </div>
-                `).join('')}
-              </div>
-            `}
-          ` : ''}
+          </div>
+          <div class="routine-break-card-bottom" style="margin-top: 8px;">
+            <div class="routine-break-time-badge">
+              <span>${formatTime12h(rb.startTime)} &ndash; ${formatTime12h(rb.endTime)}</span>
+            </div>
+            <div class="routine-break-days-matrix">
+              ${dayNames.map((d, dIdx) => {
+                const isActive = rb.days.includes(d.key);
+                return `<button type="button" class="break-matrix-day ${isActive ? 'active' : ''} btn-prov-rb-day" data-idx="${idx}" data-day="${d.key}" style="border: none; cursor: pointer;" title="Toggle ${d.label}">${dayLetters[dIdx]}</button>`;
+              }).join('')}
+            </div>
+          </div>
         </div>
       `).join('');
 
-      // Attach Day Editor Event Handlers
-      container.querySelectorAll('.btn-prov-toggle-day').forEach((btn) => {
+      list.querySelectorAll('.prov-rb-title').forEach((inp) => {
+        inp.addEventListener('input', (e) => {
+          const i = parseInt(e.currentTarget.getAttribute('data-idx'), 10);
+          provRoutineBreaks[i].title = e.currentTarget.value;
+          syncRoutineBreaksToDays();
+        });
+      });
+      list.querySelectorAll('.prov-rb-start').forEach((inp) => {
+        inp.addEventListener('change', (e) => {
+          const i = parseInt(e.currentTarget.getAttribute('data-idx'), 10);
+          provRoutineBreaks[i].startTime = e.currentTarget.value;
+          syncRoutineBreaksToDays();
+          renderProvRoutineBreaks();
+        });
+      });
+      list.querySelectorAll('.prov-rb-end').forEach((inp) => {
+        inp.addEventListener('change', (e) => {
+          const i = parseInt(e.currentTarget.getAttribute('data-idx'), 10);
+          provRoutineBreaks[i].endTime = e.currentTarget.value;
+          syncRoutineBreaksToDays();
+          renderProvRoutineBreaks();
+        });
+      });
+      list.querySelectorAll('.btn-prov-rb-day').forEach((btn) => {
+        btn.addEventListener('click', (e) => {
+          const i = parseInt(e.currentTarget.getAttribute('data-idx'), 10);
+          const dKey = e.currentTarget.getAttribute('data-day');
+          const daysList = provRoutineBreaks[i].days;
+          const pos = daysList.indexOf(dKey);
+          if (pos >= 0) daysList.splice(pos, 1);
+          else daysList.push(dKey);
+          syncRoutineBreaksToDays();
+          renderProvRoutineBreaks();
+        });
+      });
+      list.querySelectorAll('.btn-prov-del-rb').forEach((btn) => {
+        btn.addEventListener('click', (e) => {
+          const i = parseInt(e.currentTarget.getAttribute('data-idx'), 10);
+          provRoutineBreaks.splice(i, 1);
+          syncRoutineBreaksToDays();
+          renderProvRoutineBreaks();
+        });
+      });
+    };
+
+    const renderProvScheduleDays = () => {
+      syncRoutineBreaksToDays();
+      const container = document.getElementById('prov-schedule-days-container');
+      const countBadge = document.getElementById('prov-roster-active-count');
+      if (countBadge) {
+        const openCount = provScheduleState.filter((d) => !d.isClosed).length;
+        countBadge.textContent = `${openCount} of 7 Open Days`;
+      }
+      if (!container) return;
+
+      container.innerHTML = provScheduleState.map((day, idx) => {
+        const isOpen = !day.isClosed;
+        const isEditing = editingDayIndex === idx && isOpen;
+        return `
+          <div style="border-bottom: 1px solid rgba(255,255,255,0.05);">
+            <div class="stylist-roster-row ${!isOpen ? 'is-off' : ''}" data-idx="${idx}" style="border-bottom: none;">
+              <div class="stylist-roster-left">
+                <span class="stylist-day-badge ${isOpen ? 'working' : 'off'}">${day.short}</span>
+                <div class="stylist-roster-timing-wrap" style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+                  <span class="stylist-roster-time ${!isOpen ? 'is-off' : ''}">
+                    ${isOpen ? `${formatTime12h(day.startTime)} &ndash; ${formatTime12h(day.endTime)}` : 'Store Closed all day'}
+                  </span>
+                  ${isOpen && day.breaks.length > 0 ? `<span style="font-size: 0.67rem; font-weight: 600; color: #fbbf24; background: rgba(245,158,11,0.12); border: 1px solid rgba(245,158,11,0.25); padding: 1px 7px; border-radius: 999px;">${day.breaks.length} break${day.breaks.length > 1 ? 's' : ''}</span>` : ''}
+                </div>
+              </div>
+              <div class="stylist-roster-right">
+                <label class="roster-day-switch" title="Set ${day.label} ${isOpen ? 'Closed' : 'Open'}">
+                  <input type="checkbox" class="prov-roster-switch" data-idx="${idx}" ${isOpen ? 'checked' : ''} />
+                  <span class="roster-switch-slider"></span>
+                </label>
+                ${isOpen ? `
+                  <button type="button" class="stylist-roster-action-btn btn-prov-edit-day" data-idx="${idx}" title="Edit ${day.label} hours" style="display: inline-flex; align-items: center; justify-content: center; color: #c4b5fd;">
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
+                  </button>
+                ` : ''}
+              </div>
+            </div>
+            ${isEditing ? `
+              <div style="padding: 8px 14px 12px 54px; display: flex; align-items: center; gap: 10px; background: rgba(168,85,247,0.06);">
+                <div style="display: flex; align-items: center; gap: 6px;">
+                  <span style="font-size: 0.72rem; color: #cbd5e1;">Opens</span>
+                  <input type="time" class="form-control prov-day-start" data-idx="${idx}" value="${day.startTime}" style="height: 30px; padding: 2px 8px; font-size: 0.78rem; width: 112px;" />
+                </div>
+                <span style="font-size: 0.72rem; color: var(--text-muted);">to</span>
+                <div style="display: flex; align-items: center; gap: 6px;">
+                  <span style="font-size: 0.72rem; color: #cbd5e1;">Closes</span>
+                  <input type="time" class="form-control prov-day-end" data-idx="${idx}" value="${day.endTime}" style="height: 30px; padding: 2px 8px; font-size: 0.78rem; width: 112px;" />
+                </div>
+                <button type="button" class="btn btn-xs btn-secondary btn-prov-done-edit" style="font-size: 0.72rem; padding: 4px 10px;">Done</button>
+              </div>
+            ` : ''}
+          </div>
+        `;
+      }).join('');
+
+      container.querySelectorAll('.prov-roster-switch').forEach((chk) => {
+        chk.addEventListener('change', (e) => {
+          const idx = parseInt(e.currentTarget.getAttribute('data-idx'), 10);
+          provScheduleState[idx].isClosed = !e.currentTarget.checked;
+          if (provScheduleState[idx].isClosed && editingDayIndex === idx) editingDayIndex = null;
+          renderProvScheduleDays();
+          renderProvRoutineBreaks();
+        });
+      });
+
+      container.querySelectorAll('.btn-prov-edit-day').forEach((btn) => {
         btn.addEventListener('click', (e) => {
           const idx = parseInt(e.currentTarget.getAttribute('data-idx'), 10);
-          provScheduleState[idx].isClosed = !provScheduleState[idx].isClosed;
+          editingDayIndex = editingDayIndex === idx ? null : idx;
+          renderProvScheduleDays();
+        });
+      });
+
+      container.querySelectorAll('.btn-prov-done-edit').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          editingDayIndex = null;
           renderProvScheduleDays();
         });
       });
@@ -1138,53 +1381,32 @@ export class PlatformAdminPortal {
           provScheduleState[idx].endTime = e.currentTarget.value;
         });
       });
-
-      container.querySelectorAll('.btn-prov-add-break').forEach((btn) => {
-        btn.addEventListener('click', (e) => {
-          const idx = parseInt(e.currentTarget.getAttribute('data-idx'), 10);
-          provScheduleState[idx].breaks.push({
-            id: `brk-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
-            startTime: '13:00',
-            endTime: '14:00',
-            title: 'Break',
-          });
-          renderProvScheduleDays();
-        });
-      });
-
-      container.querySelectorAll('.btn-prov-del-break').forEach((btn) => {
-        btn.addEventListener('click', (e) => {
-          const idx = parseInt(e.currentTarget.getAttribute('data-idx'), 10);
-          const bIdx = parseInt(e.currentTarget.getAttribute('data-bidx'), 10);
-          provScheduleState[idx].breaks.splice(bIdx, 1);
-          renderProvScheduleDays();
-        });
-      });
-
-      container.querySelectorAll('.prov-break-title').forEach((inp) => {
-        inp.addEventListener('change', (e) => {
-          const idx = parseInt(e.currentTarget.getAttribute('data-idx'), 10);
-          const bIdx = parseInt(e.currentTarget.getAttribute('data-bidx'), 10);
-          provScheduleState[idx].breaks[bIdx].title = e.currentTarget.value;
-        });
-      });
-
-      container.querySelectorAll('.prov-break-start').forEach((inp) => {
-        inp.addEventListener('change', (e) => {
-          const idx = parseInt(e.currentTarget.getAttribute('data-idx'), 10);
-          const bIdx = parseInt(e.currentTarget.getAttribute('data-bidx'), 10);
-          provScheduleState[idx].breaks[bIdx].startTime = e.currentTarget.value;
-        });
-      });
-
-      container.querySelectorAll('.prov-break-end').forEach((inp) => {
-        inp.addEventListener('change', (e) => {
-          const idx = parseInt(e.currentTarget.getAttribute('data-idx'), 10);
-          const bIdx = parseInt(e.currentTarget.getAttribute('data-bidx'), 10);
-          provScheduleState[idx].breaks[bIdx].endTime = e.currentTarget.value;
-        });
-      });
     };
+
+    // Segmented Tabs for Step 2 (Operating Hours | Facility Breaks)
+    document.querySelectorAll('#prov-schedule-tabs .schedule-tab-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const tab = btn.getAttribute('data-tab');
+        document.querySelectorAll('#prov-schedule-tabs .schedule-tab-btn').forEach((b) => b.classList.remove('active'));
+        btn.classList.add('active');
+        document.getElementById('prov-tab-content-shifts').style.display = tab === 'shifts' ? 'block' : 'none';
+        document.getElementById('prov-tab-content-breaks').style.display = tab === 'breaks' ? 'block' : 'none';
+        if (tab === 'breaks') renderProvRoutineBreaks();
+      });
+    });
+
+    document.getElementById('btn-add-prov-routine-break')?.addEventListener('click', () => {
+      provRoutineBreaks.push({
+        id: `prov-rb-${Date.now()}`,
+        title: 'Evening Tea Break',
+        startTime: '16:30',
+        endTime: '17:00',
+        days: provScheduleState.filter((d) => !d.isClosed).map((d) => d.dayOfWeek),
+      });
+      syncRoutineBreaksToDays();
+      renderProvRoutineBreaks();
+      renderProvScheduleDays();
+    });
 
     // Step Wizard Navigation Logic
     const goToStep = (stepNum) => {
@@ -1192,9 +1414,38 @@ export class PlatformAdminPortal {
       document.getElementById('prov-step-2').style.display = stepNum === 2 ? 'block' : 'none';
       document.getElementById('prov-step-3').style.display = stepNum === 3 ? 'block' : 'none';
 
+      const f1 = document.getElementById('prov-footer-1');
+      const f2 = document.getElementById('prov-footer-2');
+      const f3 = document.getElementById('prov-footer-3');
+      if (f1) f1.style.display = stepNum === 1 ? 'flex' : 'none';
+      if (f2) f2.style.display = stepNum === 2 ? 'flex' : 'none';
+      if (f3) f3.style.display = stepNum === 3 ? 'flex' : 'none';
+
+      const scrollBody = document.getElementById('super-provision-step-container');
+      if (scrollBody) scrollBody.scrollTop = 0;
+
+      document.querySelectorAll('#prov-wizard-pills .prov-pill-step').forEach((el) => {
+        const s = parseInt(el.getAttribute('data-step'), 10);
+        const isCurrent = s === stepNum;
+        const isDone = s < stepNum;
+        el.style.background = isCurrent
+          ? 'rgba(168,85,247,0.18)'
+          : isDone
+            ? 'rgba(16,185,129,0.12)'
+            : 'rgba(255,255,255,0.03)';
+        el.style.borderColor = isCurrent
+          ? 'rgba(168,85,247,0.55)'
+          : isDone
+            ? 'rgba(16,185,129,0.4)'
+            : 'var(--border-subtle)';
+        el.style.color = isCurrent ? '#f3e8ff' : isDone ? '#34d399' : 'var(--text-muted)';
+      });
+
       if (stepNum === 2) {
         renderProvScheduleDays();
+        renderProvRoutineBreaks();
       } else if (stepNum === 3) {
+        syncRoutineBreaksToDays();
         renderReviewSummary();
       }
     };
@@ -1204,155 +1455,396 @@ export class PlatformAdminPortal {
       if (!summaryDiv) return;
 
       const locData = locationPicker ? locationPicker.getValue() : {};
+      const rName = document.getElementById('prov-name')?.value.trim() || '';
+      const rCode = (document.getElementById('prov-salon-code')?.value || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+      const rOwner = document.getElementById('prov-owner-name')?.value.trim() || '';
+      const rEmail = document.getElementById('prov-email')?.value.trim() || '';
+      const rPhone = document.getElementById('prov-phone')?.value.trim() || '';
+      const rCity = document.getElementById('prov-city')?.value.trim() || '';
+      const rWaMode = document.getElementById('prov-whatsapp-mode')?.value || 'SHARED';
+      const isDedicated = rWaMode === 'DEDICATED';
+      const openDaysCount = provScheduleState.filter((d) => !d.isClosed).length;
 
       summaryDiv.innerHTML = `
-        <div style="font-size: 0.85rem; color: var(--text-secondary); line-height: 1.6; margin-bottom: 14px;">
-          <div>🏢 Salon Name: <strong style="color: #fff;">${name}</strong> (${city || locData.city || 'City'})</div>
-          <div>👤 Owner: <strong style="color: #fff;">${ownerName}</strong> (${email})</div>
-          <div>📞 WhatsApp Phone: <code>${phone}</code></div>
-          <div>📍 Address: <strong style="color: #fff;">${locData.address || 'Standard Address'}</strong></div>
-          ${locData.directionsUrl ? `
-            <div style="margin-top: 4px;">
-              🚗 Navigation Route: <a href="${locData.directionsUrl}" target="_blank" rel="noopener noreferrer" style="color: #a5b4fc; text-decoration: underline;">Test Google Directions ↗</a>
-            </div>
-          ` : ''}
-        </div>
-
-        <div style="font-size: 0.8rem; font-weight: 700; color: #fff; margin-bottom: 6px; text-transform: uppercase;">
-          🗓️ Persisted Weekly Operating Schedule (7 Days):
-        </div>
-
-        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px; font-size: 0.78rem;">
-          ${provScheduleState.map((d) => `
-            <div style="background: rgba(255,255,255,0.03); border: 1px solid var(--border-subtle); padding: 6px 10px; border-radius: 6px;">
-              <div style="display: flex; justify-content: space-between;">
-                <strong>${d.label}:</strong>
-                <span style="color: ${d.isClosed ? '#f87171' : '#34d399'}; font-weight: 700;">
-                  ${d.isClosed ? 'CLOSED' : `${d.startTime} - ${d.endTime}`}
+        <div style="display: flex; flex-direction: column; gap: 12px;">
+          <!-- Salon & Owner Summary Card -->
+          <div style="background: rgba(15, 23, 42, 0.55); border: 1px solid rgba(255,255,255,0.08); border-radius: 14px; padding: 14px 16px;">
+            <div style="display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding-bottom: 12px; border-bottom: 1px solid rgba(255,255,255,0.06);">
+              <div>
+                <div style="font-size: 1.02rem; font-weight: 800; color: #fff;">${rName || 'Unnamed Salon'}</div>
+                <div style="font-size: 0.76rem; color: #94a3b8; margin-top: 2px;">${rCity || locData.city || 'City'}</div>
+              </div>
+              <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
+                <code style="font-size: 0.76rem; font-weight: 800; color: #e9d5ff; background: rgba(168,85,247,0.16); border: 1px solid rgba(168,85,247,0.35); padding: 3px 9px; border-radius: 6px; letter-spacing: 0.05em;">${rCode}</code>
+                <span style="font-size: 0.72rem; font-weight: 700; color: ${isDedicated ? '#c084fc' : '#34d399'}; background: ${isDedicated ? 'rgba(168,85,247,0.12)' : 'rgba(16,185,129,0.12)'}; border: 1px solid ${isDedicated ? 'rgba(168,85,247,0.3)' : 'rgba(16,185,129,0.3)'}; padding: 3px 9px; border-radius: 6px;">
+                  ${isDedicated ? 'Dedicated Meta' : 'Central Shared'}
                 </span>
               </div>
-              ${!d.isClosed && d.breaks.length > 0 ? `
-                <div style="color: var(--text-muted); font-size: 0.72rem; margin-top: 2px;">
-                  Breaks: ${d.breaks.map((b) => `${b.title ? b.title + ' ' : ''}${b.startTime}-${b.endTime}`).join(', ')}
-                </div>
-              ` : (!d.isClosed ? `
-                <div style="color: #34d399; font-size: 0.72rem; margin-top: 2px; font-weight: 600;">
-                  ⚡ Continuous Operations (No Breaks)
-                </div>
-              ` : '')}
             </div>
-          `).join('')}
+
+            <div class="prov-grid-2col" style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px; padding-top: 12px; font-size: 0.8rem;">
+              <div>
+                <div style="font-size: 0.68rem; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.04em; margin-bottom: 2px;">Owner</div>
+                <div style="font-weight: 700; color: #f8fafc;">${rOwner}</div>
+                <div style="font-size: 0.74rem; color: #94a3b8;">${rEmail}</div>
+              </div>
+              <div>
+                <div style="font-size: 0.68rem; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.04em; margin-bottom: 2px;">WhatsApp &amp; Login Mobile</div>
+                <div style="font-family: monospace; font-weight: 700; color: #f8fafc; font-size: 0.82rem;">${rPhone}</div>
+              </div>
+            </div>
+
+            <div style="padding-top: 10px; margin-top: 10px; border-top: 1px solid rgba(255,255,255,0.06); display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;">
+              <div style="min-width: 0; flex: 1;">
+                <div style="font-size: 0.68rem; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.04em; margin-bottom: 2px;">Shop Address</div>
+                <div style="font-size: 0.8rem; color: #f1f5f9;">${locData.address || 'Standard Address'}</div>
+              </div>
+              ${locData.directionsUrl ? `
+                <a href="${locData.directionsUrl}" target="_blank" rel="noopener noreferrer" style="font-size: 0.73rem; color: #c4b5fd; background: rgba(139,61,255,0.14); border: 1px solid rgba(139,61,255,0.3); padding: 5px 10px; border-radius: 7px; text-decoration: none; font-weight: 600; white-space: nowrap;">
+                  Preview Route ↗
+                </a>
+              ` : ''}
+            </div>
+          </div>
+
+          <!-- Weekly Operating Schedule Roster (Clean Single-Column 7-Row List) -->
+          <div class="stylist-roster-card" style="background: rgba(15, 23, 42, 0.55); border: 1px solid rgba(255,255,255,0.08); border-radius: 14px;">
+            <div class="stylist-roster-header">
+              <div class="stylist-roster-header-left">
+                <span style="display: inline-flex; color: #c4b5fd;">${iconCalendar}</span>
+                <span class="stylist-roster-title">Weekly Operating Schedule</span>
+              </div>
+              <span class="stylist-roster-count">${openDaysCount} of 7 Open Days</span>
+            </div>
+            <div>
+              ${provScheduleState.map((d) => `
+                <div class="stylist-roster-row ${d.isClosed ? 'is-off' : ''}" style="padding: 9px 14px; border-bottom: 1px solid rgba(255,255,255,0.05);">
+                  <div class="stylist-roster-left" style="gap: 10px; flex-wrap: wrap;">
+                    <span class="stylist-day-badge ${!d.isClosed ? 'working' : 'off'}">${d.short}</span>
+                    <span style="font-size: 0.8rem; font-weight: 600; color: ${d.isClosed ? '#64748b' : '#f1f5f9'}; min-width: 78px;">${d.label}</span>
+                    ${!d.isClosed ? (
+                      d.breaks.length > 0
+                        ? `<span style="font-size: 0.7rem; color: #fbbf24; background: rgba(245,158,11,0.1); border: 1px solid rgba(245,158,11,0.22); padding: 2px 8px; border-radius: 999px;">${d.breaks.map((b) => `${b.title || 'Break'} ${formatTime12h(b.startTime)}–${formatTime12h(b.endTime)}`).join(', ')}</span>`
+                        : `<span style="font-size: 0.7rem; color: #34d399; font-weight: 600;">No Breaks</span>`
+                    ) : ''}
+                  </div>
+                  <div style="font-size: 0.78rem; font-weight: 700; color: ${d.isClosed ? '#f87171' : '#34d399'}; white-space: nowrap;">
+                    ${d.isClosed ? 'Closed' : `${formatTime12h(d.startTime)} – ${formatTime12h(d.endTime)}`}
+                  </div>
+                </div>
+              `).join('')}
+            </div>
+          </div>
         </div>
       `;
     };
 
-    // Quick Template Toggle & Auto-Sync Handlers
-    const tmplHasLunch = document.getElementById('tmpl-has-lunch');
-    const tmplLunchFields = document.getElementById('tmpl-lunch-fields');
-    const tmplContinuousNotice = document.getElementById('tmpl-continuous-notice');
-    const tmplBadge = document.getElementById('tmpl-lunch-mode-badge');
-
-    const syncTemplateToDays = (silent = false) => {
-      const tmplOpen = document.getElementById('tmpl-open-time')?.value || '09:00';
-      const tmplClose = document.getElementById('tmpl-close-time')?.value || '19:00';
-      const hasLunch = document.getElementById('tmpl-has-lunch')?.checked ?? true;
-      const lunchTitle = document.getElementById('tmpl-lunch-title')?.value?.trim() || 'Lunch Break';
-      const lunchStart = document.getElementById('tmpl-lunch-start')?.value || '13:00';
-      const lunchEnd = document.getElementById('tmpl-lunch-end')?.value || '14:00';
-
-      if (tmplOpen >= tmplClose) {
-        if (!silent) this.showToast('Default Opening Time must be earlier than Default Closing Time.', 'warning');
-        return;
-      }
-
-      if (hasLunch) {
-        if (lunchStart >= lunchEnd) {
-          if (!silent) this.showToast('Lunch Start Time must be earlier than Lunch End Time.', 'warning');
-          return;
-        }
-        if (lunchStart < tmplOpen || lunchEnd > tmplClose) {
-          if (!silent) this.showToast(`Lunch Break (${lunchStart}-${lunchEnd}) must fall strictly inside operating hours (${tmplOpen}-${tmplClose}).`, 'warning');
-          return;
-        }
-      }
-
-      provScheduleState.forEach((day) => {
-        day.startTime = tmplOpen;
-        day.endTime = tmplClose;
-        if (day.isClosed) {
-          day.breaks = [];
-        } else {
-          day.breaks = hasLunch
-            ? [{
-                id: `brk-${day.dayOfWeek}-${Date.now()}`,
-                startTime: lunchStart,
-                endTime: lunchEnd,
-                title: lunchTitle,
-              }]
-            : [];
-        }
-      });
-
-      renderProvScheduleDays();
-    };
-
-    tmplHasLunch?.addEventListener('change', (e) => {
-      const isChecked = e.target.checked;
-      if (isChecked) {
-        if (tmplLunchFields) tmplLunchFields.style.display = 'grid';
-        if (tmplContinuousNotice) tmplContinuousNotice.style.display = 'none';
-        if (tmplBadge) {
-          tmplBadge.textContent = 'LUNCH ENABLED';
-          tmplBadge.style.background = 'rgba(59,130,246,0.15)';
-          tmplBadge.style.color = '#60a5fa';
-          tmplBadge.style.borderColor = 'rgba(59,130,246,0.3)';
-        }
-      } else {
-        if (tmplLunchFields) tmplLunchFields.style.display = 'none';
-        if (tmplContinuousNotice) tmplContinuousNotice.style.display = 'block';
-        if (tmplBadge) {
-          tmplBadge.textContent = 'CONTINUOUS (NO LUNCH)';
-          tmplBadge.style.background = 'rgba(16,185,129,0.15)';
-          tmplBadge.style.color = '#34d399';
-          tmplBadge.style.borderColor = 'rgba(16,185,129,0.3)';
-        }
-      }
-      syncTemplateToDays(true);
-    });
-
-    // Real-time auto-sync when top inputs change
-    document.getElementById('tmpl-open-time')?.addEventListener('change', () => syncTemplateToDays(true));
-    document.getElementById('tmpl-close-time')?.addEventListener('change', () => syncTemplateToDays(true));
-    document.getElementById('tmpl-lunch-start')?.addEventListener('change', () => syncTemplateToDays(true));
-    document.getElementById('tmpl-lunch-end')?.addEventListener('change', () => syncTemplateToDays(true));
-    document.getElementById('tmpl-lunch-title')?.addEventListener('change', () => syncTemplateToDays(true));
+    // Bulk Hours Default Setter Sync
+    const tmplOpenInp = document.getElementById('tmpl-open-time');
+    const tmplCloseInp = document.getElementById('tmpl-close-time');
 
     document.getElementById('btn-apply-schedule-template')?.addEventListener('click', (e) => {
       e.preventDefault();
-      syncTemplateToDays(false);
-
+      const tmplOpen = tmplOpenInp?.value || '09:00';
+      const tmplClose = tmplCloseInp?.value || '19:00';
+      if (tmplOpen >= tmplClose) {
+        this.showToast('Default Opening Time must be earlier than Default Closing Time.', 'warning');
+        return;
+      }
+      provScheduleState.forEach((day) => {
+        day.startTime = tmplOpen;
+        day.endTime = tmplClose;
+      });
+      renderProvScheduleDays();
       const btn = document.getElementById('btn-apply-schedule-template');
       if (btn) {
         const origText = btn.innerHTML;
-        btn.innerHTML = `<span>✓ Applied to All Days!</span>`;
-        btn.style.background = 'linear-gradient(135deg, #059669 0%, #047857 100%)';
-        setTimeout(() => {
-          btn.innerHTML = origText;
-          btn.style.background = 'linear-gradient(135deg, #10b981 0%, #059669 100%)';
-        }, 1500);
+        btn.innerHTML = '✓ Applied!';
+        setTimeout(() => { btn.innerHTML = origText; }, 1400);
       }
     });
 
-    document.getElementById('btn-next-step-2')?.addEventListener('click', () => {
+    // Live Uppercase Salon Code Suggestion & Real-Time Availability Check
+    const nameInput = document.getElementById('prov-name');
+    const codeInput = document.getElementById('prov-salon-code');
+    const codeStatus = document.getElementById('prov-salon-code-status');
+    const btnSuggestCode = document.getElementById('btn-suggest-salon-code');
+    let isCodeManuallyEdited = false;
+    let isCodeAvailable = false;
+    let codeCheckTimer = null;
+    let suggestTimer = null;
+
+    const sanitizeCode = (val) => (val || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 12);
+
+    const runCodeAvailabilityCheck = async (rawCode) => {
+      const clean = sanitizeCode(rawCode);
+      if (codeInput && codeInput.value !== clean) {
+        codeInput.value = clean;
+      }
+      if (!clean || clean.length < 3) {
+        isCodeAvailable = false;
+        if (codeStatus) {
+          codeStatus.innerHTML = '<span style="color: #f59e0b;">Enter at least 3 uppercase characters (A-Z, 0-9).</span>';
+        }
+        return false;
+      }
+      if (codeStatus) {
+        codeStatus.innerHTML = `<span style="color: var(--text-muted);">Checking <code>${clean}</code>...</span>`;
+      }
+      try {
+        const res = await ApiClient.checkSalonCode(clean);
+        isCodeAvailable = Boolean(res?.available);
+        if (codeStatus) {
+          codeStatus.innerHTML = isCodeAvailable
+            ? `<span style="color: #10b981; font-weight: 700;">✅ <code>${res.code}</code> is available!</span>`
+            : `<span style="color: #f43f5e; font-weight: 700;">❌ <code>${res.code}</code> is ${res.reason || 'already taken'}.</span>`;
+        }
+        return isCodeAvailable;
+      } catch (err) {
+        isCodeAvailable = false;
+        if (codeStatus) {
+          codeStatus.innerHTML = `<span style="color: #f43f5e;">❌ ${err.message || 'Could not verify code availability'}</span>`;
+        }
+        return false;
+      }
+    };
+
+    const fetchSuggestedCode = async () => {
+      const salonName = nameInput?.value.trim() || '';
+      if (!salonName) return;
+      if (codeStatus) {
+        codeStatus.innerHTML = '<span style="color: var(--text-muted);">Generating unique code...</span>';
+      }
+      try {
+        const res = await ApiClient.suggestSalonCode(salonName);
+        if (res?.suggestedCode && codeInput) {
+          codeInput.value = sanitizeCode(res.suggestedCode);
+          isCodeAvailable = true;
+          if (codeStatus) {
+            codeStatus.innerHTML = `<span style="color: #10b981; font-weight: 700;">✅ <code>${codeInput.value}</code> is available!</span>`;
+          }
+        }
+      } catch (_) {
+        // Fallback to manual check if suggest fails
+      }
+    };
+
+    nameInput?.addEventListener('input', () => {
+      if (isCodeManuallyEdited) return;
+      clearTimeout(suggestTimer);
+      suggestTimer = setTimeout(() => {
+        fetchSuggestedCode();
+      }, 280);
+    });
+
+    codeInput?.addEventListener('input', () => {
+      isCodeManuallyEdited = true;
+      const clean = sanitizeCode(codeInput.value);
+      codeInput.value = clean;
+      clearTimeout(codeCheckTimer);
+      codeCheckTimer = setTimeout(() => {
+        runCodeAvailabilityCheck(clean);
+      }, 280);
+    });
+
+    codeInput?.addEventListener('blur', () => {
+      if (codeInput.value) {
+        runCodeAvailabilityCheck(codeInput.value);
+      }
+    });
+
+    btnSuggestCode?.addEventListener('click', () => {
+      isCodeManuallyEdited = false;
+      fetchSuggestedCode();
+    });
+
+    // Live Meta Verification Logic & WhatsApp Mode Toggle (Shared Prefilled vs Dedicated)
+    let isMetaPhoneVerified = false;
+    let verifiedMetaData = null;
+    let centralPhoneNumberId = '';
+    let centralDisplayPhone = '';
+    let dedicatedDraftPhoneId = '';
+    let sharedContactPhoneDraft = '';
+
+    const waModeInput = document.getElementById('prov-whatsapp-mode');
+    const btnModeShared = document.getElementById('btn-wa-mode-shared');
+    const btnModeDedicated = document.getElementById('btn-wa-mode-dedicated');
+    const waModeHint = document.getElementById('prov-wa-mode-hint');
+    const waPhoneSection = document.getElementById('prov-dedicated-wa-section');
+    const waIdBadge = document.getElementById('prov-wa-id-badge');
+    const waIdHint = document.getElementById('prov-wa-id-hint');
+    const waIdInput = document.getElementById('prov-whatsapp-phone-id');
+    const waVerifyResult = document.getElementById('prov-wa-verify-result');
+    const btnVerifyMeta = document.getElementById('btn-verify-meta-phone');
+    const phoneInput = document.getElementById('prov-phone');
+    const phoneHint = document.getElementById('prov-phone-hint');
+    const phoneModeBadge = document.getElementById('prov-phone-mode-badge');
+
+    const syncWaModeUI = () => {
+      const mode = waModeInput?.value || 'SHARED';
+      const isDedicated = mode === 'DEDICATED';
+
+      if (btnModeShared) {
+        btnModeShared.style.borderColor = !isDedicated ? '#10b981' : 'var(--border-subtle)';
+        btnModeShared.style.background = !isDedicated ? 'rgba(16,185,129,0.12)' : 'rgba(255,255,255,0.03)';
+      }
+      if (btnModeDedicated) {
+        btnModeDedicated.style.borderColor = isDedicated ? '#a855f7' : 'var(--border-subtle)';
+        btnModeDedicated.style.background = isDedicated ? 'rgba(168,85,247,0.14)' : 'rgba(255,255,255,0.03)';
+      }
+
+      if (isDedicated) {
+        if (waPhoneSection) {
+          waPhoneSection.style.display = 'block';
+          waPhoneSection.style.background = 'rgba(139,61,255,0.06)';
+          waPhoneSection.style.borderColor = 'rgba(139,61,255,0.28)';
+        }
+        if (waIdBadge) {
+          waIdBadge.style.color = '#c084fc';
+          waIdBadge.textContent = 'Dedicated Meta ID';
+        }
+        if (btnVerifyMeta) btnVerifyMeta.style.display = 'inline-flex';
+        if (waIdInput) {
+          waIdInput.removeAttribute('readonly');
+          waIdInput.value = dedicatedDraftPhoneId;
+          waIdInput.placeholder = 'Enter 15-17 digit Phone Number ID (e.g. 109876543210987)';
+          waIdInput.style.background = '';
+          waIdInput.style.borderColor = '';
+          waIdInput.style.color = '';
+          waIdInput.style.cursor = '';
+        }
+        if (waIdHint) {
+          waIdHint.style.color = 'var(--text-muted)';
+          waIdHint.textContent = 'Enter this salon\'s Meta Phone ID and click "Verify & Fetch" to auto-fill.';
+        }
+        if (waModeHint) {
+          waModeHint.style.color = '#c084fc';
+          waModeHint.textContent = 'Own Meta Phone ID required';
+        }
+        if (phoneInput) {
+          phoneInput.setAttribute('readonly', 'true');
+          phoneInput.style.background = 'rgba(255,255,255,0.04)';
+          phoneInput.style.cursor = 'not-allowed';
+          phoneInput.placeholder = 'Auto-filled once Phone ID is verified';
+          phoneInput.value = isMetaPhoneVerified && verifiedMetaData?.displayPhoneNumber ? verifiedMetaData.displayPhoneNumber : '';
+        }
+        if (phoneModeBadge) {
+          phoneModeBadge.style.color = '#a5b4fc';
+          phoneModeBadge.textContent = 'Meta Verified';
+        }
+        if (phoneHint && !isMetaPhoneVerified) {
+          phoneHint.style.color = 'var(--text-muted)';
+          phoneHint.textContent = 'Auto-filled after verifying Meta Phone ID above.';
+        }
+      } else {
+        if (waPhoneSection) {
+          waPhoneSection.style.display = 'block';
+          waPhoneSection.style.background = 'rgba(16,185,129,0.06)';
+          waPhoneSection.style.borderColor = 'rgba(16,185,129,0.26)';
+        }
+        if (waIdBadge) {
+          waIdBadge.style.color = '#34d399';
+          waIdBadge.textContent = centralDisplayPhone
+            ? `Central (${centralDisplayPhone})`
+            : 'Central .env Phone ID';
+        }
+        if (btnVerifyMeta) btnVerifyMeta.style.display = 'none';
+        if (waVerifyResult) waVerifyResult.style.display = 'none';
+        if (waIdInput) {
+          waIdInput.setAttribute('readonly', 'true');
+          waIdInput.value = centralPhoneNumberId || 'Not configured in .env';
+          waIdInput.style.background = 'rgba(16,185,129,0.08)';
+          waIdInput.style.borderColor = 'rgba(16,185,129,0.35)';
+          waIdInput.style.color = '#34d399';
+          waIdInput.style.cursor = 'not-allowed';
+        }
+        if (waIdHint) {
+          waIdHint.style.color = '#6ee7b7';
+          waIdHint.textContent = 'Prefilled from central config. Clients reach this salon via its Salon Code.';
+        }
+        if (waModeHint) {
+          waModeHint.style.color = '#34d399';
+          waModeHint.textContent = 'Central Phone ID prefilled';
+        }
+        if (phoneInput) {
+          phoneInput.removeAttribute('readonly');
+          phoneInput.value = sharedContactPhoneDraft;
+          phoneInput.style.background = '';
+          phoneInput.style.cursor = '';
+          phoneInput.style.borderColor = '';
+          phoneInput.style.color = '';
+          phoneInput.style.fontWeight = 'normal';
+          phoneInput.placeholder = 'e.g. +919876543210';
+        }
+        if (phoneModeBadge) {
+          phoneModeBadge.style.color = '#34d399';
+          phoneModeBadge.textContent = 'Login & alerts';
+        }
+        if (phoneHint) {
+          phoneHint.style.color = 'var(--text-muted)';
+          phoneHint.textContent = 'Include country code (e.g. +919876543210)';
+        }
+      }
+    };
+
+    const setWaMode = (nextMode) => {
+      const currentMode = waModeInput?.value || 'SHARED';
+      if (currentMode === nextMode) return;
+      if (currentMode === 'SHARED') {
+        sharedContactPhoneDraft = phoneInput?.value || '';
+      } else {
+        dedicatedDraftPhoneId = waIdInput?.value || '';
+      }
+      if (waModeInput) waModeInput.value = nextMode;
+      syncWaModeUI();
+    };
+
+    btnModeShared?.addEventListener('click', () => setWaMode('SHARED'));
+    btnModeDedicated?.addEventListener('click', () => setWaMode('DEDICATED'));
+
+    phoneInput?.addEventListener('input', () => {
+      if ((waModeInput?.value || 'SHARED') === 'SHARED') {
+        sharedContactPhoneDraft = phoneInput.value;
+      }
+    });
+
+    syncWaModeUI();
+
+    ApiClient.getCentralWhatsAppConfig()
+      .then((res) => {
+        centralPhoneNumberId = res?.phoneNumberId || '';
+        centralDisplayPhone = res?.displayPhoneNumber || '';
+        if ((waModeInput?.value || 'SHARED') === 'SHARED') {
+          syncWaModeUI();
+        }
+      })
+      .catch(() => {
+        if (waIdInput && (waModeInput?.value || 'SHARED') === 'SHARED') {
+          waIdInput.placeholder = 'Configured on server (.env)';
+        }
+      });
+
+    document.getElementById('btn-next-step-2')?.addEventListener('click', async () => {
       // Validate Step 1 basic fields
       const name = document.getElementById('prov-name').value.trim();
+      const rawCode = sanitizeCode(codeInput?.value);
       const ownerName = document.getElementById('prov-owner-name').value.trim();
       const email = document.getElementById('prov-email').value.trim();
       const password = document.getElementById('prov-password').value;
       const city = document.getElementById('prov-city').value.trim();
+      const phone = phoneInput?.value.trim() || '';
 
-      if (!name || !ownerName || !email || !password || !city) {
-        this.showToast('Please complete all required fields in Step 1.', 'warning');
+      if (!name || !ownerName || !email || !password || !city || !phone) {
+        this.showToast('Please complete all required fields in Step 1 (including Owner Mobile).', 'warning');
+        return;
+      }
+      if (!rawCode || rawCode.length < 3) {
+        this.showToast('Please enter a valid 3-12 character UPPERCASE Salon Code.', 'warning');
+        return;
+      }
+      const available = await runCodeAvailabilityCheck(rawCode);
+      if (!available) {
+        this.showToast(`Salon Code "${rawCode}" is unavailable. Please choose another code.`, 'warning');
         return;
       }
       goToStep(2);
@@ -1360,6 +1852,7 @@ export class PlatformAdminPortal {
 
     document.getElementById('btn-back-step-1')?.addEventListener('click', () => { goToStep(1); });
     document.getElementById('btn-next-step-3')?.addEventListener('click', () => {
+      syncRoutineBreaksToDays();
       // Validate Step 2 schedule times
       for (const d of provScheduleState) {
         if (!d.isClosed) {
@@ -1392,16 +1885,9 @@ export class PlatformAdminPortal {
 
     document.getElementById('btn-back-step-2')?.addEventListener('click', () => { goToStep(2); });
 
-    // Live Meta Verification Logic & Auto-Fill Phone Number
-    let isMetaPhoneVerified = false;
-    let verifiedMetaData = null;
-    const waIdInput = document.getElementById('prov-whatsapp-phone-id');
-    const waVerifyResult = document.getElementById('prov-wa-verify-result');
-    const btnVerifyMeta = document.getElementById('btn-verify-meta-phone');
-    const phoneInput = document.getElementById('prov-phone');
-    const phoneHint = document.getElementById('prov-phone-hint');
-
     waIdInput?.addEventListener('input', () => {
+      if ((waModeInput?.value || 'SHARED') !== 'DEDICATED') return;
+      dedicatedDraftPhoneId = waIdInput.value;
       isMetaPhoneVerified = false;
       verifiedMetaData = null;
       btnVerifyMeta.textContent = '🔍 Verify & Fetch Phone';
@@ -1414,7 +1900,7 @@ export class PlatformAdminPortal {
       phoneInput.style.background = 'rgba(255,255,255,0.04)';
       phoneInput.style.color = '';
       phoneInput.style.fontWeight = 'normal';
-      phoneHint.textContent = '🔒 Not editable. Enter Meta Phone ID above & click "Verify & Fetch Phone" to auto-fill this number.';
+      phoneHint.textContent = '🔒 Not editable in Dedicated mode. Verify Meta Phone ID above to auto-fill.';
       phoneHint.style.color = 'var(--text-muted)';
     });
 
@@ -1509,29 +1995,53 @@ export class PlatformAdminPortal {
       submitBtn.setAttribute('disabled', 'true');
       errorDiv.style.display = 'none';
 
-      const rawWaId = waIdInput.value.trim();
-      if (!rawWaId) {
-        errorDiv.textContent = 'Meta WhatsApp Phone Number ID is required to enable bot bookings.';
+      const waMode = waModeInput?.value || 'SHARED';
+      const cleanCode = sanitizeCode(codeInput?.value);
+
+      if (!cleanCode || cleanCode.length < 3) {
+        errorDiv.textContent = 'Salon Code must be at least 3 uppercase alphanumeric characters (A-Z, 0-9).';
         errorDiv.style.display = 'block';
         submitBtn.textContent = '⚡ Confirm & Provision Salon Shard →';
         submitBtn.removeAttribute('disabled');
         return;
       }
 
-      if (!isMetaPhoneVerified) {
-        const pass = await runMetaVerification();
-        if (!pass) {
-          errorDiv.textContent = 'Please verify a valid Meta WhatsApp Phone Number ID before creating the salon.';
+      const codeAvailable = await runCodeAvailabilityCheck(cleanCode);
+      if (!codeAvailable) {
+        errorDiv.textContent = `Salon Code "${cleanCode}" is not available. Please choose another code.`;
+        errorDiv.style.display = 'block';
+        submitBtn.textContent = '⚡ Confirm & Provision Salon Shard →';
+        submitBtn.removeAttribute('disabled');
+        return;
+      }
+
+      const rawWaId = waIdInput?.value.trim() || '';
+      if (waMode === 'DEDICATED') {
+        if (!rawWaId) {
+          errorDiv.textContent = 'Meta WhatsApp Phone Number ID is required in Dedicated mode.';
           errorDiv.style.display = 'block';
           submitBtn.textContent = '⚡ Confirm & Provision Salon Shard →';
           submitBtn.removeAttribute('disabled');
           return;
         }
+
+        if (!isMetaPhoneVerified) {
+          const pass = await runMetaVerification();
+          if (!pass) {
+            errorDiv.textContent = 'Please verify a valid Meta WhatsApp Phone Number ID before creating the salon.';
+            errorDiv.style.display = 'block';
+            submitBtn.textContent = '⚡ Confirm & Provision Salon Shard →';
+            submitBtn.removeAttribute('disabled');
+            return;
+          }
+        }
       }
 
       const rawPhone = phoneInput.value.trim();
       if (!rawPhone) {
-        errorDiv.textContent = 'Please verify your Meta WhatsApp Phone ID above to fetch and populate the mobile number.';
+        errorDiv.textContent = waMode === 'DEDICATED'
+          ? 'Please verify your Meta WhatsApp Phone ID above to fetch and populate the mobile number.'
+          : 'Owner Mobile / WhatsApp Number is required.';
         errorDiv.style.display = 'block';
         submitBtn.textContent = '⚡ Confirm & Provision Salon Shard →';
         submitBtn.removeAttribute('disabled');
@@ -1545,6 +2055,8 @@ export class PlatformAdminPortal {
 
       const payload = {
         name: document.getElementById('prov-name').value.trim(),
+        salonCode: cleanCode,
+        whatsappMode: waMode,
         ownerName: document.getElementById('prov-owner-name').value.trim(),
         email: document.getElementById('prov-email').value.trim(),
         password: document.getElementById('prov-password').value,
@@ -1555,7 +2067,10 @@ export class PlatformAdminPortal {
         longitude: locData.longitude,
         googleMapsUrl: locData.googleMapsUrl,
         locationType: locData.locationType,
-        whatsappPhoneNumberId: rawWaId,
+        ...(waMode === 'DEDICATED' ? {
+          whatsappPhoneNumberId: rawWaId,
+          whatsappDisplayPhoneNumber: verifiedMetaData?.displayPhoneNumber || undefined,
+        } : {}),
         timezone: 'Asia/Kolkata',
         openTime: monState.isClosed ? '09:00' : monState.startTime,
         closeTime: monState.isClosed ? '19:00' : monState.endTime,
@@ -1748,12 +2263,14 @@ export class PlatformAdminPortal {
 
           <div style="background: var(--bg-input); border: 1px solid var(--border-subtle); border-radius: var(--radius-md); padding: 16px; text-align: left; margin-bottom: 20px; font-size: 0.88rem; line-height: 1.8;">
             <div><strong>🏢 Salon Name:</strong> <span style="color: #fff;">${salon.name}</span></div>
+            ${salon.salonCode ? `<div><strong>🏷️ Salon Code:</strong> <code style="color: #e9d5ff; font-weight: 800; font-size: 0.95rem;">${salon.salonCode}</code> <span style="font-size: 0.75rem; color: #34d399;">(${salon.whatsappMode || 'SHARED'})</span></div>` : ''}
             <div><strong>📱 Login Mobile:</strong> <code style="color: #38bdf8; font-weight: 700; font-size: 0.95rem;">${salon.phone}</code></div>
             <div><strong>🔑 Password:</strong> <code style="color: #10b981; font-weight: 700;">${rawPassword}</code></div>
             <div><strong>📧 Owner Email:</strong> <code style="color: #94a3b8;">${salon.email}</code></div>
+            ${salon.whatsappBookingUrl ? `<div><strong>💬 Customer Booking Link:</strong> <a href="${salon.whatsappBookingUrl}" target="_blank" style="color: #34d399; word-break: break-all;">${salon.whatsappBookingUrl}</a></div>` : ''}
             <div><strong>🚀 Salon Admin Portal:</strong> <a href="${loginUrl}" target="_blank" style="color: #A855F7;">${loginUrl}</a></div>
             <div style="margin-top: 10px; padding: 10px 12px; background: rgba(16,185,129,0.12); border: 1px solid rgba(16,185,129,0.3); border-radius: 8px; font-size: 0.78rem; color: #34d399; line-height: 1.5;">
-              📲 <strong>WhatsApp Notification Sent:</strong> Login mobile, password, and portal link have been sent directly to <strong>${salon.phone}</strong> on WhatsApp!
+              📲 <strong>WhatsApp Notification Sent:</strong> Salon Code, Booking Link, login mobile, and password have been sent directly to <strong>${salon.phone}</strong> on WhatsApp!
             </div>
           </div>
 
@@ -1768,7 +2285,9 @@ export class PlatformAdminPortal {
     document.getElementById('btn-close-success')?.addEventListener('click', () => { modalContainer.innerHTML = ''; });
 
     document.getElementById('btn-copy-onboarding')?.addEventListener('click', () => {
-      const msg = `🎉 StyleSlot Salon Portal Ready!\n\n🏢 Salon: ${salon.name}\n📱 Login Mobile: ${salon.phone}\n🔑 Password: ${rawPassword}\n🌐 Login Link: ${window.location.origin}/#login\n\nLogin with your mobile number and password to access your salon operations hub.`;
+      const bookingLine = salon.whatsappBookingUrl ? `\n💬 Booking Link: ${salon.whatsappBookingUrl}` : '';
+      const codeLine = salon.salonCode ? `\n🏷️ Salon Code: ${salon.salonCode}` : '';
+      const msg = `🎉 StyleSlot Salon Portal Ready!\n\n🏢 Salon: ${salon.name}${codeLine}${bookingLine}\n📱 Login Mobile: ${salon.phone}\n🔑 Password: ${rawPassword}\n🌐 Login Link: ${window.location.origin}/#login\n\nLogin with your mobile number and password to access your salon operations hub.`;
       navigator.clipboard.writeText(msg);
       this.showToast('Copied login details to clipboard!', 'success');
     });
