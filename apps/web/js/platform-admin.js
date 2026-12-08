@@ -2001,7 +2001,7 @@ export class PlatformAdminPortal {
       if (!cleanCode || cleanCode.length < 3) {
         errorDiv.textContent = 'Salon Code must be at least 3 uppercase alphanumeric characters (A-Z, 0-9).';
         errorDiv.style.display = 'block';
-        submitBtn.textContent = '⚡ Confirm & Provision Salon Shard →';
+        submitBtn.textContent = 'Confirm & Create Salon →';
         submitBtn.removeAttribute('disabled');
         return;
       }
@@ -2010,7 +2010,7 @@ export class PlatformAdminPortal {
       if (!codeAvailable) {
         errorDiv.textContent = `Salon Code "${cleanCode}" is not available. Please choose another code.`;
         errorDiv.style.display = 'block';
-        submitBtn.textContent = '⚡ Confirm & Provision Salon Shard →';
+        submitBtn.textContent = 'Confirm & Create Salon →';
         submitBtn.removeAttribute('disabled');
         return;
       }
@@ -2020,7 +2020,7 @@ export class PlatformAdminPortal {
         if (!rawWaId) {
           errorDiv.textContent = 'Meta WhatsApp Phone Number ID is required in Dedicated mode.';
           errorDiv.style.display = 'block';
-          submitBtn.textContent = '⚡ Confirm & Provision Salon Shard →';
+          submitBtn.textContent = 'Confirm & Create Salon →';
           submitBtn.removeAttribute('disabled');
           return;
         }
@@ -2030,7 +2030,7 @@ export class PlatformAdminPortal {
           if (!pass) {
             errorDiv.textContent = 'Please verify a valid Meta WhatsApp Phone Number ID before creating the salon.';
             errorDiv.style.display = 'block';
-            submitBtn.textContent = '⚡ Confirm & Provision Salon Shard →';
+            submitBtn.textContent = 'Confirm & Create Salon →';
             submitBtn.removeAttribute('disabled');
             return;
           }
@@ -2043,7 +2043,7 @@ export class PlatformAdminPortal {
           ? 'Please verify your Meta WhatsApp Phone ID above to fetch and populate the mobile number.'
           : 'Owner Mobile / WhatsApp Number is required.';
         errorDiv.style.display = 'block';
-        submitBtn.textContent = '⚡ Confirm & Provision Salon Shard →';
+        submitBtn.textContent = 'Confirm & Create Salon →';
         submitBtn.removeAttribute('disabled');
         return;
       }
@@ -2123,7 +2123,7 @@ export class PlatformAdminPortal {
           errorDiv.textContent = err.message || 'Could not create salon. Please verify input fields.';
         }
         errorDiv.style.display = 'block';
-        submitBtn.textContent = '⚡ Confirm & Provision Salon Shard →';
+        submitBtn.textContent = 'Confirm & Create Salon →';
         submitBtn.removeAttribute('disabled');
       }
     });
@@ -2251,31 +2251,38 @@ export class PlatformAdminPortal {
   showProvisionSuccessModal(salon, rawPassword) {
     const modalContainer = document.getElementById('superadmin-modal-container');
     const loginUrl = `${window.location.origin}/#login`;
+    const emailSent = Boolean(salon?.onboardingEmail?.sent);
+    const emailTarget = salon?.onboardingEmail?.recipient || salon.email;
 
     modalContainer.innerHTML = `
       <div class="modal-backdrop show">
-        <div class="modal-content" style="text-align: center; max-width: 480px;">
-          <div style="font-size: 3rem; margin-bottom: 8px;">🎉</div>
-          <h2 style="color: var(--success); margin-bottom: 4px;">Salon Created Successfully!</h2>
-          <p style="color: var(--text-secondary); font-size: 0.88rem; margin-bottom: 20px;">
+        <div class="modal-content" style="text-align: center; max-width: 500px;">
+          <h2 style="color: var(--success); margin-bottom: 6px; font-size: 1.25rem;">Salon Created Successfully</h2>
+          <p style="color: var(--text-secondary); font-size: 0.85rem; margin-bottom: 16px;">
             <strong>${salon.name}</strong> created in <span class="badge badge-cancelled" style="font-size: 0.7rem;">DEACTIVATED (Setup Required)</span> state.
           </p>
 
-          <div style="background: var(--bg-input); border: 1px solid var(--border-subtle); border-radius: var(--radius-md); padding: 16px; text-align: left; margin-bottom: 20px; font-size: 0.88rem; line-height: 1.8;">
-            <div><strong>🏢 Salon Name:</strong> <span style="color: #fff;">${salon.name}</span></div>
-            ${salon.salonCode ? `<div><strong>🏷️ Salon Code:</strong> <code style="color: #e9d5ff; font-weight: 800; font-size: 0.95rem;">${salon.salonCode}</code> <span style="font-size: 0.75rem; color: #34d399;">(${salon.whatsappMode || 'SHARED'})</span></div>` : ''}
-            <div><strong>📱 Login Mobile:</strong> <code style="color: #38bdf8; font-weight: 700; font-size: 0.95rem;">${salon.phone}</code></div>
-            <div><strong>🔑 Password:</strong> <code style="color: #10b981; font-weight: 700;">${rawPassword}</code></div>
-            <div><strong>📧 Owner Email:</strong> <code style="color: #94a3b8;">${salon.email}</code></div>
-            ${salon.whatsappBookingUrl ? `<div><strong>💬 Customer Booking Link:</strong> <a href="${salon.whatsappBookingUrl}" target="_blank" style="color: #34d399; word-break: break-all;">${salon.whatsappBookingUrl}</a></div>` : ''}
-            <div><strong>🚀 Salon Admin Portal:</strong> <a href="${loginUrl}" target="_blank" style="color: #A855F7;">${loginUrl}</a></div>
-            <div style="margin-top: 10px; padding: 10px 12px; background: rgba(16,185,129,0.12); border: 1px solid rgba(16,185,129,0.3); border-radius: 8px; font-size: 0.78rem; color: #34d399; line-height: 1.5;">
-              📲 <strong>WhatsApp Notification Sent:</strong> Salon Code, Booking Link, login mobile, and password have been sent directly to <strong>${salon.phone}</strong> on WhatsApp!
-            </div>
+          <div style="background: var(--bg-input); border: 1px solid var(--border-subtle); border-radius: var(--radius-md); padding: 14px 16px; text-align: left; margin-bottom: 16px; font-size: 0.84rem; line-height: 1.75;">
+            <div><strong>Salon Name:</strong> <span style="color: #fff;">${salon.name}</span></div>
+            ${salon.salonCode ? `<div><strong>Salon Code:</strong> <code style="color: #e9d5ff; font-weight: 800; font-size: 0.92rem;">${salon.salonCode}</code> <span style="font-size: 0.74rem; color: #34d399;">(${salon.whatsappMode || 'SHARED'})</span></div>` : ''}
+            <div><strong>Owner Email:</strong> <code style="color: #e2e8f0;">${salon.email}</code></div>
+            <div><strong>Login Mobile:</strong> <code style="color: #38bdf8; font-weight: 700;">${salon.phone}</code></div>
+            <div><strong>Temporary Password:</strong> <code style="color: #10b981; font-weight: 700;">${rawPassword}</code></div>
+            ${salon.whatsappBookingUrl ? `<div><strong>Customer Booking Link:</strong> <a href="${salon.whatsappBookingUrl}" target="_blank" style="color: #34d399; word-break: break-all;">${salon.whatsappBookingUrl}</a></div>` : ''}
+            <div><strong>Salon Admin Portal:</strong> <a href="${loginUrl}" target="_blank" style="color: #A855F7;">${loginUrl}</a></div>
+            ${emailSent ? `
+              <div style="margin-top: 10px; padding: 9px 12px; background: rgba(16,185,129,0.12); border: 1px solid rgba(16,185,129,0.3); border-radius: 8px; font-size: 0.77rem; color: #34d399; line-height: 1.45;">
+                <strong>Onboarding Email Sent:</strong> Login credentials were emailed privately to <strong>${emailTarget}</strong> (not posted on WhatsApp).
+              </div>
+            ` : `
+              <div style="margin-top: 10px; padding: 9px 12px; background: rgba(245,158,11,0.12); border: 1px solid rgba(245,158,11,0.32); border-radius: 8px; font-size: 0.77rem; color: #fbbf24; line-height: 1.45;">
+                <strong>Email Not Dispatched (${salon?.onboardingEmail?.reason || 'SMTP unavailable'}):</strong> Use <strong>Copy Login Details</strong> below to share credentials privately.
+              </div>
+            `}
           </div>
 
           <div style="display: flex; gap: 10px;">
-            <button class="btn btn-secondary" style="flex: 1;" id="btn-copy-onboarding">📋 Copy Login Details</button>
+            <button class="btn btn-secondary" style="flex: 1;" id="btn-copy-onboarding">Copy Login Details</button>
             <button class="btn btn-primary" style="flex: 1;" id="btn-close-success">Done</button>
           </div>
         </div>

@@ -5,6 +5,7 @@ import {
   BadRequestException,
   Logger,
   Inject,
+  Optional,
   forwardRef,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -20,6 +21,7 @@ import { SalonCodeUtility } from '../../../common/utils/salon-code.utility';
 import { AdminRole, SalonStatus, StylistStatus, ServiceStatus, DayOfWeek, AppointmentStatus, WhatsAppMode } from '@prisma/client';
 import { WhatsAppService } from '../../channels/whatsapp/whatsapp.service';
 import { AppointmentsService } from '../appointments/appointments.service';
+import { MailService } from '../../core/mail/mail.service';
 
 @Injectable()
 export class SalonsService {
@@ -31,6 +33,8 @@ export class SalonsService {
     private whatsAppService: WhatsAppService,
     @Inject(forwardRef(() => AppointmentsService))
     private appointmentsService: AppointmentsService,
+    @Optional()
+    private mailService?: MailService,
   ) { }
 
   // -------------------------------------------------------------
@@ -588,45 +592,39 @@ export class SalonsService {
       whatsappBookingUrl: waLinkInfo.whatsappBookingUrl,
     };
 
-    // 5. Automatically dispatch Welcome WhatsApp Notification with Owner Credentials
-    try {
-      const frontendUrl =
-        this.configService.get<string>('FRONTEND_URL') ||
-        process.env.FRONTEND_URL ||
-        'http://localhost:8080';
-      const portalUrl = `${frontendUrl}/#login`;
-      const waBookingLine = createdWithWa.whatsappBookingUrl
-        ? `\n💬 *WhatsApp Booking Link:* ${createdWithWa.whatsappBookingUrl}`
-        : '';
+    // 5. Dispatch Owner Login Credentials via Email only (never transmit passwords on customer-facing WhatsApp bot)
+    const rawFrontendUrl =
+      this.configService.get<string>('frontendUrl') ||
+      this.configService.get<string>('FRONTEND_URL') ||
+      process.env.FRONTEND_URL ||
+      'http://localhost:8080';
+    const frontendUrl = String(rawFrontendUrl).replace(/\/+$/, '');
+    const portalUrl = `${frontendUrl}/#login`;
 
-      const welcomeMessage =
-        `🎉 *Welcome to StyleSlot!*
+    let onboardingEmail: { sent: boolean; recipient: string; reason?: string } = {
+      sent: false,
+      recipient: email,
+      reason: 'Mail service unavailable',
+    };
 
-Your salon *${dto.name.trim()}* has been successfully registered.
-
-Here are your salon owner login credentials:
-🏷️ *Salon Code:* ${createdWithWa.salonCode}
-📱 *Login Mobile:* ${phone}
-🔑 *Password:* ${dto.password}
-🌐 *Portal URL:* ${portalUrl}${waBookingLine}
-
-👉 Please login at the link above using your mobile number and password to set up your stylists, services, and live bookings!`;
-
-      this.logger.log(`[SalonsService] Dispatching onboarding WhatsApp message to ${phone}...`);
-      await this.whatsAppService.sendMetaMessage(
-        phone,
-        { textBody: welcomeMessage },
-        waMode === WhatsAppMode.DEDICATED ? waId || undefined : undefined,
-        created.id,
-      );
-      this.logger.log(`[SalonsService] ✅ Onboarding WhatsApp message sent to ${phone}`);
-    } catch (waErr: any) {
-      this.logger.warn(
-        `[SalonsService] ⚠️ Outbound WhatsApp credentials could not be sent to ${phone}: ${waErr.message}`,
-      );
+    if (this.mailService) {
+      onboardingEmail = await this.mailService.sendSalonOnboardingCredentials({
+        toEmail: email,
+        ownerName: dto.ownerName,
+        salonName: dto.name.trim(),
+        salonCode: createdWithWa.salonCode || '',
+        loginMobile: phone,
+        password: dto.password,
+        portalUrl,
+        whatsappMode: waMode,
+        whatsappBookingUrl: createdWithWa.whatsappBookingUrl,
+      });
     }
 
-    return createdWithWa;
+    return {
+      ...createdWithWa,
+      onboardingEmail,
+    };
   }
 
   async linkSalonWhatsAppAccount(salonId: string, phoneNumberId: string) {

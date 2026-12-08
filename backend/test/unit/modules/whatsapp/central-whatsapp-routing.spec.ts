@@ -484,11 +484,19 @@ describe('Central Shared WhatsApp Architecture & Routing', () => {
       invalidateAccountCache: jest.fn(),
     };
 
+    const mockMailService: any = {
+      sendSalonOnboardingCredentials: jest.fn(async ({ toEmail }: any) => ({
+        sent: true,
+        recipient: toEmail,
+      })),
+    };
+
     const salonsService = new SalonsService(
       mockPrisma,
-      { get: jest.fn() } as any,
+      { get: jest.fn((k: string) => (k === 'frontendUrl' || k === 'FRONTEND_URL' ? 'https://styleslot.test' : undefined)) } as any,
       mockWhatsAppService,
       { emitSalonCreated: jest.fn() } as any,
+      mockMailService,
     );
 
     const suggestion = await salonsService.suggestSalonCode('Glamour Studio');
@@ -519,6 +527,7 @@ describe('Central Shared WhatsApp Architecture & Routing', () => {
     expect(created.salonCode).toBe('VELVET1');
     expect(created.whatsappMode).toBe(WhatsAppMode.SHARED);
     expect(created.whatsappBookingUrl).toBe('https://wa.me/919900001111?text=Hi_VELVET1');
+    expect(created.onboardingEmail).toEqual({ sent: true, recipient: 'dev@velvet.com' });
     expect(mockPrisma.whatsAppAccount.create).toHaveBeenCalledWith({
       data: expect.objectContaining({
         mode: WhatsAppMode.SHARED,
@@ -526,11 +535,14 @@ describe('Central Shared WhatsApp Architecture & Routing', () => {
         displayPhoneNumber: null,
       }),
     });
-    expect(mockWhatsAppService.sendMetaMessage).toHaveBeenCalledWith(
-      '+919876543210',
-      expect.objectContaining({ textBody: expect.stringContaining('VELVET1') }),
-      undefined,
-      'new-salon-id',
+    expect(mockWhatsAppService.sendMetaMessage).not.toHaveBeenCalled();
+    expect(mockMailService.sendSalonOnboardingCredentials).toHaveBeenCalledWith(
+      expect.objectContaining({
+        toEmail: 'dev@velvet.com',
+        salonCode: 'VELVET1',
+        password: 'Password123!',
+        portalUrl: 'https://styleslot.test/#login',
+      }),
     );
   });
 

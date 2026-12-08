@@ -3,9 +3,10 @@ import { SalonsService } from './salons.service';
 import { SalonsController } from './salons.controller';
 import { WhatsAppModule } from '../../channels/whatsapp/whatsapp.module';
 import { AppointmentsModule } from '../appointments/appointments.module';
+import { MailModule } from '../../core/mail/mail.module';
 
 @Module({
-  imports: [WhatsAppModule, forwardRef(() => AppointmentsModule)],
+  imports: [WhatsAppModule, MailModule, forwardRef(() => AppointmentsModule)],
   controllers: [SalonsController],
   providers: [SalonsService],
   exports: [SalonsService],

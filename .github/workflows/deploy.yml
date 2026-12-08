@@ -34,6 +34,7 @@ jobs:
             PORT=3000
             NODE_ENV=production
             APP_ENV=production
+            FRONTEND_URL="https://129.121.133.105.sslip.io"
             DATABASE_URL="postgresql://styleslot_user:StyleSlotProd2026Pass@localhost:5432/styleslot_prod?schema=public"
             JWT_SECRET="styleslot-super-secure-production-jwt-key-2026-mumbai-32chars"
             JWT_EXPIRES_IN="60d"
@@ -41,6 +42,7 @@ jobs:
             REDIS_HOST="localhost"
             REDIS_PORT=6379
             WHATSAPP_PHONE_NUMBER_ID="1344691785393273"
+            WHATSAPP_DISPLAY_PHONE="+917999817743"
             WHATSAPP_ACCESS_TOKEN="EAA7FciyDOmYBS0ZCe07F4daN0JXf0x1Bt1Trkc4QajShyo6A0nVklAbgeY5ZCcpgMZBSZCzc8QJYkCSKwziDDbtSS8kw0caeu915pphPOnwtZAxuyZBeFy1ZAvzwsHjLLZCZBqSbuIv6qswxUz2DoR5EXdLsB7s85MldvufAJfFns00IEne8V36NYZAtxkfFIhOAZDZD"
             WHATSAPP_VERIFY_TOKEN="salon_webhook_verify_token_prod"
             SMTP_HOST="smtp.gmail.com"
@@ -57,6 +59,8 @@ jobs:
             cd /var/www/styleslot/backend
             npm install --prefer-offline --no-audit --no-fund
             npx prisma db push --accept-data-loss
+            npx prisma generate
+            node scripts/ensure-central-whatsapp-backfill.js
             npm run build
             pm2 reload styleslot-api || pm2 restart styleslot-api || pm2 start dist/main.js --name "styleslot-api"
 
