@@ -21192,7 +21192,7 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   .m-hero-share-actions {
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: 5px;
     flex-shrink: 0;
   }
 
@@ -21200,15 +21200,21 @@ input[type="date"]::-webkit-calendar-picker-indicator {
     display: inline-flex;
     align-items: center;
     gap: 4px;
-    height: 30px;
-    padding: 0 10px;
+    height: 29px;
+    padding: 0 8px;
     border-radius: 999px;
     background: rgba(255, 255, 255, 0.06);
     border: 1px solid rgba(255, 255, 255, 0.13);
     color: #e2e8f0;
-    font-size: 0.71rem;
+    font-size: 0.69rem;
     font-weight: 700;
     cursor: pointer;
+  }
+
+  .m-hero-chip-btn.btn-home-download-qr {
+    background: rgba(34, 197, 94, 0.12);
+    border-color: rgba(34, 197, 94, 0.35);
+    color: #4ade80;
   }
 
   .m-hero-stats-row {
@@ -21730,5 +21736,165 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   }
   .svc-del-label {
     display: none;
+  }
+}
+
+/* Responsive Setup Required Onboarding Banner */
+.setup-banner {
+  background: linear-gradient(135deg, rgba(245, 158, 11, 0.08) 0%, rgba(139, 61, 255, 0.09) 100%);
+  border: 1px solid rgba(245, 158, 11, 0.28);
+  border-radius: 14px;
+  padding: 12px 14px;
+  margin-bottom: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.setup-banner__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.setup-banner__title-group {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.setup-banner__icon {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: rgba(245, 158, 11, 0.14);
+  border: 1px solid rgba(245, 158, 11, 0.26);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.setup-banner__title-col {
+  min-width: 0;
+}
+
+.setup-banner__title {
+  font-size: 0.9rem;
+  font-weight: 800;
+  color: #ffffff;
+  line-height: 1.25;
+}
+
+.setup-banner__sub {
+  font-size: 0.74rem;
+  color: #94a3b8;
+  margin-top: 2px;
+  line-height: 1.35;
+}
+
+.setup-banner__pill {
+  flex-shrink: 0;
+  font-size: 0.66rem;
+  font-weight: 800;
+  color: #fbbf24;
+  background: rgba(245, 158, 11, 0.14);
+  border: 1px solid rgba(245, 158, 11, 0.3);
+  padding: 3px 8px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.setup-banner__steps {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.setup-banner__step {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 8px;
+  background: rgba(15, 23, 42, 0.55);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 10px;
+  padding: 9px 10px;
+}
+
+.setup-banner__step.is-done {
+  border-color: rgba(16, 185, 129, 0.32);
+  background: rgba(16, 185, 129, 0.07);
+}
+
+.setup-banner__step-info {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.75rem;
+  color: #cbd5e1;
+  font-weight: 600;
+}
+
+.setup-banner__step-info strong {
+  color: #fbbf24;
+  font-size: 0.72rem;
+  margin-left: auto;
+}
+
+.setup-banner__step.is-done .setup-banner__step-info strong {
+  color: #34d399;
+}
+
+.setup-banner__dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #f59e0b;
+  flex-shrink: 0;
+}
+
+.setup-banner__step.is-done .setup-banner__dot {
+  background: #10b981;
+}
+
+.setup-banner__btn {
+  width: 100%;
+  justify-content: center;
+  gap: 5px;
+  height: 31px;
+  font-size: 0.74rem !important;
+  font-weight: 700 !important;
+}
+
+@media (min-width: 992px) {
+  .setup-banner {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    padding: 14px 18px;
+    margin-bottom: 18px;
+    gap: 18px;
+  }
+
+  .setup-banner__steps {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-shrink: 0;
+  }
+
+  .setup-banner__step {
+    flex-direction: row;
+    align-items: center;
+    gap: 10px;
+    padding: 6px 10px;
+  }
+
+  .setup-banner__btn {
+    width: auto;
+    padding: 0 12px !important;
   }
 }

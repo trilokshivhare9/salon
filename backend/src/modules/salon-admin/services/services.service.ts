@@ -16,7 +16,7 @@ export class ServicesService {
     private whatsAppService?: WhatsAppService,
   ) {}
 
-  private async syncSalonActiveStatus(salonId: string) {
+  private async syncSalonActiveStatus(salonId: string): Promise<SalonStatus | undefined> {
     try {
       const currentSalon = await this.prisma.salon.findUnique({
         where: { id: salonId },
@@ -24,7 +24,7 @@ export class ServicesService {
       });
       if (!currentSalon || currentSalon.status === SalonStatus.DEACTIVATED) {
         this.whatsAppService?.invalidateSalonCatalog(salonId);
-        return;
+        return currentSalon?.status;
       }
 
       const [activeStylistCount, activeServiceCount] = await Promise.all([
@@ -33,12 +33,16 @@ export class ServicesService {
       ]);
 
       const meetsRequirements = activeStylistCount >= 1 && activeServiceCount >= 1;
+      const nextStatus = meetsRequirements ? SalonStatus.ACTIVE : SalonStatus.INACTIVE;
       await this.prisma.salon.update({
         where: { id: salonId },
-        data: { status: meetsRequirements ? SalonStatus.ACTIVE : SalonStatus.INACTIVE },
+        data: { status: nextStatus },
       });
       this.whatsAppService?.invalidateSalonCatalog(salonId);
-    } catch (_) { }
+      return nextStatus;
+    } catch (_) {
+      return undefined;
+    }
   }
 
   async getSalonServices(salonId: string) {
@@ -281,10 +285,16 @@ export class ServicesService {
       });
     });
 
-    this.whatsAppService?.invalidateSalonCatalog(salonId);
-    setImmediate(() => this.syncSalonActiveStatus(salonId));
-    this.appointmentsService.emitSalonEvent(salonId, 'SERVICE_UPDATED', { serviceId: service!.id, action: 'CREATE' });
-    return service;
+    const salonStatus = await this.syncSalonActiveStatus(salonId);
+    this.appointmentsService.emitSalonEvent(salonId, 'SERVICE_UPDATED', {
+      serviceId: service!.id,
+      action: 'CREATE',
+      salonStatus,
+    });
+    return {
+      ...service,
+      salonStatus,
+    };
   }
 
   /**
@@ -390,20 +400,21 @@ export class ServicesService {
       return createdList;
     });
 
-    this.whatsAppService?.invalidateSalonCatalog(salonId);
-    // Step 4: Sync salon active status
-    setImmediate(() => this.syncSalonActiveStatus(salonId));
+    // Step 4: Synchronously sync salon active status so store activation is atomic
+    const salonStatus = await this.syncSalonActiveStatus(salonId);
 
     // Step 5: Emit a SINGLE consolidated real-time event
     this.appointmentsService.emitSalonEvent(salonId, 'SERVICE_UPDATED', {
       action: 'BULK_IMPORT',
       count: importedServices.length,
       categoryCount: uniqueCategoryNames.length,
+      salonStatus,
     });
 
     return {
       importedCount: importedServices.length,
       services: importedServices,
+      salonStatus,
     };
   }
 
@@ -522,10 +533,16 @@ export class ServicesService {
       });
     });
 
-    this.whatsAppService?.invalidateSalonCatalog(salonId);
-    setImmediate(() => this.syncSalonActiveStatus(salonId));
-    this.appointmentsService.emitSalonEvent(salonId, 'SERVICE_UPDATED', { serviceId, action: 'UPDATE' });
-    return updated;
+    const salonStatus = await this.syncSalonActiveStatus(salonId);
+    this.appointmentsService.emitSalonEvent(salonId, 'SERVICE_UPDATED', {
+      serviceId,
+      action: 'UPDATE',
+      salonStatus,
+    });
+    return {
+      ...updated,
+      salonStatus,
+    };
   }
 
   async toggleServiceStatus(salonId: string, serviceId: string) {
@@ -545,10 +562,16 @@ export class ServicesService {
       },
     });
 
-    this.whatsAppService?.invalidateSalonCatalog(salonId);
-    setImmediate(() => this.syncSalonActiveStatus(salonId));
-    this.appointmentsService.emitSalonEvent(salonId, 'SERVICE_UPDATED', { serviceId, action: 'TOGGLE' });
-    return updated;
+    const salonStatus = await this.syncSalonActiveStatus(salonId);
+    this.appointmentsService.emitSalonEvent(salonId, 'SERVICE_UPDATED', {
+      serviceId,
+      action: 'TOGGLE',
+      salonStatus,
+    });
+    return {
+      ...updated,
+      salonStatus,
+    };
   }
 
   async deleteService(salonId: string, serviceId: string) {
@@ -618,6 +641,7 @@ export class ServicesService {
               select: { status: true },
             })
           : null;
+      let nextSalonStatus: SalonStatus | undefined = currentSalon?.status;
       if (!currentSalon || currentSalon.status !== SalonStatus.DEACTIVATED) {
         const activeStylistCount = await tx.stylist.count({
           where: { salonId, status: StylistStatus.ACTIVE },
@@ -626,18 +650,26 @@ export class ServicesService {
           where: { salonId, status: ServiceStatus.ACTIVE },
         });
         const meetsRequirements = activeStylistCount >= 1 && activeServiceCount >= 1;
+        nextSalonStatus = meetsRequirements ? SalonStatus.ACTIVE : SalonStatus.INACTIVE;
         await tx.salon.update({
           where: { id: salonId },
-          data: { status: meetsRequirements ? SalonStatus.ACTIVE : SalonStatus.INACTIVE },
+          data: { status: nextSalonStatus },
         });
       }
 
-      return deleted;
+      return { deleted, salonStatus: nextSalonStatus };
     });
 
     this.whatsAppService?.invalidateSalonCatalog(salonId);
-    this.appointmentsService.emitSalonEvent(salonId, 'SERVICE_UPDATED', { serviceId, action: 'DELETE' });
-    return result;
+    this.appointmentsService.emitSalonEvent(salonId, 'SERVICE_UPDATED', {
+      serviceId,
+      action: 'DELETE',
+      salonStatus: result.salonStatus,
+    });
+    return {
+      ...result.deleted,
+      salonStatus: result.salonStatus,
+    };
   }
 }
 

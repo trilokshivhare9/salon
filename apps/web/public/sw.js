@@ -1,18 +1,9 @@
-// SalonFlow PWA Service Worker (v3.0.0 - Network-First for instant deploys)
-const CACHE_NAME = 'salonflow-cache-v3';
+// StyleSlot PWA Service Worker (v6.0.0 - Network-First HTML shell, cached immutable Vite assets)
+const CACHE_NAME = 'styleslot-cache-v6';
 const STATIC_ASSETS = [
   '/',
   '/index.html',
-  '/css/styles.css',
-  '/js/app.js',
-  '/js/api.js',
-  '/js/auth.js',
-  '/js/dashboard.js',
-  '/js/super-admin.js',
-  '/js/booking.js',
-  '/js/pwa.js',
-  '/manifest.json',
-  'https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800;900&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap'
+  '/manifest.json'
 ];
 
 // Install Event: Pre-cache offline UI shell and skip waiting immediately
@@ -20,10 +11,7 @@ self.addEventListener('install', (event) => {
   self.skipWaiting();
   event.waitUntil(
     caches.open(CACHE_NAME).then((cache) => {
-      console.log('[ServiceWorker] Pre-caching offline UI shell');
-      return cache.addAll(STATIC_ASSETS).catch((err) => {
-        console.warn('[ServiceWorker] Pre-cache partial fail (non-fatal):', err);
-      });
+      return cache.addAll(STATIC_ASSETS).catch(() => {});
     })
   );
 });
@@ -35,7 +23,6 @@ self.addEventListener('activate', (event) => {
       return Promise.all(
         keys.map((key) => {
           if (key !== CACHE_NAME) {
-            console.log('[ServiceWorker] Removing legacy cache:', key);
             return caches.delete(key);
           }
         })
@@ -44,9 +31,20 @@ self.addEventListener('activate', (event) => {
   );
 });
 
-// Fetch Event: Network-First for APIs & Scripts (Guarantees instant updates)
+// Fetch Event: Network-First for APIs & HTML navigations, cached Vite assets
 self.addEventListener('fetch', (event) => {
+  if (event.request.method !== 'GET') return;
   const url = new URL(event.request.url);
+
+  if (
+    url.hostname === 'localhost' ||
+    url.hostname === '127.0.0.1' ||
+    url.pathname.startsWith('/@') ||
+    url.pathname.includes('vite') ||
+    url.searchParams.has('t')
+  ) {
+    return;
+  }
 
   // API Requests: Network First, No Cache Fallback
   if (url.pathname.startsWith('/api/') || url.hostname.includes('onrender.com')) {
@@ -61,19 +59,41 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Static Assets & Scripts: Network-First Strategy (Always fresh code, offline fallback)
+  // HTML Navigation Shell: Always Network-First so newly deployed bundles load immediately
+  if (
+    event.request.mode === 'navigate' ||
+    url.pathname === '/' ||
+    url.pathname === '/index.html'
+  ) {
+    event.respondWith(
+      fetch(event.request)
+        .then((networkResponse) => {
+          if (networkResponse && networkResponse.status === 200 && networkResponse.type === 'basic') {
+            const copy = networkResponse.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy).catch(() => {})).catch(() => {});
+          }
+          return networkResponse;
+        })
+        .catch(() => caches.match(event.request))
+    );
+    return;
+  }
+
+  // Static Assets & Scripts: Stale-While-Revalidate (only GET http/https same-origin/cors)
   event.respondWith(
-    fetch(event.request)
-      .then((networkResponse) => {
-        if (networkResponse && networkResponse.status === 200 && networkResponse.type === 'basic') {
-          const responseToCache = networkResponse.clone();
-          caches.open(CACHE_NAME).then((cache) => {
-            cache.put(event.request, responseToCache);
-          });
-        }
-        return networkResponse;
-      })
-      .catch(() => caches.match(event.request))
+    caches.match(event.request).then((cachedResponse) => {
+      const fetchPromise = fetch(event.request)
+        .then((networkResponse) => {
+          if (networkResponse && networkResponse.status === 200 && (networkResponse.type === 'basic' || networkResponse.type === 'cors')) {
+            const responseToCache = networkResponse.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(event.request, responseToCache).catch(() => {})).catch(() => {});
+          }
+          return networkResponse;
+        })
+        .catch(() => cachedResponse);
+
+      return cachedResponse || fetchPromise;
+    })
   );
 });
 

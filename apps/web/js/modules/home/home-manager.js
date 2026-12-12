@@ -29,6 +29,7 @@ export class HomeManager {
   constructor(options = {}) {
     this.options = {
       onOpenQrModal: options.onOpenQrModal || (() => {}),
+      onDownloadPoster: options.onDownloadPoster || (() => {}),
       onSeatWalkIn: options.onSeatWalkIn || (() => {}),
       onViewFullQueue: options.onViewFullQueue || (() => {}),
       onOpenWalkIn: options.onOpenWalkIn || (() => {}),
@@ -67,6 +68,15 @@ export class HomeManager {
     };
     container.querySelectorAll('#btn-home-store-qr, .btn-home-store-qr, #card-action-qr').forEach((btn) => {
       btn.addEventListener('click', handleOpenQr);
+    });
+
+    // 1B. Download QR Poster Buttons (Desktop bar & Mobile compact chip)
+    const handleDownloadPoster = (e) => {
+      e.preventDefault();
+      this.options.onDownloadPoster();
+    };
+    container.querySelectorAll('#btn-home-download-qr, .btn-home-download-qr').forEach((btn) => {
+      btn.addEventListener('click', handleDownloadPoster);
     });
 
     // 2. Quick Requests Button & Card (Opens Accept/Reject Popup Modal)

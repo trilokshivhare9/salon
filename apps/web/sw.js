@@ -1,5 +1,5 @@
-// StyleSlot PWA Service Worker (v5.0.0 - Stale-While-Revalidate for sub-second 3G load)
-const CACHE_NAME = 'styleslot-cache-v5';
+// StyleSlot PWA Service Worker (v6.0.0 - Network-First HTML shell, cached immutable Vite assets)
+const CACHE_NAME = 'styleslot-cache-v6';
 const STATIC_ASSETS = [
   '/',
   '/index.html',
@@ -68,7 +68,27 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // 3. Static Assets & Scripts: Stale-While-Revalidate Strategy (Production Only)
+  // 3. HTML / Navigation Shell: Always Network-First so newly deployed frontend bundles load immediately
+  if (
+    event.request.mode === 'navigate' ||
+    url.pathname === '/' ||
+    url.pathname === '/index.html'
+  ) {
+    event.respondWith(
+      fetch(event.request)
+        .then((networkResponse) => {
+          if (networkResponse && networkResponse.status === 200 && networkResponse.type === 'basic') {
+            const copy = networkResponse.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy).catch(() => {})).catch(() => {});
+          }
+          return networkResponse;
+        })
+        .catch(() => caches.match(event.request))
+    );
+    return;
+  }
+
+  // 4. Static Assets & Scripts: Stale-While-Revalidate Strategy (Production Only)
   event.respondWith(
     caches.match(event.request).then((cachedResponse) => {
       // If we have a cached copy, return it immediately without blocking

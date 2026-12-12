@@ -247,11 +247,15 @@ export class HomeView {
 
             <div class="m-hero-share-actions">
               <button type="button" class="m-hero-chip-btn btn-home-store-qr" title="Show Store Booking QR">
-                ${Icons.qrCode({ size: 13, color: '#e2e8f0' })}
+                ${Icons.qrCode({ size: 12, color: '#e2e8f0' })}
                 <span>QR</span>
               </button>
+              <button type="button" class="m-hero-chip-btn btn-home-download-qr" title="Download Printable QR Poster">
+                ${Icons.download({ size: 12, color: '#4ade80' })}
+                <span>Poster</span>
+              </button>
               <button type="button" class="m-hero-chip-btn btn-home-copy-link" title="Share WhatsApp Booking Link">
-                ${Icons.copy({ size: 13, color: '#e2e8f0' })}
+                ${Icons.copy({ size: 12, color: '#e2e8f0' })}
                 <span>Share</span>
               </button>
             </div>
@@ -394,6 +398,10 @@ export class HomeView {
             <button type="button" class="btn btn-secondary btn-sm" id="btn-home-store-qr" style="gap: 5px; padding: 6px 11px; font-size: 0.75rem;">
               ${Icons.qrCode({ size: 13, color: '#e2e8f0' })}
               <span>Store QR</span>
+            </button>
+            <button type="button" class="btn btn-secondary btn-sm" id="btn-home-download-qr" style="gap: 5px; padding: 6px 11px; font-size: 0.75rem; border-color: rgba(34, 197, 94, 0.35); background: rgba(34, 197, 94, 0.1); color: #4ade80;">
+              ${Icons.download({ size: 13, color: '#4ade80' })}
+              <span>Download QR</span>
             </button>
             <button type="button" class="btn btn-secondary btn-sm" id="btn-home-copy-link" style="gap: 5px; padding: 6px 11px; font-size: 0.75rem;">
               ${Icons.copy({ size: 13, color: '#e2e8f0' })}
@@ -742,11 +750,15 @@ export class HomeView {
             </span>
           </div>
 
-          <!-- Top Quick Actions (Store QR + Share Link) -->
-          <div style="display: flex; align-items: center; gap: 6px;">
+          <!-- Top Quick Actions (Store QR + Download QR + Share Link) -->
+          <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
             <button type="button" id="btn-home-store-qr" style="background: rgba(255, 255, 255, 0.06); border: 1px solid rgba(255, 255, 255, 0.14); color: #f1f5f9; padding: 4px 10px; border-radius: 9999px; font-size: 0.70rem; font-weight: 600; display: inline-flex; align-items: center; gap: 5px; cursor: pointer; transition: all 0.2s ease;">
               ${Icons.qrCode({ size: 12, color: '#f1f5f9' })}
               <span>Store QR</span>
+            </button>
+            <button type="button" id="btn-home-download-qr" style="background: rgba(34, 197, 94, 0.12); border: 1px solid rgba(34, 197, 94, 0.35); color: #4ade80; padding: 4px 10px; border-radius: 9999px; font-size: 0.70rem; font-weight: 600; display: inline-flex; align-items: center; gap: 5px; cursor: pointer; transition: all 0.2s ease;">
+              ${Icons.download({ size: 12, color: '#4ade80' })}
+              <span>Download QR</span>
             </button>
             <button type="button" id="btn-home-copy-link" style="background: rgba(255, 255, 255, 0.06); border: 1px solid rgba(255, 255, 255, 0.14); color: #f1f5f9; padding: 4px 10px; border-radius: 9999px; font-size: 0.70rem; font-weight: 600; display: inline-flex; align-items: center; gap: 5px; cursor: pointer; transition: all 0.2s ease;">
               ${Icons.copy({ size: 12, color: '#f1f5f9' })}

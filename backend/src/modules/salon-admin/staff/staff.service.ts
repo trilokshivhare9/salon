@@ -39,7 +39,7 @@ export class StaffService {
     return crypto.createHash('sha256').update(input).digest().readInt32BE(0);
   }
 
-  private async syncSalonActiveStatus(salonId: string) {
+  private async syncSalonActiveStatus(salonId: string): Promise<SalonStatus | undefined> {
     try {
       const currentSalon = await this.prisma.salon.findUnique({
         where: { id: salonId },
@@ -47,7 +47,7 @@ export class StaffService {
       });
       if (!currentSalon || currentSalon.status === SalonStatus.DEACTIVATED) {
         this.whatsAppService?.invalidateSalonCatalog(salonId);
-        return;
+        return currentSalon?.status;
       }
 
       const [activeStylistCount, activeServiceCount] = await Promise.all([
@@ -56,12 +56,16 @@ export class StaffService {
       ]);
 
       const meetsRequirements = activeStylistCount >= 1 && activeServiceCount >= 1;
+      const nextStatus = meetsRequirements ? SalonStatus.ACTIVE : SalonStatus.INACTIVE;
       await this.prisma.salon.update({
         where: { id: salonId },
-        data: { status: meetsRequirements ? SalonStatus.ACTIVE : SalonStatus.INACTIVE },
+        data: { status: nextStatus },
       });
       this.whatsAppService?.invalidateSalonCatalog(salonId);
-    } catch (_) { }
+      return nextStatus;
+    } catch (_) {
+      return undefined;
+    }
   }
 
   async getSalonStaff(salonId: string, targetDateStr?: string) {
@@ -765,10 +769,12 @@ export class StaffService {
       });
     });
 
-    this.whatsAppService?.invalidateSalonCatalog(salonId);
-    setImmediate(() => this.syncSalonActiveStatus(salonId));
-    this.appointmentsService.emitSalonEvent(salonId, 'STAFF_UPDATED', { staffId, action: 'TOGGLE' });
-    return updated;
+    const salonStatus = await this.syncSalonActiveStatus(salonId);
+    this.appointmentsService.emitSalonEvent(salonId, 'STAFF_UPDATED', { staffId, action: 'TOGGLE', salonStatus });
+    return {
+      ...updated,
+      salonStatus,
+    };
   }
 
   async deleteStaff(salonId: string, staffId: string) {
@@ -828,6 +834,7 @@ export class StaffService {
               select: { status: true },
             })
           : null;
+      let nextSalonStatus: SalonStatus | undefined = currentSalon?.status;
       if (!currentSalon || currentSalon.status !== SalonStatus.DEACTIVATED) {
         const activeStylistCount = await tx.stylist.count({
           where: { salonId, status: StylistStatus.ACTIVE },
@@ -836,18 +843,22 @@ export class StaffService {
           where: { salonId, status: ServiceStatus.ACTIVE },
         });
         const meetsRequirements = activeStylistCount >= 1 && activeServiceCount >= 1;
+        nextSalonStatus = meetsRequirements ? SalonStatus.ACTIVE : SalonStatus.INACTIVE;
         await tx.salon.update({
           where: { id: salonId },
-          data: { status: meetsRequirements ? SalonStatus.ACTIVE : SalonStatus.INACTIVE },
+          data: { status: nextSalonStatus },
         });
       }
 
-      return deleted;
+      return { deleted, salonStatus: nextSalonStatus };
     });
 
     this.whatsAppService?.invalidateSalonCatalog(salonId);
     this.appointmentsService.emitSalonEvent(salonId, 'STAFF_UPDATED', { staffId, action: 'DELETE' });
-    return result;
+    return {
+      ...result.deleted,
+      salonStatus: result.salonStatus,
+    };
   }
 
   async getStaffBreaks(salonId: string, staffId: string) {

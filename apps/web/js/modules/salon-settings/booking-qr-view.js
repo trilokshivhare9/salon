@@ -27,6 +27,35 @@ export class BookingQrView {
     return view;
   }
 
+  static getQrImageUrl(targetUrl) {
+    return `https://api.qrserver.com/v1/create-qr-code/?size=300x300&margin=1&data=${encodeURIComponent(targetUrl || '')}`;
+  }
+
+  static preloadQrImage(profile) {
+    if (typeof Image === 'undefined') return;
+    const waInfo = BookingQrView.getWhatsAppLinkInfo(profile);
+    if (!waInfo?.targetUrl) return;
+    const url = BookingQrView.getQrImageUrl(waInfo.targetUrl);
+    if (!BookingQrView._preloadedUrls) BookingQrView._preloadedUrls = new Set();
+    if (BookingQrView._preloadedUrls.has(url)) return;
+    BookingQrView._preloadedUrls.add(url);
+    const img = new Image();
+    img.src = url;
+  }
+
+  static renderQrImageBox(targetUrl, pxSize, altText) {
+    const qrImgUrl = BookingQrView.getQrImageUrl(targetUrl);
+    return `
+      <div style="position: relative; width: ${pxSize}px; height: ${pxSize}px; display: flex; align-items: center; justify-content: center; border-radius: 6px; overflow: hidden; background: #f8fafc;">
+        <div class="qr-img-loader" style="position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; background: #f1f5f9; color: #475569; font-size: 0.68rem; font-weight: 700;">
+          <div style="width: 22px; height: 22px; border: 2.5px solid rgba(34, 197, 94, 0.25); border-top-color: #16a34a; border-radius: 50%; animation: initial-spin 0.7s linear infinite;"></div>
+          <span>Loading QR...</span>
+        </div>
+        <img src="${qrImgUrl}" alt="${altText}" onload="this.previousElementSibling && (this.previousElementSibling.style.display='none')" style="position: relative; z-index: 1; width: ${pxSize}px; height: ${pxSize}px; display: block; border-radius: 6px;" />
+      </div>
+    `;
+  }
+
   static async showQuickQrModal(app) {
     const view = new BookingQrView(null, app);
     await view.loadAndRender();
@@ -83,8 +112,9 @@ export class BookingQrView {
     this.servicesCount = (this.app?.servicesList || []).length;
     this.staffCount = (this.app?.staffList || []).length;
 
-    // Refresh profile in background if salonCode or WhatsApp booking URL is missing
-    if (!this.profile.name || !this.profile.salonCode || !this.profile.whatsappBookingUrl) {
+    // Refresh profile in background ONLY if salonCode or WhatsApp link info is still missing
+    const initialWaInfo = BookingQrView.getWhatsAppLinkInfo(this.profile);
+    if (!this.profile.name || !this.profile.salonCode || !initialWaInfo.hasWaUrl) {
       try {
         const fullProfile = await ApiClient.getPersonalProfile(true);
         if (fullProfile?.salon) {
@@ -98,6 +128,7 @@ export class BookingQrView {
       }
     }
 
+    BookingQrView.preloadQrImage(this.profile);
     this.render();
     this.bindEvents();
   }
@@ -124,7 +155,6 @@ export class BookingQrView {
     const waInfo = BookingQrView.getWhatsAppLinkInfo(profile);
     const bookingUrl = waInfo.bookingUrl;
     const whatsappUrl = waInfo.targetUrl;
-    const qrImgUrl = `https://api.qrserver.com/v1/create-qr-code/?size=260x260&data=${encodeURIComponent(whatsappUrl)}`;
     const whatsappShareUrl = waInfo.hasWaUrl
       ? `https://api.whatsapp.com/send?text=${encodeURIComponent(`Book your appointment with ${salonName} on WhatsApp: ${whatsappUrl}`)}`
       : `https://api.whatsapp.com/send?text=${encodeURIComponent(`Book your appointment with ${salonName} online: ${bookingUrl}`)}`;
@@ -167,7 +197,7 @@ export class BookingQrView {
 
             <!-- QR Box (Centered & Compact) -->
             <div style="display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; background: #ffffff; padding: 10px; border-radius: 12px; border: 2px solid #25D366; box-shadow: 0 4px 16px rgba(37, 211, 102, 0.25); margin: 0 auto 12px auto; width: 150px; box-sizing: border-box;">
-              <img src="${qrImgUrl}" alt="Customer WhatsApp Booking QR" style="width: 128px; height: 128px; display: block; border-radius: 4px;" />
+              ${BookingQrView.renderQrImageBox(whatsappUrl, 128, 'Customer WhatsApp Booking QR')}
               <span style="font-size: 0.60rem; font-weight: 800; color: #ffffff; background: #25D366; padding: 2px 8px; border-radius: 12px; letter-spacing: 0.04em; text-transform: uppercase; white-space: nowrap;">
                 Scan with Camera
               </span>
@@ -362,80 +392,388 @@ export class BookingQrView {
     });
   }
 
+  static formatTime12h(raw) {
+    if (!raw) return '';
+    const [hStr, mStr] = String(raw).split(':');
+    let h = parseInt(hStr, 10);
+    const m = mStr || '00';
+    if (isNaN(h)) return raw;
+    const ampm = h >= 12 ? 'PM' : 'AM';
+    h = h % 12 || 12;
+    return `${h}:${m} ${ampm}`;
+  }
+
+  static formatDisplayPhone(raw) {
+    const digits = String(raw || '').replace(/\D/g, '');
+    if (digits.length === 12 && digits.startsWith('91')) {
+      return `+91 ${digits.slice(2, 7)} ${digits.slice(7)}`;
+    }
+    if (digits.length === 10) {
+      return `+91 ${digits.slice(0, 5)} ${digits.slice(5)}`;
+    }
+    return raw ? String(raw).trim() : '';
+  }
+
+  static escapeHtml(val) {
+    return String(val ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  getPosterData() {
+    const p = this.profile || {};
+    const waInfo = BookingQrView.getWhatsAppLinkInfo(p);
+    const salonName = p.name || 'Salon';
+    const city = p.city || (p.address ? p.address.split(',')[0].trim() : '');
+    const locationText = p.city || p.address || 'Walk-In Desk';
+
+    let hoursText = '9:00 AM – 9:00 PM';
+    const startRaw = p.defaultStartTime || (Array.isArray(p.workingHours) ? p.workingHours.find((w) => !w.isClosed)?.startTime : null);
+    const endRaw = p.defaultEndTime || (Array.isArray(p.workingHours) ? p.workingHours.find((w) => !w.isClosed)?.endTime : null);
+    if (startRaw && endRaw) {
+      hoursText = `Open Daily · ${BookingQrView.formatTime12h(startRaw)} – ${BookingQrView.formatTime12h(endRaw)}`;
+    }
+
+    const phoneText = BookingQrView.formatDisplayPhone(p.phone || this.app?.currentUser?.phone || '');
+    const waBookingDisplay = BookingQrView.formatDisplayPhone(waInfo.displayPhone) || waInfo.displayPhone;
+    const step2Cmd = waInfo.isShared && waInfo.salonCode ? `Send "Hi_${waInfo.salonCode}"` : 'Send "Hi"';
+    const shortUrl = waInfo.targetUrl.replace(/^https?:\/\//, '');
+    const qrImgUrl = BookingQrView.getQrImageUrl(waInfo.targetUrl);
+    const fileSlug = (p.slug || salonName || 'salon')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-|-$/g, '');
+
+    return {
+      salonName,
+      city,
+      locationText,
+      hoursText,
+      phoneText,
+      waInfo,
+      targetUrl: waInfo.targetUrl,
+      shortUrl,
+      waBookingDisplay,
+      step2Cmd,
+      qrImgUrl,
+      fileSlug,
+    };
+  }
+
+  renderPosterSheetHtml(data, { isPrint = false } = {}) {
+    const e = BookingQrView.escapeHtml;
+    const qrSize = isPrint ? 210 : 162;
+
+    return `
+      <div class="poster-sheet" style="position: relative; background: #ffffff; color: #0f172a; border-radius: ${isPrint ? '18px' : '14px'}; padding: ${isPrint ? '30px 26px 22px' : '20px 14px 14px'}; border: 1.5px solid #e2e8f0; text-align: center; box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;">
+        <!-- Top A5 Print Crop Corner Guides -->
+        <span style="position:absolute;top:10px;left:10px;width:12px;height:12px;border-top:2px solid #cbd5e1;border-left:2px solid #cbd5e1;border-radius:2px 0 0 0;pointer-events:none;"></span>
+        <span style="position:absolute;top:10px;right:10px;width:12px;height:12px;border-top:2px solid #cbd5e1;border-right:2px solid #cbd5e1;border-radius:0 2px 0 0;pointer-events:none;"></span>
+        <span style="position:absolute;bottom:10px;left:10px;width:12px;height:12px;border-bottom:2px solid #cbd5e1;border-left:2px solid #cbd5e1;border-radius:0 0 0 2px;pointer-events:none;"></span>
+        <span style="position:absolute;bottom:10px;right:10px;width:12px;height:12px;border-bottom:2px solid #cbd5e1;border-right:2px solid #cbd5e1;border-radius:0 0 2px 0;pointer-events:none;"></span>
+
+        <!-- 1. Top Pill & Salon Identity -->
+        <div style="display: inline-flex; align-items: center; gap: 6px; background: #16a34a; color: #ffffff; padding: 5px 14px; border-radius: 999px; font-size: ${isPrint ? '11px' : '0.62rem'}; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; margin-bottom: ${isPrint ? '14px' : '10px'};">
+          <span>💬 BOOK IN 30 SECONDS ON WHATSAPP</span>
+        </div>
+
+        <div style="font-size: ${isPrint ? '30px' : '1.45rem'}; font-weight: 900; letter-spacing: -0.025em; color: #0f172a; line-height: 1.15; margin-bottom: ${isPrint ? '8px' : '6px'};">
+          ${e(data.salonName)}
+        </div>
+
+        <div style="display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 6px 12px; font-size: ${isPrint ? '12px' : '0.68rem'}; color: #475569; font-weight: 600; margin-bottom: ${isPrint ? '18px' : '12px'};">
+          <span>📍 ${e(data.locationText)}</span>
+          <span>🕒 ${e(data.hoursText)}</span>
+          ${data.phoneText ? `<span>📞 ${e(data.phoneText)}</span>` : ''}
+        </div>
+
+        <!-- 2. Hero Emerald-Framed QR Code -->
+        <div style="display: inline-flex; align-items: center; justify-content: center; padding: ${isPrint ? '14px' : '10px'}; background: #ffffff; border: 2.5px solid #22c55e; border-radius: 16px; box-shadow: 0 6px 20px rgba(34, 197, 94, 0.12); margin-bottom: ${isPrint ? '12px' : '10px'};">
+          ${isPrint
+            ? `<img src="${data.qrImgUrl}" alt="WhatsApp Booking QR" style="width:${qrSize}px;height:${qrSize}px;display:block;border-radius:4px;" />`
+            : BookingQrView.renderQrImageBox(data.targetUrl, qrSize, 'WhatsApp Booking QR')
+          }
+        </div>
+
+        <div style="margin-bottom: 8px;">
+          <span style="display: inline-flex; align-items: center; gap: 5px; background: #ffffff; border: 1px solid #cbd5e1; color: #334155; padding: 4px 12px; border-radius: 999px; font-size: ${isPrint ? '10px' : '0.58rem'}; font-weight: 800; letter-spacing: 0.05em; text-transform: uppercase;">
+            📷 SCAN WITH PHONE CAMERA OR GOOGLE LENS
+          </span>
+        </div>
+
+        <div style="margin-bottom: ${isPrint ? '14px' : '10px'};">
+          <span style="display: inline-block; background: #ecfdf5; border: 1px solid #bbf7d0; color: #0f172a; padding: 5px 14px; border-radius: 999px; font-size: ${isPrint ? '13px' : '0.72rem'}; font-weight: 700;">
+            ${data.waInfo.salonCode
+              ? `Salon Code: <strong style="color:#16a34a;">#${e(data.waInfo.salonCode)}</strong>`
+              : `<strong style="color:#16a34a;">Direct WhatsApp Booking</strong>`
+            }
+          </span>
+        </div>
+
+        <!-- 3. Direct Fallback Strip -->
+        <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: ${isPrint ? '10px 14px' : '8px 10px'}; margin-bottom: ${isPrint ? '14px' : '10px'};">
+          <div style="font-size: ${isPrint ? '14px' : '0.76rem'}; font-weight: 800; color: #0f172a; margin-bottom: 2px;">
+            ${data.waInfo.hasWaUrl ? `💬 WhatsApp Booking: ${e(data.waBookingDisplay)}` : '🌐 Online Booking Portal'}
+          </div>
+          <div style="font-family: ui-monospace, monospace; font-size: ${isPrint ? '12px' : '0.66rem'}; color: #475569; word-break: break-all;">
+            ${e(data.shortUrl)}
+          </div>
+        </div>
+
+        <!-- 4. 3 Simple Step Cards -->
+        <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: ${isPrint ? '10px' : '6px'}; margin-bottom: ${isPrint ? '16px' : '12px'}; text-align: center;">
+          <div style="background: #ffffff; border: 1px solid #e2e8f0; border-radius: 10px; padding: ${isPrint ? '10px 6px' : '8px 4px'};">
+            <div style="font-size: ${isPrint ? '13px' : '0.72rem'}; font-weight: 800; color: #0f172a; margin-bottom: 2px;">1. Scan QR</div>
+            <div style="font-size: ${isPrint ? '10px' : '0.58rem'}; color: #64748b; line-height: 1.3;">Open camera &amp; scan</div>
+          </div>
+          <div style="background: #ffffff; border: 1px solid #e2e8f0; border-radius: 10px; padding: ${isPrint ? '10px 6px' : '8px 4px'};">
+            <div style="font-size: ${isPrint ? '13px' : '0.72rem'}; font-weight: 800; color: #16a34a; margin-bottom: 2px; word-break: break-word;">2. ${e(data.step2Cmd)}</div>
+            <div style="font-size: ${isPrint ? '10px' : '0.58rem'}; color: #64748b; line-height: 1.3;">Opens WhatsApp automatically</div>
+          </div>
+          <div style="background: #ffffff; border: 1px solid #e2e8f0; border-radius: 10px; padding: ${isPrint ? '10px 6px' : '8px 4px'};">
+            <div style="font-size: ${isPrint ? '13px' : '0.72rem'}; font-weight: 800; color: #0f172a; margin-bottom: 2px;">3. Book Chair</div>
+            <div style="font-size: ${isPrint ? '10px' : '0.58rem'}; color: #64748b; line-height: 1.3;">Pick service, stylist &amp; time</div>
+          </div>
+        </div>
+
+        <!-- 5. Minimal Footer -->
+        <div style="border-top: 1px solid #e2e8f0; padding-top: 8px; font-size: ${isPrint ? '11px' : '0.62rem'}; color: #64748b; font-weight: 600;">
+          No App Download Required • Powered by <strong style="color:#0f172a;">StyleSlot</strong>
+        </div>
+      </div>
+    `;
+  }
+
+  async downloadPosterPng(data, btnEl) {
+    const origHtml = btnEl?.innerHTML;
+    if (btnEl) {
+      btnEl.disabled = true;
+      btnEl.innerHTML = '<span>Generating PNG...</span>';
+    }
+    try {
+      const qrImg = new Image();
+      qrImg.crossOrigin = 'anonymous';
+      await new Promise((resolve, reject) => {
+        qrImg.onload = resolve;
+        qrImg.onerror = reject;
+        qrImg.src = `https://api.qrserver.com/v1/create-qr-code/?size=520x520&margin=1&data=${encodeURIComponent(data.targetUrl)}`;
+      });
+
+      const W = 1240;
+      const H = 1754;
+      const canvas = document.createElement('canvas');
+      canvas.width = W;
+      canvas.height = H;
+      const ctx = canvas.getContext('2d');
+
+      const roundRect = (x, y, w, h, r) => {
+        ctx.beginPath();
+        ctx.roundRect(x, y, w, h, r);
+      };
+
+      // White printable background + outer border + corner marks
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, W, H);
+      ctx.strokeStyle = '#e2e8f0';
+      ctx.lineWidth = 4;
+      roundRect(42, 42, W - 84, H - 84, 34);
+      ctx.stroke();
+
+      ctx.strokeStyle = '#cbd5e1';
+      ctx.lineWidth = 4;
+      const m = 24;
+      const c = 28;
+      [
+        [m, m, 1, 1],
+        [W - m, m, -1, 1],
+        [m, H - m, 1, -1],
+        [W - m, H - m, -1, -1],
+      ].forEach(([cx, cy, dx, dy]) => {
+        ctx.beginPath();
+        ctx.moveTo(cx + dx * c, cy);
+        ctx.lineTo(cx, cy);
+        ctx.lineTo(cx, cy + dy * c);
+        ctx.stroke();
+      });
+
+      // Top green badge pill
+      ctx.fillStyle = '#16a34a';
+      roundRect(W / 2 - 270, 96, 540, 58, 29);
+      ctx.fill();
+      ctx.fillStyle = '#ffffff';
+      ctx.font = '800 22px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('BOOK IN 30 SECONDS ON WHATSAPP', W / 2, 133);
+
+      // Salon Name
+      ctx.fillStyle = '#0f172a';
+      ctx.font = '900 72px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+      ctx.fillText(data.salonName.slice(0, 26), W / 2, 240);
+
+      // Location | Hours | Phone row
+      ctx.fillStyle = '#475569';
+      ctx.font = '600 24px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+      const metaParts = [`📍 ${data.locationText}`, `🕒 ${data.hoursText}`];
+      if (data.phoneText) metaParts.push(`📞 ${data.phoneText}`);
+      ctx.fillText(metaParts.join('   •   ').slice(0, 82), W / 2, 296);
+
+      // Emerald QR outer card
+      const qrBoxSize = 620;
+      const qrBoxX = (W - qrBoxSize) / 2;
+      const qrBoxY = 355;
+      ctx.fillStyle = '#ffffff';
+      ctx.strokeStyle = '#22c55e';
+      ctx.lineWidth = 6;
+      roundRect(qrBoxX, qrBoxY, qrBoxSize, qrBoxSize, 36);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.drawImage(qrImg, qrBoxX + 45, qrBoxY + 45, qrBoxSize - 90, qrBoxSize - 90);
+
+      // Camera scan pill
+      ctx.fillStyle = '#ffffff';
+      ctx.strokeStyle = '#cbd5e1';
+      ctx.lineWidth = 3;
+      roundRect(W / 2 - 310, 1018, 620, 52, 26);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#334155';
+      ctx.font = '800 21px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+      ctx.fillText('SCAN WITH PHONE CAMERA OR GOOGLE LENS', W / 2, 1051);
+
+      // Salon Code pill
+      ctx.fillStyle = '#ecfdf5';
+      ctx.strokeStyle = '#bbf7d0';
+      roundRect(W / 2 - 220, 1094, 440, 62, 31);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#15803d';
+      ctx.font = '800 30px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+      ctx.fillText(
+        data.waInfo.salonCode ? `Salon Code: #${data.waInfo.salonCode}` : 'Direct WhatsApp Booking',
+        W / 2,
+        1135,
+      );
+
+      // Direct WhatsApp strip
+      ctx.fillStyle = '#f8fafc';
+      ctx.strokeStyle = '#e2e8f0';
+      roundRect(96, 1188, W - 192, 130, 22);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#0f172a';
+      ctx.font = '800 34px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+      ctx.fillText(
+        data.waInfo.hasWaUrl ? `WhatsApp Booking: ${data.waBookingDisplay}` : 'Online Booking Portal',
+        W / 2,
+        1242,
+      );
+      ctx.fillStyle = '#475569';
+      ctx.font = '600 25px ui-monospace, Menlo, monospace';
+      ctx.fillText(data.shortUrl.slice(0, 64), W / 2, 1290);
+
+      // 3 Step Cards
+      const steps = [
+        { title: '1. Scan QR', sub: 'Open camera & scan', color: '#0f172a' },
+        { title: `2. ${data.step2Cmd}`, sub: 'Opens WhatsApp automatically', color: '#16a34a' },
+        { title: '3. Book Chair', sub: 'Pick service, stylist & time', color: '#0f172a' },
+      ];
+      const gap = 24;
+      const cardW = (W - 192 - gap * 2) / 3;
+      steps.forEach((st, idx) => {
+        const cx = 96 + idx * (cardW + gap);
+        const cy = 1352;
+        ctx.fillStyle = '#ffffff';
+        ctx.strokeStyle = '#e2e8f0';
+        ctx.lineWidth = 3;
+        roundRect(cx, cy, cardW, 186, 22);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = st.color;
+        ctx.font = '800 26px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+        ctx.fillText(st.title, cx + cardW / 2, cy + 78);
+        ctx.fillStyle = '#64748b';
+        ctx.font = '600 21px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+        ctx.fillText(st.sub, cx + cardW / 2, cy + 122);
+      });
+
+      // Bottom footer
+      ctx.strokeStyle = '#e2e8f0';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(96, 1590);
+      ctx.lineTo(W - 96, 1590);
+      ctx.stroke();
+      ctx.fillStyle = '#64748b';
+      ctx.font = '600 24px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+      ctx.fillText('No App Download Required  •  Powered by StyleSlot', W / 2, 1648);
+
+      const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
+      if (!blob) throw new Error('PNG generation failed');
+      const dlUrl = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = dlUrl;
+      a.download = `${data.fileSlug}-whatsapp-qr-poster.png`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(dlUrl), 1500);
+      if (typeof this.app?.showToast === 'function') {
+        this.app.showToast('QR Poster PNG downloaded!', 'success');
+      } else {
+        AppSnackbar.success('QR Poster PNG downloaded!');
+      }
+    } catch (err) {
+      console.warn('[BookingQrView] PNG export fallback to Print/PDF:', err);
+      AppSnackbar.warning('Direct PNG download was blocked; opening Print / Save PDF instead.');
+      document.getElementById('btn-trigger-print-standee')?.click();
+    } finally {
+      if (btnEl) {
+        btnEl.disabled = false;
+        btnEl.innerHTML = origHtml;
+      }
+    }
+  }
+
   showStandeeModal() {
     const modalContainer = document.getElementById('modal-container');
     if (!modalContainer) return;
 
-    const profile = this.profile || {};
-    const salonName = profile.name || 'Salon Command';
-    const waInfo = BookingQrView.getWhatsAppLinkInfo(profile);
-    const bookingUrl = waInfo.bookingUrl;
-    const targetUrl = waInfo.targetUrl;
-    const qrImgUrl = `https://api.qrserver.com/v1/create-qr-code/?size=360x360&data=${encodeURIComponent(targetUrl)}`;
-    const city = profile.city || (profile.address ? profile.address.split(',')[0].trim() : 'Indore');
+    const data = this.getPosterData();
+    const sheetPreviewHtml = this.renderPosterSheetHtml(data, { isPrint: false });
+    const sheetPrintHtml = this.renderPosterSheetHtml(data, { isPrint: true });
 
     modalContainer.innerHTML = `
       <div class="modal-backdrop show" style="z-index: 99999;">
-        <div class="modal-content" style="max-width: 480px; width: 94%; text-align: center; padding: 20px 16px; border-radius: 16px; margin: 16px auto; box-sizing: border-box;">
+        <div class="modal-content" style="max-width: 500px; width: 95%; max-height: 92vh; overflow-y: auto; text-align: center; padding: 18px 14px; border-radius: 16px; margin: 12px auto; box-sizing: border-box;">
           <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
             <div style="text-align: left;">
-              <h3 style="margin: 0; font-size: 1.1rem; font-weight: 800; color: #fff; display: flex; align-items: center; gap: 8px;">
-                <span>🖨️ Acrylic Reception Standee</span>
+              <h3 style="margin: 0; font-size: 1.05rem; font-weight: 800; color: #fff; display: flex; align-items: center; gap: 8px;">
+                <span>🖼️ Printable Salon QR Poster</span>
               </h3>
-              <p style="margin: 2px 0 0 0; font-size: 0.74rem; color: #94a3b8;">
-                A5 Desk Counter Standee with live scannable WhatsApp booking QR.
+              <p style="margin: 2px 0 0 0; font-size: 0.72rem; color: #94a3b8;">
+                Ready-to-print A5 desk standee for <strong style="color:#e2e8f0;">${BookingQrView.escapeHtml(data.salonName)}</strong>.
               </p>
             </div>
             <button class="close-btn" id="btn-close-standee-modal" style="width: 30px; height: 30px; font-size: 1.1rem;">&times;</button>
           </div>
 
-          <!-- Standee Realistic Visual Preview -->
-          <div id="standee-print-preview" style="background: #ffffff; color: #0f172a; border-radius: 14px; padding: 20px 16px; box-shadow: 0 16px 40px rgba(0,0,0,0.5); border: 2px solid rgba(255,255,255,0.2); margin-bottom: 16px; text-align: center; box-sizing: border-box;">
-            <div style="font-size: 0.68rem; font-weight: 800; letter-spacing: 0.12em; text-transform: uppercase; color: #16a34a; margin-bottom: 4px;">
-              WELCOME TO
-            </div>
-            <div style="font-size: 1.35rem; font-weight: 900; letter-spacing: -0.02em; color: #0f172a; margin-bottom: 4px; font-family: var(--font-heading, sans-serif);">
-              ${salonName}
-            </div>
-            <div style="font-size: 0.76rem; color: #475569; font-weight: 600; margin-bottom: 14px;">
-              Scan QR to Book on WhatsApp & Join Live Chair Queue
-            </div>
-
-            <!-- Standee QR Box -->
-            <div style="display: inline-block; padding: 10px; background: #f8fafc; border-radius: 14px; border: 2px solid #22c55e; box-shadow: 0 4px 14px rgba(34,197,94,0.15); margin-bottom: 12px;">
-              <img src="${qrImgUrl}" alt="WhatsApp Booking QR" style="width: 160px; height: 160px; display: block; border-radius: 6px;" />
-            </div>
-
-            <!-- Fast Steps -->
-            <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-bottom: 12px; text-align: center;">
-              <div style="background: #f1f5f9; padding: 6px 4px; border-radius: 8px;">
-                <div style="font-size: 0.68rem; font-weight: 800; color: #0f172a;">1. SCAN</div>
-                <div style="font-size: 0.60rem; color: #64748b;">With phone camera</div>
-              </div>
-              <div style="background: #f1f5f9; padding: 6px 4px; border-radius: 8px;">
-                <div style="font-size: 0.68rem; font-weight: 800; color: #16a34a;">${waInfo.step2Text}</div>
-                <div style="font-size: 0.60rem; color: #64748b;">On WhatsApp</div>
-              </div>
-              <div style="background: #f1f5f9; padding: 6px 4px; border-radius: 8px;">
-                <div style="font-size: 0.68rem; font-weight: 800; color: #0f172a;">3. CONFIRM</div>
-                <div style="font-size: 0.60rem; color: #64748b;">Stylist & Service</div>
-              </div>
-            </div>
-
-            <div style="font-family: monospace; font-size: 0.78rem; font-weight: 800; color: #16a34a; word-break: break-all;">
-              ${waInfo.hasWaUrl ? `💬 ${waInfo.whatsappUrl.replace('https://', '')}` : bookingUrl}
-            </div>
-            <div style="font-size: 0.62rem; color: #94a3b8; margin-top: 4px;">
-              Powered by StyleSlot WhatsApp Automation · ${city}
-            </div>
+          <!-- Printable Poster Visual Preview -->
+          <div id="standee-print-preview" style="margin-bottom: 14px;">
+            ${sheetPreviewHtml}
           </div>
 
-          <!-- Standee Modal Actions -->
-          <div style="display: flex; gap: 8px;">
-            <button type="button" class="btn btn-secondary" id="btn-cancel-standee" style="flex: 1; height: 38px;">Close</button>
-            <button type="button" class="btn btn-primary" id="btn-trigger-print-standee" style="flex: 2; height: 38px; background: linear-gradient(135deg, #16a34a 0%, #22c55e 100%); border-color: #16a34a; font-weight: 700; display: flex; align-items: center; justify-content: center; gap: 6px;">
-              ${Icons.check ? Icons.check({ size: 15 }) : '🖨️'}
-              <span>Print A5 Standee</span>
+          <!-- Download / Print Actions -->
+          <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+            <button type="button" class="btn btn-secondary" id="btn-cancel-standee" style="flex: 0.8; min-width: 78px; height: 38px;">Close</button>
+            <button type="button" class="btn btn-secondary" id="btn-trigger-print-standee" style="flex: 1.2; min-width: 118px; height: 38px; font-weight: 700;">
+              <span>🖨️ Print / PDF</span>
+            </button>
+            <button type="button" class="btn btn-primary" id="btn-download-poster-png" style="flex: 1.5; min-width: 145px; height: 38px; background: linear-gradient(135deg, #16a34a 0%, #22c55e 100%); border-color: #16a34a; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; gap: 6px;">
+              ${Icons.download ? Icons.download({ size: 15, color: '#ffffff' }) : '⬇️'}
+              <span>Download PNG</span>
             </button>
           </div>
         </div>
@@ -445,143 +783,49 @@ export class BookingQrView {
     document.getElementById('btn-close-standee-modal')?.addEventListener('click', () => (modalContainer.innerHTML = ''));
     document.getElementById('btn-cancel-standee')?.addEventListener('click', () => (modalContainer.innerHTML = ''));
 
+    document.getElementById('btn-download-poster-png')?.addEventListener('click', (e) => {
+      this.downloadPosterPng(data, e.currentTarget);
+    });
+
     document.getElementById('btn-trigger-print-standee')?.addEventListener('click', () => {
-      const printWin = window.open('', '_blank', 'width=650,height=850');
+      const printWin = window.open('', '_blank', 'width=720,height=920');
       if (!printWin) {
-        AppSnackbar.warning('Popup blocked! Please allow popups for this site in your browser to print the standee.');
+        AppSnackbar.warning('Popup blocked! Please allow popups for this site in your browser to print or save PDF.');
         return;
       }
       printWin.document.write(`
         <!DOCTYPE html>
         <html>
         <head>
-          <title>Reception Standee - ${salonName.replace(/"/g, '&quot;')}</title>
+          <title>QR Booking Poster - ${BookingQrView.escapeHtml(data.salonName)}</title>
           <style>
-            @page {
-              size: A5 portrait;
-              margin: 12mm;
-            }
+            @page { size: A5 portrait; margin: 8mm; }
             * { box-sizing: border-box; }
             body {
-              font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-              background: #ffffff;
-              color: #0f172a;
               margin: 0;
-              padding: 24px 20px;
+              padding: 12px;
+              background: #ffffff;
               display: flex;
-              flex-direction: column;
               align-items: center;
               justify-content: center;
-              text-align: center;
-              min-height: 90vh;
+              min-height: 95vh;
             }
-            .standee-card {
-              border: 3px solid #0f172a;
-              border-radius: 20px;
-              padding: 36px 28px;
+            .poster-sheet {
               width: 100%;
-              max-width: 440px;
-              box-shadow: none;
-            }
-            .kicker {
-              font-size: 11px;
-              font-weight: 800;
-              letter-spacing: 2px;
-              text-transform: uppercase;
-              color: #16a34a;
-              margin-bottom: 8px;
-            }
-            .title {
-              font-size: 26px;
-              font-weight: 900;
-              letter-spacing: -0.5px;
-              margin-bottom: 6px;
-            }
-            .subtitle {
-              font-size: 13px;
-              color: #475569;
-              font-weight: 600;
-              margin-bottom: 22px;
-            }
-            .qr-box {
-              display: inline-block;
-              padding: 16px;
-              border: 3px solid #22c55e;
-              border-radius: 16px;
-              margin-bottom: 20px;
-            }
-            .qr-img {
-              width: 210px;
-              height: 210px;
-              display: block;
-            }
-            .steps-row {
-              display: grid;
-              grid-template-columns: repeat(3, 1fr);
-              gap: 8px;
-              margin-bottom: 18px;
-            }
-            .step-box {
-              background: #f8fafc;
-              border: 1px solid #e2e8f0;
-              border-radius: 8px;
-              padding: 8px 4px;
-            }
-            .step-num {
-              font-size: 11px;
-              font-weight: 800;
-              color: #0f172a;
-            }
-            .step-desc {
-              font-size: 9px;
-              color: #64748b;
-            }
-            .url-box {
-              font-family: monospace;
-              font-size: 14px;
-              font-weight: 800;
-              color: #16a34a;
-              word-break: break-all;
-            }
-            .footer-note {
-              font-size: 10px;
-              color: #94a3b8;
-              margin-top: 8px;
+              max-width: 490px;
+              box-shadow: none !important;
             }
           </style>
         </head>
         <body>
-          <div class="standee-card">
-            <div class="kicker">WELCOME TO</div>
-            <div class="title">${salonName}</div>
-            <div class="subtitle">Scan to Book on WhatsApp & Join Live Chair Queue</div>
-            <div class="qr-box">
-              <img class="qr-img" src="${qrImgUrl}" alt="WhatsApp Booking QR" />
-            </div>
-            <div class="steps-row">
-              <div class="step-box">
-                <div class="step-num">1. SCAN</div>
-                <div class="step-desc">With Phone Camera</div>
-              </div>
-              <div class="step-box">
-                <div class="step-num" style="color: #16a34a;">${waInfo.step2Text}</div>
-                <div class="step-desc">On WhatsApp</div>
-              </div>
-              <div class="step-box">
-                <div class="step-num">3. CONFIRM</div>
-                <div class="step-desc">Stylist & Service</div>
-              </div>
-            </div>
-            <div class="url-box">${waInfo.hasWaUrl ? waInfo.whatsappUrl.replace('https://', '') : bookingUrl}</div>
-            <div class="footer-note">Powered by StyleSlot WhatsApp Automation · ${city}</div>
-          </div>
+          ${sheetPrintHtml}
           <script>
-            window.onload = function() {
-              setTimeout(function() {
-                window.print();
-              }, 300);
-              printWin.document.close();
-            };
+            (function() {
+              var img = document.querySelector('img');
+              function trigger() { setTimeout(function() { window.print(); }, 250); }
+              if (!img || img.complete) { trigger(); }
+              else { img.onload = trigger; img.onerror = trigger; }
+            })();
           </script>
         </body>
         </html>
@@ -597,7 +841,6 @@ export class BookingQrView {
     const profile = this.profile || {};
     const waInfo = BookingQrView.getWhatsAppLinkInfo(profile);
     const targetUrl = waInfo.targetUrl;
-    const qrImgUrl = `https://api.qrserver.com/v1/create-qr-code/?size=240x240&data=${encodeURIComponent(targetUrl)}`;
 
     modalContainer.innerHTML = `
       <div class="modal-backdrop show" style="z-index: 99999;">
@@ -617,7 +860,7 @@ export class BookingQrView {
           </p>
 
           <div style="background: #ffffff; padding: 12px; border-radius: 14px; display: inline-block; margin-bottom: 14px; box-shadow: 0 8px 30px rgba(37,211,102,0.25); border: 2px solid #25D366;">
-            <img src="${qrImgUrl}" alt="Booking QR Code" style="display: block; width: 180px; height: 180px; border-radius: 4px;" />
+            ${BookingQrView.renderQrImageBox(targetUrl, 180, 'Booking QR Code')}
           </div>
 
           <div style="background: rgba(37,211,102,0.08); padding: 8px 12px; border-radius: 8px; border: 1px solid rgba(37,211,102,0.25); margin-bottom: 16px; text-align: left; width: 100%; box-sizing: border-box; overflow: hidden;">

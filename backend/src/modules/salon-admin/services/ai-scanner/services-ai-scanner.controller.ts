@@ -73,6 +73,7 @@ export class ServicesAiScannerController {
       importedCount: result.importedCount,
       failedCount: 0,
       services: result.services,
+      salonStatus: result.salonStatus,
     };
   }
 }

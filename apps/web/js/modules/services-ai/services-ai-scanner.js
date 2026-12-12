@@ -1363,10 +1363,12 @@ export class ServicesAiScannerModal {
           'success',
         );
 
-        // Refresh dashboard services view
-        if (typeof this.app.loadServicesTab === 'function') {
+        // Refresh dashboard services view & setup status without full page reload
+        if (typeof this.app?.handleServicesBulkImported === 'function') {
+          await this.app.handleServicesBulkImported(res);
+        } else if (typeof this.app?.loadServicesTab === 'function') {
           await this.app.loadServicesTab();
-        } else if (typeof this.app.loadTabContent === 'function') {
+        } else if (typeof this.app?.loadTabContent === 'function') {
           await this.app.loadTabContent('services');
         } else {
           window.location.reload();
