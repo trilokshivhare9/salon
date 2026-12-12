@@ -7,7 +7,9 @@ import { Icons } from './icons.js';
 import { LeaveManagementUI } from './leave-management.js';
 import { LocationPicker } from './location-picker.js';
 import { HomeManager } from './modules/home/home-manager.js';
+import { QuickRequestsManager } from './modules/quick-requests/quick-requests-manager.js';
 import { StaffManager } from './modules/staff/staff-manager.js';
+import { ServiceDetailManager } from './modules/services/index.js';
 import {
   CalendarView,
   ClosureDialog,
@@ -401,13 +403,62 @@ export class SalonDashboard {
         if (summary) {
           this.queueSummary = summary;
         }
-        if (this.activeTab === 'queue' || this.activeTab === 'dashboard') {
+        if (this.activeTab === 'queue' || this.activeTab === 'dashboard' || this.activeTab === 'quick-requests') {
           this.refreshActiveTab();
         }
         this.updateQuickRequestsBadge();
         if (document.getElementById('modal-quick-requests')) {
           this.openQuickRequestsModal();
         }
+      },
+    });
+    this.quickRequestsManager = new QuickRequestsManager({
+      getRequestsPool: () => (
+        Array.isArray(this.summaryData?.todayAppointments) && this.summaryData.todayAppointments.length > 0
+          ? this.summaryData.todayAppointments
+          : (Array.isArray(this.queueSync?.items) && this.queueSync.items.length > 0
+            ? this.queueSync.items
+            : (this.summaryData?.quickRequests || []))
+      ),
+      onAccept: async (id) => {
+        try {
+          await ApiClient.acceptQuickBooking(id);
+          this.showToast('Quick booking accepted & customer checked in!', 'success');
+          await this.refreshCurrentView(true);
+          this.updateQuickRequestsBadge();
+          this.refreshActiveTab();
+        } catch (err) {
+          this.showToast(`Error accepting booking: ${err.message}`, 'danger');
+          throw err;
+        }
+      },
+      onReject: async (id) => {
+        try {
+          await ApiClient.declineQuickBooking(id);
+          this.showToast('Quick booking rejected.', 'warning');
+          await this.refreshCurrentView(true);
+          this.updateQuickRequestsBadge();
+          this.refreshActiveTab();
+        } catch (err) {
+          this.showToast(`Error declining booking: ${err.message}`, 'danger');
+          throw err;
+        }
+      },
+      onRefresh: async () => {
+        await this.refreshCurrentView(true);
+        this.updateQuickRequestsBadge();
+      },
+      getBackLabel: () => {
+        const prev = this.previousTab && this.previousTab !== 'quick-requests' ? this.previousTab : 'dashboard';
+        return prev === 'queue' ? 'Live Queue' : 'Dashboard';
+      },
+      onBack: () => {
+        const target = this.previousTab && this.previousTab !== 'quick-requests' ? this.previousTab : 'dashboard';
+        this.switchTab(target);
+      },
+      onViewQueue: () => {
+        this.resetQueueFilters(false);
+        this.switchTab('queue');
       },
     });
     this.staffList = [];
@@ -424,11 +475,14 @@ export class SalonDashboard {
     this.activeStaffSubtab = 'leaves';
     this.calendarSchedule = null;
     this.staffManager = new StaffManager(this);
+    this.selectedServiceId = null;
+    this.serviceSearchQuery = '';
+    this.serviceDetailManager = new ServiceDetailManager(this);
     this.aiScanner = new ServicesAiScannerModal(this);
     this.aiScanner.init();
     this.homeManager = new HomeManager({
       onOpenQrModal: () => this.showQRCodeModal(),
-      onOpenQuickRequests: () => this.openQuickRequestsModal(),
+      onOpenQuickRequests: () => this.switchTab('quick-requests'),
       onSeatWalkIn: (stylistId) => this.showWalkInModal(stylistId),
       onViewFullQueue: () => {
         this.resetQueueFilters(false);
@@ -469,6 +523,28 @@ export class SalonDashboard {
           if (typeof showNotification === 'function') {
             showNotification(err.message || 'Status update failed', 'error');
           }
+        }
+      },
+      onAcceptQuickRequest: async (id) => {
+        try {
+          await ApiClient.acceptQuickBooking(id);
+          this.showToast('Quick booking accepted & customer checked in!', 'success');
+          await this.refreshCurrentView(true);
+          this.refreshActiveTab();
+        } catch (err) {
+          this.showToast(`Error accepting booking: ${err.message}`, 'danger');
+          throw err;
+        }
+      },
+      onDeclineQuickRequest: async (id) => {
+        try {
+          await ApiClient.declineQuickBooking(id);
+          this.showToast('Quick booking declined.', 'warning');
+          await this.refreshCurrentView(true);
+          this.refreshActiveTab();
+        } catch (err) {
+          this.showToast(`Error declining booking: ${err.message}`, 'danger');
+          throw err;
         }
       },
     });
@@ -1042,7 +1118,7 @@ export class SalonDashboard {
     try {
       try {
         const savedTab = initialTab || sessionStorage.getItem('active_dashboard_tab');
-        if (savedTab && ['dashboard', 'staff', 'queue', 'services', 'profile', 'customers', 'whatsapp-logs'].includes(savedTab)) {
+        if (savedTab && ['dashboard', 'staff', 'queue', 'quick-requests', 'services', 'profile', 'customers', 'whatsapp-logs'].includes(savedTab)) {
           this.activeTab = savedTab;
         }
       } catch (_) { }
@@ -1197,8 +1273,8 @@ export class SalonDashboard {
           const syncResult = this.queueSync.handleRealtimeEvent(payload);
           this.updateQuickRequestsBadge();
 
-          // 2. Instant tab refresh for dashboard and queue views
-          if (this.activeTab === 'dashboard' || this.activeTab === 'queue') {
+          // 2. Instant tab refresh for dashboard, queue, and quick-requests views
+          if (this.activeTab === 'dashboard' || this.activeTab === 'queue' || this.activeTab === 'quick-requests') {
             this.refreshActiveTab();
             // Re-sync aggregates in background to guarantee full parity with database
             ApiClient.getDashboardSummary(this.selectedDate, true).then((fresh) => {
@@ -1301,34 +1377,43 @@ export class SalonDashboard {
       this.container.querySelectorAll('.bottom-nav-item').forEach((el) => {
         el.classList.toggle('active', el.getAttribute('data-tab') === this.activeTab);
       });
+      this.updateTopbarContext?.();
 
-      // Update header quick requests button count
-      const quickReqVal = this.container.querySelector('#header-quick-requests-val');
-      if (quickReqVal) {
-        const pendingCount = (this.summaryData?.todayAppointments || []).filter((a) => a.status === 'PENDING_ACCEPTANCE').length;
-        quickReqVal.textContent = pendingCount;
-      }
-
-      // Update header badge count (queue badge in bottom nav)
+      const queueTotal = this.summaryData?.statusCounts?.total || 0;
       const queueBadge = this.container.querySelector('.bottom-nav-badge');
       if (queueBadge && this.summaryData?.statusCounts) {
-        queueBadge.textContent = this.summaryData.statusCounts.total;
+        queueBadge.textContent = queueTotal;
+      }
+      const sidebarQueueBadge = this.container.querySelector('#sidebar-queue-badge');
+      if (sidebarQueueBadge) {
+        sidebarQueueBadge.textContent = queueTotal;
+        sidebarQueueBadge.style.display = queueTotal > 0 ? 'inline-flex' : 'none';
+      }
+      const pendingQuickCount = (this.summaryData?.todayAppointments || []).filter(
+        (a) => a.status === 'PENDING_ACCEPTANCE' || (a.source === 'QUICK_BOOK' && a.status === 'PENDING_ACCEPTANCE'),
+      ).length;
+      const headerQuickBadge = this.container.querySelector('#header-quick-requests-val');
+      if (headerQuickBadge) headerQuickBadge.textContent = pendingQuickCount;
+      const sidebarQuickBadge = this.container.querySelector('#sidebar-quick-badge');
+      if (sidebarQuickBadge) {
+        sidebarQuickBadge.textContent = pendingQuickCount;
+        sidebarQuickBadge.style.display = pendingQuickCount > 0 ? 'inline-flex' : 'none';
       }
 
-      // Live update desktop tab labels with current counts
-      const staffTabSpan = this.container.querySelector('.nav-tab[data-tab="staff"] span');
-      if (staffTabSpan && this.staffList) {
+      // Live update desktop sidebar badges with current counts
+      const staffBadge = this.container.querySelector('#sidebar-staff-badge');
+      if (staffBadge && this.staffList) {
         const _tabDateIso = (this.selectedDate || new Date().toISOString().split('T')[0]);
         const _tabAvailCount = this.staffList.filter(s => s.status === 'ACTIVE' && !(s.absences || []).some(ab => {
           const s = (ab.startDate || '').split('T')[0];
           const e = (ab.endDate || s).split('T')[0];
           return s <= _tabDateIso && e >= _tabDateIso && ab.status === 'ACTIVE';
         })).length;
-        staffTabSpan.textContent = `Stylists (${this.staffList.length}) • ${_tabAvailCount} Available`;
+        staffBadge.textContent = `${_tabAvailCount}/${this.staffList.length}`;
       }
-      const servicesTabSpan = this.container.querySelector('.nav-tab[data-tab="services"] span');
-      if (servicesTabSpan && this.servicesList) {
-        servicesTabSpan.textContent = `Service Menu (${this.servicesList.length})`;
+      const servicesBadge = this.container.querySelector('#sidebar-services-badge');
+      if (servicesBadge && this.servicesList) {
+        servicesBadge.textContent = `${this.servicesList.length}`;
       }
 
       // Auto-remove setup required banner if store is active or setup is complete
@@ -1368,6 +1453,10 @@ export class SalonDashboard {
     if (targetTab !== 'staff') {
       this.selectedStaffId = null;
     }
+    if (targetTab !== 'services') {
+      this.selectedServiceId = null;
+      this.serviceDetailManager?.setService(null);
+    }
     if (targetTab === 'profile') {
       this.mobileSettingsDrilled = false;
     }
@@ -1383,15 +1472,14 @@ export class SalonDashboard {
       } catch (_) { }
     }
 
-    // Update active state on desktop tab buttons
+    // Update active state on desktop sidebar & mobile bottom nav buttons
     this.container.querySelectorAll('.nav-tab').forEach((el) => {
       el.classList.toggle('active', el.getAttribute('data-tab') === targetTab);
     });
-
-    // Update active state on mobile bottom nav buttons
     this.container.querySelectorAll('.bottom-nav-item').forEach((el) => {
       el.classList.toggle('active', el.getAttribute('data-tab') === targetTab);
     });
+    this.updateTopbarContext?.();
 
     const tabContent = document.getElementById('tab-content');
     if (tabContent) {
@@ -1418,7 +1506,7 @@ export class SalonDashboard {
   async refreshCurrentView(force = true) {
     const tab = this.activeTab || 'queue';
     try {
-      if (tab === 'queue' || tab === 'dashboard') {
+      if (tab === 'queue' || tab === 'dashboard' || tab === 'quick-requests') {
         await Promise.all([
           this.queueSync.fetchQueue(force).catch(() => { }),
           ApiClient.getDashboardSummary(this.selectedDate, force).then((s) => {
@@ -1764,118 +1852,212 @@ export class SalonDashboard {
     }
 
     const pendingQuickCount = (this.summaryData?.todayAppointments || []).filter((a) => a.status === 'PENDING_ACCEPTANCE').length;
+    const queueTotalCount = this.summaryData?.statusCounts?.total || 0;
+    const availStaffCount = ((sl, d) => sl.filter(s => s.status === 'ACTIVE' && !(s.absences || []).some(ab => {
+      const sDate = (ab.startDate || '').split('T')[0];
+      const eDate = (ab.endDate || sDate).split('T')[0];
+      return sDate <= d && eDate >= d && ab.status === 'ACTIVE';
+    })).length)(this.staffList || [], this.selectedDate || new Date().toISOString().split('T')[0]);
+
+    const adminUser = this.currentUser || SalonAuth.getUser() || {};
+    const adminName = adminUser.name || salonName || 'Salon Owner';
+    const ownerInitials = adminName.split(' ').map(w => w[0]).filter(Boolean).slice(0, 2).join('').toUpperCase() || 'SO';
+    const isSidebarCollapsed = (() => {
+      try { return localStorage.getItem('salon_sidebar_collapsed') === 'true'; } catch (_) { return false; }
+    })();
+    const pageMeta = this.getActiveTabMeta();
+
+    const iconLogOut = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="feather-icon"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>`;
+    const iconMenu = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" class="feather-icon"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>`;
+    const iconSidebarToggle = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" class="feather-icon"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/></svg>`;
 
     this.container.innerHTML = `
-      <!-- Dedicated Modern Luxury Header Bar -->
-      <header class="portal-header">
-        <div class="portal-header-content">
-          <div class="header-brand-group">
-            <div class="brand-icon-box">
-              ${Icons.scissors({ size: 20, color: '#c7d2fe' })}
-              <span class="brand-live-indicator ${indicatorState}" title="${indicatorState === 'live' ? 'Real-Time Connected' : indicatorState === 'inactive' ? 'Store Inactive (Setup Required)' : 'Offline'}"></span>
-            </div>
-            <div class="header-title-block">
-              <div class="header-title-row">
-                <span class="header-salon-name">${salonName}</span>
-                <span class="q-live-pill desktop-only-badge" style="padding: 2px 8px; background: ${badgeBg}; border: 1px solid ${badgeBorder};">
-                  <span class="q-live-dot" style="background: ${badgeColor};"></span>
-                  <span class="q-live-label" style="font-size: 0.64rem; font-weight: 800; color: ${badgeColor};">${badgeText}</span>
-                </span>
+      <div class="salon-app-shell ${isSidebarCollapsed ? 'sidebar-is-collapsed' : ''}" id="salon-app-shell">
+        <div class="salon-sidebar-backdrop" id="salon-sidebar-backdrop"></div>
+
+        <!-- Professional Desktop Left Side Drawer + Mobile Slide-Over -->
+        <aside class="salon-sidebar ${isSidebarCollapsed ? 'is-collapsed' : ''}" id="salon-sidebar" aria-label="Salon navigation">
+          <div class="salon-sidebar-header">
+            <div class="salon-sidebar-brand">
+              <div class="brand-icon-box" style="width: 38px; height: 38px;">
+                ${Icons.scissors({ size: 18, color: '#c7d2fe' })}
+                <span class="brand-live-indicator ${indicatorState}"></span>
               </div>
-              <div class="header-meta-row">
-                <span>${this.salonProfile?.city || 'India'}</span>
-                <span>•</span>
-                <span>${this.summaryData.timezone}</span>
+              <div class="sidebar-brand-text">
+                <div style="display: flex; align-items: center; gap: 6px; min-width: 0;">
+                  <span class="sidebar-salon-name">${salonName}</span>
+                  <span class="q-live-pill" style="padding: 1px 6px; background: ${badgeBg}; border: 1px solid ${badgeBorder}; flex-shrink: 0;">
+                    <span class="q-live-dot" style="background: ${badgeColor};"></span>
+                    <span class="q-live-label" style="font-size: 0.58rem; font-weight: 800; color: ${badgeColor};">${badgeText}</span>
+                  </span>
+                </div>
+                <div class="sidebar-salon-meta">${this.salonProfile?.city || 'India'} &bull; ${this.summaryData.timezone || 'Asia/Kolkata'}</div>
               </div>
             </div>
-          </div>
-          <div class="header-actions-group" style="display: flex; gap: 8px; align-items: center;">
-            <button class="btn btn-secondary btn-sm" id="btn-header-quick-requests" title="View Pending Quick Booking Requests" style="background: ${pendingQuickCount > 0 ? 'rgba(245,158,11,0.25)' : 'rgba(139, 61, 255,0.12)'}; border: 1px solid ${pendingQuickCount > 0 ? 'rgba(245,158,11,0.5)' : 'rgba(139, 61, 255,0.3)'}; color: ${pendingQuickCount > 0 ? '#fbbf24' : '#A855F7'}; font-weight: 700; gap: 6px; display: flex; align-items: center;">
-              ${Icons.sparkles({ size: 14, color: pendingQuickCount > 0 ? '#fbbf24' : '#A855F7' })}
-              <span><span class="desktop-only-inline">Quick Requests </span><strong id="header-quick-requests-val" style="background: ${pendingQuickCount > 0 ? '#f59e0b' : 'rgba(255,255,255,0.15)'}; color: ${pendingQuickCount > 0 ? '#000' : '#fff'}; padding: 1px 7px; border-radius: 10px; font-weight: 800; margin-left: 4px; font-size: 0.8rem;">${pendingQuickCount}</strong></span>
+            <button type="button" class="sidebar-collapse-btn" id="btn-sidebar-collapse" title="${isSidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}">
+              ${iconSidebarToggle}
             </button>
-            <button class="btn btn-secondary btn-sm" id="btn-toggle-sound" title="${SoundManager.isMuted() ? 'Unmute Floor Audio' : 'Mute Floor Audio'}">
-              <span id="sound-icon">${SoundManager.isMuted() ? Icons.volumeX({ size: 16, color: '#94a3b8' }) : Icons.volume2({ size: 16, color: '#34d399' })}</span>
-              <span id="sound-text" class="desktop-sound-text">${SoundManager.isMuted() ? 'Muted' : 'Floor Audio ON'}</span>
+            <button type="button" class="sidebar-mobile-close-btn" id="btn-sidebar-close" title="Close menu">
+              ${Icons.x({ size: 16, color: '#cbd5e1' })}
             </button>
           </div>
-        </div>
-      </header>
 
-      <!-- Main Workspace -->
-      <main id="main-content" style="max-width: 1300px; margin: 0 auto; padding: 10px 14px 80px 14px;">
+          <nav class="salon-sidebar-nav">
+            <div class="sidebar-nav-section">
+              <div class="sidebar-nav-section-label">Operations</div>
+              <button type="button" class="sidebar-nav-item nav-tab ${this.activeTab === 'dashboard' ? 'active' : ''}" data-tab="dashboard" title="Dashboard Overview">
+                <span class="sidebar-nav-icon">${Icons.home({ size: 17 })}</span>
+                <span class="sidebar-nav-label">Dashboard</span>
+              </button>
+              <button type="button" class="sidebar-nav-item nav-tab ${this.activeTab === 'queue' ? 'active' : ''}" data-tab="queue" title="Live Queue">
+                <span class="sidebar-nav-icon">${Icons.queue({ size: 17 })}</span>
+                <span class="sidebar-nav-label">Live Queue</span>
+                <span class="sidebar-badge" id="sidebar-queue-badge" style="display: ${queueTotalCount > 0 ? 'inline-flex' : 'none'};">${queueTotalCount}</span>
+              </button>
+              <button type="button" class="sidebar-nav-item nav-tab ${this.activeTab === 'quick-requests' ? 'active' : ''}" data-tab="quick-requests" id="btn-sidebar-quick-requests" title="Quick Booking Requests">
+                <span class="sidebar-nav-icon">${Icons.zap({ size: 17, color: pendingQuickCount > 0 ? '#fbbf24' : 'currentColor' })}</span>
+                <span class="sidebar-nav-label">Quick Requests</span>
+                <span class="sidebar-badge amber" id="sidebar-quick-badge" style="display: ${pendingQuickCount > 0 ? 'inline-flex' : 'none'};">${pendingQuickCount}</span>
+              </button>
+            </div>
 
-        <!-- Universal Pull-to-Refresh Indicator (Always available on all screens) -->
-        <div class="ptr-wrapper" id="ptr-wrapper">
-          <div class="ptr-capsule" id="ptr-capsule">
-            <span class="ptr-icon" id="ptr-icon">${Icons.arrowDown({ size: 14, color: '#A855F7' })}</span>
-            <span id="ptr-text">Pull to refresh</span>
-          </div>
-        </div>
+            <div class="sidebar-nav-section">
+              <div class="sidebar-nav-section-label">Management</div>
+              <button type="button" class="sidebar-nav-item nav-tab ${this.activeTab === 'staff' ? 'active' : ''}" data-tab="staff" title="Stylists">
+                <span class="sidebar-nav-icon">${Icons.users({ size: 17 })}</span>
+                <span class="sidebar-nav-label">Stylists</span>
+                <span class="sidebar-badge emerald" id="sidebar-staff-badge">${availStaffCount}/${(this.staffList || []).length}</span>
+              </button>
+              <button type="button" class="sidebar-nav-item nav-tab ${this.activeTab === 'services' ? 'active' : ''}" data-tab="services" title="Service Menu">
+                <span class="sidebar-nav-icon">${Icons.scissors({ size: 17 })}</span>
+                <span class="sidebar-nav-label">Service Menu</span>
+                <span class="sidebar-badge" id="sidebar-services-badge">${(this.servicesList || []).length}</span>
+              </button>
+              <button type="button" class="sidebar-nav-item nav-tab ${this.activeTab === 'customers' ? 'active' : ''}" data-tab="customers" title="Store Users & CRM">
+                <span class="sidebar-nav-icon">${Icons.userCheck({ size: 17 })}</span>
+                <span class="sidebar-nav-label">Customers</span>
+              </button>
+            </div>
 
-        <!-- Universal Offline / Reconnecting Banner Slot -->
-        <div id="salon-offline-banner-slot" style="display: none;"></div>
+            <div class="sidebar-nav-section">
+              <div class="sidebar-nav-section-label">Store</div>
+              <button type="button" class="sidebar-nav-item nav-tab ${this.activeTab === 'profile' ? 'active' : ''}" data-tab="profile" title="Profile & Settings">
+                <span class="sidebar-nav-icon">${Icons.settings({ size: 17 })}</span>
+                <span class="sidebar-nav-label">Profile &amp; Settings</span>
+              </button>
+            </div>
+          </nav>
 
-        <!-- Setup Required Onboarding Banner (Only for genuinely inactive/unconfigured salons) -->
-        ${isSetupRequired ? `
-          <div id="setup-required-banner" style="background: linear-gradient(135deg, rgba(245,158,11,0.08) 0%, rgba(139, 61, 255,0.08) 100%); border: 1px solid rgba(245,158,11,0.3); border-radius: var(--radius-md); padding: 16px 20px; margin-bottom: 20px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 14px;">
-            <div style="display: flex; align-items: center; gap: 14px;">
-              <div style="width: 44px; height: 44px; border-radius: 12px; background: rgba(245,158,11,0.15); display: flex; align-items: center; justify-content: center; color: #fbbf24;">
-                ${Icons.sparkles({ size: 22, color: '#fbbf24' })}
+          <div class="salon-sidebar-footer">
+            <div class="sidebar-user-card">
+              <div class="sidebar-user-avatar">${ownerInitials}</div>
+              <div class="sidebar-user-meta">
+                <div class="sidebar-user-name">${adminName}</div>
+                <div class="sidebar-user-role">Salon Admin</div>
               </div>
-              <div>
-                <div style="font-weight: 800; font-size: 1.05rem; color: #fff;">Initial Store Setup Required</div>
-                <div style="font-size: 0.82rem; color: var(--text-secondary); margin-top: 2px;">
-                  Add at least <strong>1 Stylist</strong> (${stylistCount}/1) and <strong>1 Service</strong> (${serviceCount}/1) to automatically activate your store for live online bookings.
+              <button type="button" class="sidebar-logout-btn" id="btn-sidebar-logout" title="Sign Out">
+                ${iconLogOut}
+              </button>
+            </div>
+          </div>
+        </aside>
+
+        <!-- Main Workspace Column -->
+        <div class="salon-main-area">
+          <header class="portal-header">
+            <div class="portal-header-content">
+              <!-- Mobile/Tablet Brand + Drawer Button -->
+              <div class="header-brand-group mobile-header-brand">
+                <button type="button" class="mobile-drawer-trigger" id="btn-mobile-drawer-toggle" title="Open navigation menu" aria-label="Open menu">
+                  ${iconMenu}
+                </button>
+                <div class="brand-icon-box">
+                  ${Icons.scissors({ size: 20, color: '#c7d2fe' })}
+                  <span class="brand-live-indicator ${indicatorState}" title="${indicatorState === 'live' ? 'Real-Time Connected' : indicatorState === 'inactive' ? 'Store Inactive (Setup Required)' : 'Offline'}"></span>
+                </div>
+                <div class="header-title-block">
+                  <div class="header-title-row">
+                    <span class="header-salon-name">${salonName}</span>
+                    <span class="q-live-pill desktop-only-badge" style="padding: 2px 8px; background: ${badgeBg}; border: 1px solid ${badgeBorder};">
+                      <span class="q-live-dot" style="background: ${badgeColor};"></span>
+                      <span class="q-live-label" style="font-size: 0.64rem; font-weight: 800; color: ${badgeColor};">${badgeText}</span>
+                    </span>
+                  </div>
+                  <div class="header-meta-row">
+                    <span>${this.salonProfile?.city || 'India'}</span>
+                    <span>•</span>
+                    <span>${this.summaryData.timezone}</span>
+                  </div>
                 </div>
               </div>
-            </div>
-            <div style="display: flex; gap: 10px;">
-              <button class="btn btn-primary btn-sm" id="btn-quick-add-staff" style="gap: 6px;">
-                ${Icons.plus({ size: 14 })}
-                <span>Add Stylist</span>
-              </button>
-              <button class="btn btn-secondary btn-sm" id="btn-quick-add-service" style="gap: 6px;">
-                ${Icons.plus({ size: 14 })}
-                <span>Add Service</span>
-              </button>
-            </div>
-          </div>
-        ` : ''}
-        
-        <!-- Modern Segmented Tab Switcher (Desktop) -->
-        <div class="tab-switcher">
-          <button class="nav-tab ${this.activeTab === 'dashboard' ? 'active' : ''}" data-tab="dashboard">
-            ${Icons.home({ size: 16 })}
-            <span>Dashboard</span>
-          </button>
-          <button class="nav-tab ${this.activeTab === 'staff' ? 'active' : ''}" data-tab="staff">
-            ${Icons.users({ size: 16 })}
-            <span>Stylists (${this.staffList.length}) \u2022 ${((sl, d) => sl.filter(s => s.status === 'ACTIVE' && !(s.absences || []).some(ab => {
-      const s = (ab.startDate || '').split('T')[0];
-      const e = (ab.endDate || s).split('T')[0];
-      return s <= d && e >= d && ab.status === 'ACTIVE';
-    })).length)(this.staffList, this.selectedDate || new Date().toISOString().split('T')[0])} Available</span>
-          </button>
-          <button class="nav-tab ${this.activeTab === 'queue' ? 'active' : ''}" data-tab="queue">
-            ${Icons.queue({ size: 16 })}
-            <span>Live Queue</span>
-          </button>
-          <button class="nav-tab ${this.activeTab === 'services' ? 'active' : ''}" data-tab="services">
-            ${Icons.scissors({ size: 16 })}
-            <span>Service Menu (${this.servicesList.length})</span>
-          </button>
-          <button class="nav-tab ${this.activeTab === 'profile' ? 'active' : ''}" data-tab="profile">
-            ${Icons.settings({ size: 16 })}
-            <span>Profile & Hub</span>
-          </button>
-        </div>
 
-        <!-- Dynamic Tab Body -->
-        <div id="tab-content">
-          ${this.getTabHtml()}
+              <!-- Desktop Page Heading Context -->
+              <div class="desktop-topbar-context">
+                <h1 class="topbar-page-title" id="topbar-page-title">${pageMeta.title}</h1>
+                <p class="topbar-page-subtitle" id="topbar-page-subtitle">${pageMeta.subtitle}</p>
+              </div>
+
+              <div class="header-actions-group" style="display: flex; gap: 8px; align-items: center;">
+                <button class="btn btn-secondary btn-sm" id="btn-header-quick-requests" title="View Pending Quick Booking Requests" style="background: ${pendingQuickCount > 0 ? 'rgba(245,158,11,0.25)' : 'rgba(139, 61, 255,0.12)'}; border: 1px solid ${pendingQuickCount > 0 ? 'rgba(245,158,11,0.5)' : 'rgba(139, 61, 255,0.3)'}; color: ${pendingQuickCount > 0 ? '#fbbf24' : '#A855F7'}; font-weight: 700; gap: 6px; display: flex; align-items: center;">
+                  ${Icons.sparkles({ size: 14, color: pendingQuickCount > 0 ? '#fbbf24' : '#A855F7' })}
+                  <span><span class="desktop-only-inline">Quick Requests </span><strong id="header-quick-requests-val" style="background: ${pendingQuickCount > 0 ? '#f59e0b' : 'rgba(255,255,255,0.15)'}; color: ${pendingQuickCount > 0 ? '#000' : '#fff'}; padding: 1px 7px; border-radius: 10px; font-weight: 800; margin-left: 4px; font-size: 0.8rem;">${pendingQuickCount}</strong></span>
+                </button>
+                <button class="btn btn-secondary btn-sm" id="btn-toggle-sound" title="${SoundManager.isMuted() ? 'Unmute Floor Audio' : 'Mute Floor Audio'}">
+                  <span id="sound-icon">${SoundManager.isMuted() ? Icons.volumeX({ size: 16, color: '#94a3b8' }) : Icons.volume2({ size: 16, color: '#34d399' })}</span>
+                  <span id="sound-text" class="desktop-sound-text">${SoundManager.isMuted() ? 'Muted' : 'Floor Audio ON'}</span>
+                </button>
+              </div>
+            </div>
+          </header>
+
+          <!-- Main Workspace -->
+          <main id="main-content" class="salon-workspace-main">
+
+            <!-- Universal Pull-to-Refresh Indicator (Always available on all screens) -->
+            <div class="ptr-wrapper" id="ptr-wrapper">
+              <div class="ptr-capsule" id="ptr-capsule">
+                <span class="ptr-icon" id="ptr-icon">${Icons.arrowDown({ size: 14, color: '#A855F7' })}</span>
+                <span id="ptr-text">Pull to refresh</span>
+              </div>
+            </div>
+
+            <!-- Universal Offline / Reconnecting Banner Slot -->
+            <div id="salon-offline-banner-slot" style="display: none;"></div>
+
+            <!-- Setup Required Onboarding Banner (Only for genuinely inactive/unconfigured salons) -->
+            ${isSetupRequired ? `
+              <div id="setup-required-banner" style="background: linear-gradient(135deg, rgba(245,158,11,0.08) 0%, rgba(139, 61, 255,0.08) 100%); border: 1px solid rgba(245,158,11,0.3); border-radius: var(--radius-md); padding: 16px 20px; margin-bottom: 20px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 14px;">
+                <div style="display: flex; align-items: center; gap: 14px;">
+                  <div style="width: 44px; height: 44px; border-radius: 12px; background: rgba(245,158,11,0.15); display: flex; align-items: center; justify-content: center; color: #fbbf24;">
+                    ${Icons.sparkles({ size: 22, color: '#fbbf24' })}
+                  </div>
+                  <div>
+                    <div style="font-weight: 800; font-size: 1.05rem; color: #fff;">Initial Store Setup Required</div>
+                    <div style="font-size: 0.82rem; color: var(--text-secondary); margin-top: 2px;">
+                      Add at least <strong>1 Stylist</strong> (${stylistCount}/1) and <strong>1 Service</strong> (${serviceCount}/1) to automatically activate your store for live online bookings.
+                    </div>
+                  </div>
+                </div>
+                <div style="display: flex; gap: 10px;">
+                  <button class="btn btn-primary btn-sm" id="btn-quick-add-staff" style="gap: 6px;">
+                    ${Icons.plus({ size: 14 })}
+                    <span>Add Stylist</span>
+                  </button>
+                  <button class="btn btn-secondary btn-sm" id="btn-quick-add-service" style="gap: 6px;">
+                    ${Icons.plus({ size: 14 })}
+                    <span>Add Service</span>
+                  </button>
+                </div>
+              </div>
+            ` : ''}
+
+            <!-- Dynamic Tab Body -->
+            <div id="tab-content">
+              ${this.getTabHtml()}
+            </div>
+          </main>
         </div>
-      </main>
+      </div>
 
       <!-- Floating Island Mobile Bottom Navigation Dock -->
       <nav class="mobile-bottom-nav">
@@ -1928,6 +2110,33 @@ export class SalonDashboard {
     }
   }
 
+  getActiveTabMeta() {
+    const todayFormatted = new Date().toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' });
+    const metaMap = {
+      dashboard: { title: 'Executive Dashboard', subtitle: `${todayFormatted} • Live floor & booking pulse` },
+      staff: { title: 'Stylists & Floor Roster', subtitle: 'Manage stylist shifts, leave, and availability' },
+      queue: { title: 'Live Appointment Queue', subtitle: 'Real-time floor check-ins, active chairs & upcoming slots' },
+      'quick-requests': { title: 'Quick Booking Requests', subtitle: 'Review, accept, or reject incoming WhatsApp booking requests' },
+      services: { title: 'Service Menu', subtitle: 'Organize categories, pricing, durations & AI menu scan' },
+      customers: { title: 'Customers & CRM', subtitle: 'Client directory, penalty strikes & access control' },
+      'whatsapp-logs': { title: 'WhatsApp Message Delivery', subtitle: 'Check sent reminders, failures & client replies' },
+      profile: { title: 'Profile & Settings', subtitle: 'Store details, opening hours, security & Booking QR' },
+    };
+    return metaMap[this.activeTab] || metaMap.dashboard;
+  }
+
+  updateTopbarContext() {
+    const meta = this.getActiveTabMeta();
+    const titleEl = document.getElementById('topbar-page-title');
+    const subEl = document.getElementById('topbar-page-subtitle');
+    if (titleEl) titleEl.textContent = meta.title;
+    if (subEl) subEl.textContent = meta.subtitle;
+  }
+
+  renderQuickRequestsTab() {
+    return this.quickRequestsManager ? this.quickRequestsManager.getHtml() : '';
+  }
+
   getTabHtml() {
     switch (this.activeTab) {
       case 'dashboard':
@@ -1936,6 +2145,8 @@ export class SalonDashboard {
         return this.renderStaffTab();
       case 'queue':
         return this.renderQueueTab();
+      case 'quick-requests':
+        return this.renderQuickRequestsTab();
       case 'services':
         return this.renderServicesTab();
       case 'profile':
@@ -3005,13 +3216,9 @@ export class SalonDashboard {
                 </div>
                 <div class="q-empty-title">Queue is Clear & Ready</div>
                 <div class="q-empty-sub">
-                  No appointments currently waiting for this date. Walk-in arrivals or WhatsApp bookings appear here in real-time.
+                  No appointments currently scheduled for this date. WhatsApp bookings appear here in real-time.
                 </div>
                 <div class="q-empty-actions">
-                  <button class="btn btn-primary btn-sm btn-fast-walkin" id="btn-fast-walkin" style="gap: 6px; padding: 9px 18px; font-weight: 700; border-radius: 10px;">
-                    ${Icons.zap({ size: 14, color: '#fff' })}
-                    <span>Fast Walk-In Client</span>
-                  </button>
                   <button class="btn btn-secondary btn-sm" id="btn-empty-sync" style="gap: 6px; padding: 9px 16px; border-radius: 10px;">
                     ${Icons.refreshCw({ size: 13, color: '#A855F7' })}
                     <span>Sync Queue</span>
@@ -3499,6 +3706,8 @@ export class SalonDashboard {
         ? `<img src="${st.profileImageUrl}" class="stylist-card-avatar-img" alt="${st.name}" />`
         : `<div class="stylist-card-avatar-initials">${initials}</div>`;
 
+      const formattedPhone = st.phone ? String(st.phone).replace(/^(\+\d{2})(\d{5})(\d+)/, '$1 $2 $3') : '';
+
       return `
                 <div class="stylist-card" data-staff-id="${st.id}" role="button" tabindex="0" title="${st.statusReason || ('Tap to manage ' + st.name)}">
                   <div class="stylist-card-header">
@@ -3510,6 +3719,7 @@ export class SalonDashboard {
                       <div class="stylist-card-headings">
                         <h4 class="stylist-card-name" title="${st.name}">${st.name}</h4>
                         <span class="stylist-card-role">${st.role || 'Hair & Beard Specialist'}</span>
+                        ${formattedPhone ? `<span class="stylist-card-phone">${formattedPhone}</span>` : ''}
                       </div>
                     </div>
                     <div class="stylist-card-status-wrap">
@@ -3523,7 +3733,7 @@ export class SalonDashboard {
                   <div class="stylist-card-footer">
                     <div class="stylist-card-meta-group">
                       <span class="stylist-meta-pill service-count-pill" title="${(st.services || []).length} assigned services">
-                        <svg class="meta-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <svg class="meta-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                           <circle cx="6" cy="6" r="3"></circle>
                           <circle cx="6" cy="18" r="3"></circle>
                           <line x1="20" y1="4" x2="8.12" y2="15.88"></line>
@@ -3532,21 +3742,13 @@ export class SalonDashboard {
                         </svg>
                         <span><strong>${(st.services || []).length}</strong> Services</span>
                       </span>
-                      ${st.phone ? `
-                        <span class="stylist-meta-pill phone-pill" title="Phone: ${st.phone}">
-                          <svg class="meta-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                            <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"></path>
-                          </svg>
-                          <span>${st.phone}</span>
-                        </span>
-                      ` : ''}
                     </div>
                     <div class="stylist-card-action">
                       <button type="button" class="btn-delete-stylist stylist-action-del-btn" 
                         data-staff-id="${st.id}" 
                         data-staff-name="${(st.name || '').replace(/"/g, '&quot;')}" 
                         title="Delete Stylist ${(st.name || '').replace(/"/g, '&quot;')}">
-                        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                           <polyline points="3 6 5 6 21 6"></polyline>
                           <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
                         </svg>
@@ -7351,6 +7553,11 @@ export class SalonDashboard {
 
   renderServicesTab() {
     try {
+      if (this.selectedServiceId) {
+        const detailHtml = this.serviceDetailManager?.render();
+        if (detailHtml) return detailHtml;
+      }
+
       const services = Array.isArray(this.servicesList) ? this.servicesList : [];
       const categories = ['ALL', ...new Set(services.map((s) => s.category).filter(Boolean))];
 
@@ -7492,32 +7699,33 @@ export class SalonDashboard {
             </div>
           </div>
 
-          <!-- 1. Header Bar: Title & Count (Left) + Actions: AI Scan & Add Service (Right) -->
-          <div class="service-operations-bar">
-            <div class="service-hub-title-wrap">
-              <span class="service-hub-icon">✂️</span>
-              <h3 class="service-hub-title">Services & Pricing</h3>
-              <span class="service-hub-count" id="svc-total-count">${services.length}</span>
+          <!-- 1. Compact Header & Search Toolbar Card -->
+          <div class="services-header-shell glass-panel">
+            <div class="service-operations-bar">
+              <div class="service-hub-title-wrap">
+                <h3 class="service-hub-title">Services &amp; Pricing</h3>
+                <span class="service-hub-count" id="svc-total-count">${services.length}</span>
+              </div>
+              <div class="service-hub-actions">
+                <button type="button" class="btn-scan-camera" id="btn-scan-menu-ai" title="Scan Rate Card with AI">
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"></path>
+                    <circle cx="12" cy="13" r="4"></circle>
+                  </svg>
+                  <span>Scan<span class="svc-btn-long"> Menu</span></span>
+                </button>
+                <button type="button" class="service-hub-btn btn-primary" id="btn-add-service" title="Add Service">
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                    <line x1="12" y1="5" x2="12" y2="19"></line>
+                    <line x1="5" y1="12" x2="19" y2="12"></line>
+                  </svg>
+                  <span>Add<span class="svc-btn-long"> Service</span></span>
+                </button>
+              </div>
             </div>
-            <div class="service-hub-actions">
-              <button type="button" class="btn-scan-camera" id="btn-scan-menu-ai" title="Scan Rate Card with AI">
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                  <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"></path>
-                  <circle cx="12" cy="13" r="4"></circle>
-                </svg>
-                <span>Scan Menu</span>
-              </button>
-              <button type="button" class="service-hub-btn btn-primary" id="btn-add-service" title="Add Service">
-                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-                  <line x1="12" y1="5" x2="12" y2="19"></line>
-                  <line x1="5" y1="12" x2="19" y2="12"></line>
-                </svg>
-                <span>Add Service</span>
-              </button>
-            </div>
-          </div>
 
           ${services.length === 0 ? `
+            </div>
             <div style="text-align: center; padding: 40px 20px; background: rgba(255,255,255,0.02); border-radius: var(--radius-md); border: 1px dashed rgba(255,255,255,0.1);">
               <div style="font-size: 2rem; margin-bottom: 8px;">✂️</div>
               <h4 style="color: #fff; margin-bottom: 4px; font-weight: 700; font-size: 0.95rem;">No Services Added Yet</h4>
@@ -7545,7 +7753,7 @@ export class SalonDashboard {
                   <circle cx="11" cy="11" r="8"></circle>
                   <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
                 </svg>
-                <input type="text" class="services-search-input" id="svc-search-input" placeholder="Search services..." />
+                <input type="text" class="services-search-input" id="svc-search-input" value="${(this.serviceSearchQuery || '').replace(/"/g, '&quot;')}" placeholder="Search services..." />
                 <button type="button" class="btn-clear-search" id="btn-clear-svc-search" style="display: none;" title="Clear search">✕</button>
               </div>
 
@@ -7566,6 +7774,7 @@ export class SalonDashboard {
                 <span class="filter-count-badge" id="svc-active-filter-badge" style="display: none;">0</span>
               </button>
             </div>
+          </div>
 
             <!-- Active Filter Badges Bar (Shows selected Category/Gender/Staff with ✕ to remove) -->
             <div class="service-active-filters-bar" id="svc-active-filters-bar" style="display: none;">
@@ -7580,88 +7789,47 @@ export class SalonDashboard {
         const count = (s.stylists && s.stylists.length) || s._count?.stylists || 0;
         const g = (s.targetGender || 'UNISEX').toUpperCase();
         const labelMap = { MALE: 'Men', FEMALE: 'Women', UNISEX: 'Unisex', KIDS: 'Kids' };
-        const genderIcons = { MALE: '👤', FEMALE: '👩', UNISEX: '👥', KIDS: '👶' };
         const genderLabel = labelMap[g] || 'Unisex';
-        const gIcon = genderIcons[g] || '👥';
         const catName = s.category || 'General';
         const catIcon = getCatIcon(catName, s.name);
-        const descText = (s.description || '').trim();
-        const isLongDesc = descText.length > 42;
-        const isExpanded = Boolean(window._expandedServiceDescIds && window._expandedServiceDescIds.has(s.id));
 
         return `
-                  <div class="service-card-item" data-category="${catName.toUpperCase()}" data-name="${(s.name || '').toLowerCase()}" data-gender="${g}" data-staff-count="${count}">
-                    <!-- Top: Icon + Headings & Tags (Left) | Action Buttons (Right) -->
+                  <div class="service-card-item" data-service-id="${s.id}" data-category="${catName.toUpperCase()}" data-name="${(s.name || '').toLowerCase()}" data-gender="${g}" data-staff-count="${count}" role="button" tabindex="0" title="Tap to view ${s.name || 'Service'} details">
+                    <!-- Top: Icon + Name & Category (Left) | Price & Chevron (Right) -->
                     <div class="service-card-header">
                       <div class="service-card-brand">
                         <div class="service-card-icon-badge">${catIcon}</div>
                         <div class="service-card-headings">
                           <h4 class="service-card-name" title="${(s.name || 'Service').replace(/"/g, '&quot;')}">${s.name || 'Service'}</h4>
-                          <div class="service-card-pills-row">
-                            <span class="service-card-cat-pill">${catName}</span>
-                            <span class="service-card-gender-pill gender-${g.toLowerCase()}">
-                              <span>${gIcon}</span>
-                              <span>${genderLabel}</span>
-                            </span>
-                          </div>
+                          <span class="service-card-cat-pill">${catName}</span>
                         </div>
                       </div>
 
-                      <div class="service-card-actions">
-                        <button type="button" class="service-action-icon-btn btn-edit-service" 
-                          data-id="${s.id}" 
-                          data-name="${(s.name || '').replace(/"/g, '&quot;')}" 
-                          data-price="${s.price || 0}" 
-                          data-duration="${s.durationMinutes || 30}" 
-                          data-category="${(s.category || '').replace(/"/g, '&quot;')}" 
-                          data-desc="${descText.replace(/"/g, '&quot;')}" 
-                          title="Edit Service">
-                          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                            <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path>
-                            <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path>
-                          </svg>
-                        </button>
-                        <button type="button" class="service-action-icon-btn action-del btn-delete-service" 
-                          data-id="${s.id}" 
-                          data-name="${(s.name || '').replace(/"/g, '&quot;')}" 
-                          title="Delete Service">
-                          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                            <polyline points="3 6 5 6 21 6"></polyline>
-                            <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
-                          </svg>
-                        </button>
+                      <div class="service-card-price-nav">
+                        <div class="service-card-price-wrap">
+                          <span class="service-card-currency">₹</span><span class="service-card-amount">${s.price || 0}</span>
+                        </div>
+                        <span class="service-card-chevron">${Icons.chevronRight({ size: 14, color: '#64748b' })}</span>
                       </div>
                     </div>
 
-                    <!-- Middle: Description with See more / See less (Full Width) -->
-                    ${descText ? `
-                      <div class="service-card-desc-wrap">
-                        <p class="service-card-desc-text ${isExpanded ? 'is-expanded' : 'is-clamped'}" id="svc-desc-${s.id}" data-expanded="${isExpanded ? 'true' : 'false'}" style="${isExpanded ? 'display:block !important;-webkit-line-clamp:none !important;overflow:visible !important;' : ''}" onclick="window.toggleServiceDesc('svc-desc-${s.id}', null, event)">${descText.replace(/"/g, '&quot;')}</p>
-                        ${isLongDesc ? `
-                          <button type="button" class="btn-service-desc-more" data-target="svc-desc-${s.id}" onclick="window.toggleServiceDesc('svc-desc-${s.id}', this, event)">${isExpanded ? 'See less' : 'See more'}</button>
-                        ` : ''}
-                      </div>
-                    ` : ''}
-
-                    <!-- Bottom: Duration & Stylist Assignment (Left) | Price (Right) -->
+                    <!-- Bottom: Duration • Audience • Assigned Stylists -->
                     <div class="service-card-footer">
                       <div class="service-card-meta-group">
                         <span class="service-meta-pill" title="Duration">
-                          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                          <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                             <circle cx="12" cy="12" r="10"></circle>
                             <polyline points="12 6 12 12 16 14"></polyline>
                           </svg>
                           <span><strong>${s.durationMinutes || 30}</strong> mins</span>
                         </span>
-
+                        <span class="svc-meta-sep">&bull;</span>
+                        <span class="service-card-gender-pill gender-${g.toLowerCase()}">${genderLabel}</span>
+                        <span class="svc-meta-sep">&bull;</span>
                         <span class="service-staff-pill ${count > 0 ? 'is-assigned' : 'is-unassigned'}" title="${count > 0 ? `${count} Stylist(s) assigned` : 'No stylists assigned'}">
                           <span class="staff-dot ${count > 0 ? 'dot-active' : 'dot-unassigned'}"></span>
                           <span>${count > 0 ? `${count} Stylist${count > 1 ? 's' : ''}` : 'Unassigned'}</span>
                         </span>
-                      </div>
-
-                      <div class="service-card-price-wrap">
-                        <span class="service-card-currency">₹</span><span class="service-card-amount">${s.price || 0}</span>
                       </div>
                     </div>
                   </div>
@@ -8034,8 +8202,8 @@ export class SalonDashboard {
                   ${Icons.whatsapp({ size: 20 })}
                 </div>
                 <div class="settings-tile-content">
-                  <div class="settings-tile-title">WhatsApp Bot & Audit Logs</div>
-                  <div class="settings-tile-desc">Real-time PostgreSQL audit trail of incoming & outgoing customer conversations.</div>
+                  <div class="settings-tile-title">Message Delivery Logs</div>
+                  <div class="settings-tile-desc">Check sent appointment reminders, delivery failures &amp; client replies.</div>
                 </div>
                 <div class="settings-tile-arrow">${Icons.chevronRight({ size: 16 })}</div>
               </div>
@@ -8521,27 +8689,131 @@ export class SalonDashboard {
   }
 
   // =========================================================================
-  // TAB 5: WHATSAPP DATABASE LOGS
+  // TAB 5: WHATSAPP MESSAGE DELIVERY LOGS
   // =========================================================================
   renderWhatsAppLogsTab() {
     return `
-      <div class="glass-panel">
-        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; flex-wrap: wrap; gap: 12px;">
-          <div>
-            <h3 style="font-size: 1.25rem;">Live WhatsApp Database Logs</h3>
-            <p style="color: var(--text-secondary); font-size: 0.85rem;">Direct audit trail from PostgreSQL <code>whatsapp_logs</code> table.</p>
+      <div class="glass-panel" style="padding: 18px 20px; border-radius: 16px;">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; flex-wrap: wrap; gap: 12px;">
+          <div style="display: flex; align-items: center; gap: 12px; flex-wrap: wrap;">
+            <button type="button" class="btn btn-secondary btn-sm" id="btn-back-wa-growth" style="gap: 5px; padding: 6px 10px; font-size: 0.76rem;">
+              ${Icons.chevronLeft({ size: 14 })}
+              <span>WhatsApp &amp; Growth</span>
+            </button>
+            <div>
+              <h3 style="font-size: 1.08rem; font-weight: 800; color: #fff; margin: 0;">Message Delivery Activity</h3>
+              <p style="color: var(--text-muted); font-size: 0.78rem; margin: 2px 0 0;">Verify whether appointment reminders &amp; confirmations were delivered or failed.</p>
+            </div>
           </div>
-          <div style="display: flex; gap: 10px;">
-            <input type="text" class="form-control" id="whatsapp-log-phone-filter" placeholder="Filter by phone (e.g. 98XXXXXX00)..." style="max-width: 260px;" />
-            <button class="btn btn-secondary btn-sm" id="btn-fetch-wa-logs">🔄 Query DB</button>
+          <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
+            <input type="text" class="form-control" id="whatsapp-log-phone-filter" placeholder="Filter by client mobile..." style="width: 220px; height: 36px; font-size: 0.8rem;" />
+            <button type="button" class="btn btn-secondary btn-sm" id="btn-fetch-wa-logs" style="height: 36px; padding: 0 12px; gap: 6px;">
+              ${Icons.refreshCw({ size: 13 })}
+              <span>Refresh</span>
+            </button>
           </div>
         </div>
 
         <div id="whatsapp-logs-container">
-          <div style="text-align: center; padding: 30px; color: var(--text-muted);">Fetching WhatsApp logs from PostgreSQL...</div>
+          <div style="text-align: center; padding: 36px; color: var(--text-muted); font-size: 0.85rem;">Loading recent WhatsApp activity...</div>
         </div>
       </div>
     `;
+  }
+
+  formatWaLogPreview(rawText = '') {
+    if (!rawText) return 'Interactive button / template message';
+    const clean = String(rawText)
+      .replace(/https?:\/\/www\.google\.com\/maps\/dir\/\S+/gi, '[Google Maps Directions]')
+      .replace(/\*([^*\n]+)\*/g, '$1')
+      .replace(/\s+/g, ' ')
+      .trim();
+    return clean.length > 180 ? `${clean.slice(0, 177)}...` : clean;
+  }
+
+  renderFilteredWaLogs(container, activeFilter = 'ALL') {
+    const logs = Array.isArray(this._cachedWaLogs) ? this._cachedWaLogs : [];
+    const failedCount = logs.filter((l) => l.status === 'FAILED').length;
+    const sentCount = logs.filter((l) => l.direction !== 'INBOUND' && l.status !== 'FAILED').length;
+    const inboundCount = logs.filter((l) => l.direction === 'INBOUND').length;
+
+    const filtered = logs.filter((l) => {
+      if (activeFilter === 'FAILED') return l.status === 'FAILED';
+      if (activeFilter === 'OUTBOUND') return l.direction !== 'INBOUND';
+      if (activeFilter === 'INBOUND') return l.direction === 'INBOUND';
+      return true;
+    });
+
+    const escape = (val) => String(val ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+    container.innerHTML = `
+      <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 14px; padding-bottom: 12px; border-bottom: 1px solid rgba(255,255,255,0.07);">
+        <button type="button" class="btn btn-sm wa-log-filter-chip" data-filter="ALL" style="padding: 5px 12px; font-size: 0.75rem; border-radius: 999px; background: ${activeFilter === 'ALL' ? 'rgba(168,85,247,0.22)' : 'rgba(255,255,255,0.04)'}; border: 1px solid ${activeFilter === 'ALL' ? 'rgba(168,85,247,0.5)' : 'rgba(255,255,255,0.09)'}; color: ${activeFilter === 'ALL' ? '#f3e8ff' : '#94a3b8'};">
+          All (${logs.length})
+        </button>
+        <button type="button" class="btn btn-sm wa-log-filter-chip" data-filter="FAILED" style="padding: 5px 12px; font-size: 0.75rem; border-radius: 999px; background: ${activeFilter === 'FAILED' ? 'rgba(239,68,68,0.22)' : failedCount > 0 ? 'rgba(239,68,68,0.1)' : 'rgba(255,255,255,0.04)'}; border: 1px solid ${activeFilter === 'FAILED' ? 'rgba(239,68,68,0.55)' : failedCount > 0 ? 'rgba(239,68,68,0.3)' : 'rgba(255,255,255,0.09)'}; color: ${failedCount > 0 || activeFilter === 'FAILED' ? '#fca5a5' : '#94a3b8'};">
+          Failed (${failedCount})
+        </button>
+        <button type="button" class="btn btn-sm wa-log-filter-chip" data-filter="OUTBOUND" style="padding: 5px 12px; font-size: 0.75rem; border-radius: 999px; background: ${activeFilter === 'OUTBOUND' ? 'rgba(16,185,129,0.2)' : 'rgba(255,255,255,0.04)'}; border: 1px solid ${activeFilter === 'OUTBOUND' ? 'rgba(16,185,129,0.45)' : 'rgba(255,255,255,0.09)'}; color: ${activeFilter === 'OUTBOUND' ? '#6ee7b7' : '#94a3b8'};">
+          Sent to Clients (${sentCount + failedCount})
+        </button>
+        <button type="button" class="btn btn-sm wa-log-filter-chip" data-filter="INBOUND" style="padding: 5px 12px; font-size: 0.75rem; border-radius: 999px; background: ${activeFilter === 'INBOUND' ? 'rgba(56,189,248,0.2)' : 'rgba(255,255,255,0.04)'}; border: 1px solid ${activeFilter === 'INBOUND' ? 'rgba(56,189,248,0.45)' : 'rgba(255,255,255,0.09)'}; color: ${activeFilter === 'INBOUND' ? '#7dd3fc' : '#94a3b8'};">
+          Client Replies (${inboundCount})
+        </button>
+      </div>
+
+      ${filtered.length === 0 ? `
+        <div style="text-align: center; padding: 36px 16px; color: var(--text-muted); font-size: 0.82rem; background: rgba(255,255,255,0.02); border: 1px dashed rgba(255,255,255,0.08); border-radius: 12px;">
+          No messages in this filter.
+        </div>
+      ` : `
+        <div style="display: flex; flex-direction: column; gap: 8px;">
+          ${filtered.map((l) => {
+            const isInbound = l.direction === 'INBOUND';
+            const isFailed = l.status === 'FAILED';
+            const dt = new Date(l.createdAt);
+            const datePart = isNaN(dt.getTime()) ? '' : dt.toLocaleDateString('en-IN', { day: '2-digit', month: 'short' });
+            const timeStr = formatTime12h(l.createdAt);
+            const rawPreview = l.messageText || (l.rawPayload ? 'Interactive / Webhook payload' : 'Interactive message');
+            const previewText = escape(this.formatWaLogPreview(rawPreview));
+
+            return `
+              <div style="padding: 12px 14px; border-radius: 12px; background: ${isFailed ? 'rgba(239,68,68,0.05)' : 'rgba(255,255,255,0.025)'}; border: 1px solid ${isFailed ? 'rgba(239,68,68,0.28)' : 'rgba(255,255,255,0.07)'}; display: flex; flex-direction: column; gap: 6px;">
+                <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;">
+                  <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+                    <span style="font-size: 0.68rem; font-weight: 700; padding: 2px 8px; border-radius: 999px; background: ${isInbound ? 'rgba(56,189,248,0.14)' : 'rgba(168,85,247,0.14)'}; color: ${isInbound ? '#7dd3fc' : '#d8b4fe'}; border: 1px solid ${isInbound ? 'rgba(56,189,248,0.28)' : 'rgba(168,85,247,0.28)'};">
+                      ${isInbound ? 'Client Reply' : 'Sent to Client'}
+                    </span>
+                    <span style="font-family: monospace; font-weight: 700; font-size: 0.84rem; color: #f8fafc;">${escape(l.phone)}</span>
+                  </div>
+                  <div style="display: flex; align-items: center; gap: 10px;">
+                    <span style="font-size: 0.72rem; color: #94a3b8;">${datePart} &bull; ${timeStr}</span>
+                    <span class="badge ${isFailed ? 'badge-cancelled' : 'badge-completed'}" style="font-size: 0.67rem;">
+                      ${isFailed ? 'FAILED' : (isInbound ? 'RECEIVED' : 'DELIVERED')}
+                    </span>
+                  </div>
+                </div>
+                <div style="font-size: 0.8rem; color: #cbd5e1; line-height: 1.45;">
+                  ${previewText}
+                </div>
+                ${isFailed && (l.errorCode || l.errorMessage) ? `
+                  <div style="font-size: 0.73rem; color: #fca5a5; background: rgba(239,68,68,0.1); border-radius: 6px; padding: 5px 8px;">
+                    <strong>Delivery Error${l.errorCode ? ` (${escape(l.errorCode)})` : ''}:</strong> ${escape(l.errorMessage || 'Meta API rejected this message')}
+                  </div>
+                ` : ''}
+              </div>
+            `;
+          }).join('')}
+        </div>
+      `}
+    `;
+
+    container.querySelectorAll('.wa-log-filter-chip').forEach((chip) => {
+      chip.addEventListener('click', () => {
+        const nextFilter = chip.getAttribute('data-filter') || 'ALL';
+        this.renderFilteredWaLogs(container, nextFilter);
+      });
+    });
   }
 
   async loadWhatsAppLogs(phone = '') {
@@ -8551,45 +8823,14 @@ export class SalonDashboard {
     try {
       const res = await ApiClient.getWhatsAppLogs({ phone, limit: '50' });
       const logs = res.logs || [];
+      this._cachedWaLogs = logs;
 
       if (logs.length === 0) {
-        container.innerHTML = `<div style="text-align: center; padding: 40px; color: var(--text-muted);">No WhatsApp logs found for this filter.</div>`;
+        container.innerHTML = `<div style="text-align: center; padding: 40px; color: var(--text-muted); font-size: 0.84rem;">No WhatsApp messages found for this filter.</div>`;
         return;
       }
 
-      container.innerHTML = `
-        <div style="display: flex; flex-direction: column; gap: 8px;">
-          ${logs.map((l) => {
-        const isInbound = l.direction === 'INBOUND';
-        const timeStr = formatTime12h(l.createdAt);
-        const dateStr = new Date(l.createdAt).toLocaleDateString();
-
-        return `
-              <div class="log-stream-card">
-                <div style="display: flex; align-items: center; gap: 12px; flex: 1;">
-                  <span class="${isInbound ? 'log-direction-in' : 'log-direction-out'}">
-                    ${isInbound ? '📥 INBOUND' : '📤 OUTBOUND'}
-                  </span>
-                  <div>
-                    <div style="font-weight: 700; color: #fff;">📞 ${l.phone}</div>
-                    <div style="color: var(--text-secondary); font-size: 0.82rem; margin-top: 2px;">
-                      ${l.messageText || (l.rawPayload ? JSON.stringify(l.rawPayload).slice(0, 80) : 'No text content')}
-                    </div>
-                  </div>
-                </div>
-
-                <div style="text-align: right;">
-                  <span class="badge ${l.status === 'SENT' || l.status === 'RECEIVED' ? 'badge-completed' : 'badge-cancelled'}" style="font-size: 0.7rem;">
-                    ${l.status}
-                  </span>
-                  ${l.errorCode ? `<div style="font-size: 0.7rem; color: var(--danger); margin-top: 2px;">Error ${l.errorCode}: ${l.errorMessage}</div>` : ''}
-                  <div style="font-size: 0.72rem; color: var(--text-muted); margin-top: 2px;">${dateStr} ${timeStr}</div>
-                </div>
-              </div>
-            `;
-      }).join('')}
-        </div>
-      `;
+      this.renderFilteredWaLogs(container, 'ALL');
     } catch (err) {
       container.innerHTML = `<div style="color: var(--danger); padding: 20px;">${err.message}</div>`;
     }
@@ -8947,6 +9188,12 @@ export class SalonDashboard {
 
   attachServicesTabListeners(tabContent) {
     const root = tabContent || this.container || document;
+
+    if (this.selectedServiceId && this.serviceDetailManager?.getActiveService()) {
+      this.serviceDetailManager.attachListeners(root);
+      return;
+    }
+
     const searchInput = root.querySelector('#svc-search-input');
     const clearSearchBtn = root.querySelector('#btn-clear-svc-search');
     const cards = root.querySelectorAll('.service-card-item, .service-row-card, .service-compact-card');
@@ -9063,7 +9310,9 @@ export class SalonDashboard {
     };
 
     const filterServices = () => {
-      const q = (searchInput?.value || '').trim().toLowerCase();
+      const rawQuery = searchInput?.value || '';
+      this.serviceSearchQuery = rawQuery;
+      const q = rawQuery.trim().toLowerCase();
       if (clearSearchBtn) {
         clearSearchBtn.style.display = q ? 'flex' : 'none';
       }
@@ -9135,6 +9384,7 @@ export class SalonDashboard {
 
     const resetAllFilters = () => {
       this.serviceFilters = { category: 'ALL', gender: 'ALL', staff: 'ALL' };
+      this.serviceSearchQuery = '';
       if (searchInput) searchInput.value = '';
       syncDrawerPills();
       filterServices();
@@ -9143,6 +9393,24 @@ export class SalonDashboard {
     resetDrawerBtn?.addEventListener('click', resetAllFilters);
     clearAllBtn?.addEventListener('click', resetAllFilters);
     resetEmptyBtn?.addEventListener('click', resetAllFilters);
+
+    // Card click / keyboard navigation -> Open Service Detail Page
+    cards.forEach((card) => {
+      const openDetail = () => {
+        const svcId = card.getAttribute('data-service-id');
+        if (svcId && this.serviceDetailManager) {
+          this.serviceDetailManager.setService(svcId);
+          this.render();
+        }
+      };
+      card.addEventListener('click', openDetail);
+      card.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          openDetail();
+        }
+      });
+    });
 
 
     // Initial sync and filtering
@@ -9347,13 +9615,66 @@ export class SalonDashboard {
       }
     });
 
-    // Navigation Tabs (Desktop & Mobile Bottom Nav)
+    const closeMobileDrawer = () => {
+      document.getElementById('salon-sidebar')?.classList.remove('mobile-open');
+      document.getElementById('salon-sidebar-backdrop')?.classList.remove('show');
+    };
+
+    // Desktop Sidebar Collapse Toggle
+    document.getElementById('btn-sidebar-collapse')?.addEventListener('click', (e) => {
+      e.preventDefault();
+      const shell = document.getElementById('salon-app-shell');
+      const sidebar = document.getElementById('salon-sidebar');
+      if (!shell || !sidebar) return;
+      const nextCollapsed = !sidebar.classList.contains('is-collapsed');
+      sidebar.classList.toggle('is-collapsed', nextCollapsed);
+      shell.classList.toggle('sidebar-is-collapsed', nextCollapsed);
+      try {
+        localStorage.setItem('salon_sidebar_collapsed', String(nextCollapsed));
+      } catch (_) { }
+    });
+
+    // Mobile / Tablet Slide-Over Drawer Toggle
+    document.getElementById('btn-mobile-drawer-toggle')?.addEventListener('click', (e) => {
+      e.preventDefault();
+      document.getElementById('salon-sidebar')?.classList.add('mobile-open');
+      document.getElementById('salon-sidebar-backdrop')?.classList.add('show');
+    });
+    document.getElementById('btn-sidebar-close')?.addEventListener('click', closeMobileDrawer);
+    document.getElementById('salon-sidebar-backdrop')?.addEventListener('click', closeMobileDrawer);
+
+    // Sidebar Subtab Shortcuts (Booking QR, Hours & Breaks)
+    this.container.querySelectorAll('.sidebar-subtab-shortcut').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.preventDefault();
+        const sub = btn.getAttribute('data-profile-subtab');
+        if (sub) {
+          this.activeProfileSubtab = sub;
+          this.switchTab('profile');
+          closeMobileDrawer();
+        }
+      });
+    });
+
+    // Sidebar Logout
+    document.getElementById('btn-sidebar-logout')?.addEventListener('click', async (e) => {
+      e.preventDefault();
+      closeMobileDrawer();
+      try {
+        await SalonAuth.logout();
+      } catch (_) { }
+      window.location.hash = '#login';
+      window.location.reload();
+    });
+
+    // Navigation Tabs (Desktop Sidebar & Mobile Bottom Nav)
     this.container.querySelectorAll('.nav-tab, .bottom-nav-item').forEach((tab) => {
       tab.onclick = (e) => {
         e.preventDefault();
         const targetBtn = e.target.closest('[data-tab]');
         const targetTab = targetBtn ? targetBtn.getAttribute('data-tab') : null;
         if (targetTab) {
+          closeMobileDrawer();
           if (targetTab === 'queue' && (this.activeTab !== 'queue' || this.getQueueActiveFilterCount() > 0)) {
             // When navigating directly to queue from navbar, reset to show full queue
             this.resetQueueFilters(false);
@@ -9361,6 +9682,12 @@ export class SalonDashboard {
           this.switchTab(targetTab);
         }
       };
+    });
+
+    // Header Walk-In Action
+    document.getElementById('btn-header-walkin')?.addEventListener('click', (e) => {
+      e.preventDefault();
+      this.showWalkInModal();
     });
 
 
@@ -9383,9 +9710,11 @@ export class SalonDashboard {
       }
     });
 
-    // Quick Booking Request Triggers
-    const openQuickRequestsModal = () => this.openQuickRequestsModal();
-    document.getElementById('btn-header-quick-requests')?.addEventListener('click', openQuickRequestsModal);
+    // Quick Requests Page Listener (replaces old popup when navigating from sidebar/header)
+    document.getElementById('btn-header-quick-requests')?.addEventListener('click', (e) => {
+      e.preventDefault();
+      this.switchTab('quick-requests');
+    });
 
     // Universal Pull-to-Refresh Gestures (Touch & Desktop Mouse Drag)
     const ptrWrapper = document.getElementById('ptr-wrapper');
@@ -9681,10 +10010,14 @@ export class SalonDashboard {
       });
     });
 
-    // WhatsApp Log Filter
+    // WhatsApp Log Filter & Back Shortcut
     document.getElementById('btn-fetch-wa-logs')?.addEventListener('click', () => {
       const phone = document.getElementById('whatsapp-log-phone-filter')?.value || '';
       this.loadWhatsAppLogs(phone);
+    });
+    document.getElementById('btn-back-wa-growth')?.addEventListener('click', () => {
+      this.activeProfileSubtab = 'whatsapp';
+      this.switchTab('profile');
     });
 
     // Load table on initial tab switch
@@ -9938,6 +10271,11 @@ export class SalonDashboard {
       this.homeManager.attachEventListeners(tabContent);
     }
 
+    // Quick Booking Requests Dedicated Page Delegation
+    if (this.activeTab === 'quick-requests') {
+      this.quickRequestsManager.attachEventListeners(tabContent);
+    }
+
     // Queue Screen Interactive Listeners (Date Popover, Filter Drawer, Chips)
     this.setupQueueTabListeners(tabContent);
 
@@ -10098,10 +10436,14 @@ export class SalonDashboard {
       });
     });
 
-    // WhatsApp Log Filter
+    // WhatsApp Log Filter & Back Shortcut
     document.getElementById('btn-fetch-wa-logs')?.addEventListener('click', () => {
       const phone = document.getElementById('whatsapp-log-phone-filter')?.value || '';
       this.loadWhatsAppLogs(phone);
+    });
+    document.getElementById('btn-back-wa-growth')?.addEventListener('click', () => {
+      this.activeProfileSubtab = 'whatsapp';
+      this.switchTab('profile');
     });
 
     // Load table on tab switch
@@ -13120,20 +13462,40 @@ export class SalonDashboard {
         this.lastLocalActionTimestamp = Date.now();
         const updated = await ApiClient.updateService(service.id, payload);
 
-        // Immediate in-memory state update for 0ms reactivity
+        // Immediate in-memory state update for 0ms reactivity (including stylist assignments)
+        const updatedStylists = Array.isArray(updated?.stylists)
+          ? updated.stylists
+          : selectedStylistIds.map((stylistId) => ({ stylistId }));
+        const selectedSet = new Set(selectedStylistIds.map(String));
+
         const idx = this.servicesList.findIndex((s) => String(s.id) === String(service.id));
         if (idx !== -1) {
           this.servicesList[idx] = {
             ...this.servicesList[idx],
             ...payload,
             ...(updated && typeof updated === 'object' ? updated : {}),
+            stylists: updatedStylists,
           };
+        }
+
+        if (Array.isArray(this.staffList)) {
+          this.staffList = this.staffList.map((st) => {
+            const prevServices = Array.isArray(st.services) ? st.services : [];
+            const filtered = prevServices.filter(
+              (sv) => String(sv?.serviceId || sv?.service?.id || sv?.id || sv) !== String(service.id),
+            );
+            if (selectedSet.has(String(st.id))) {
+              filtered.push({ serviceId: service.id, id: service.id, name: payload.name });
+            }
+            return { ...st, services: filtered };
+          });
         }
 
         modalContainer.innerHTML = '';
         this.showToast(`Service "${payload.name}" updated!`, 'success');
         this.render();
         SalonRepository.invalidate('services');
+        SalonRepository.invalidate('staff');
       } catch (err) {
         if (submitBtn) {
           submitBtn.disabled = false;
@@ -14232,6 +14594,10 @@ export class SalonDashboard {
 
       // 2. Optimistic Update (Frame 1: 0ms delay)
       this.servicesList = this.servicesList.filter((s) => s.id !== serviceId);
+      if (String(this.selectedServiceId || '') === String(serviceId)) {
+        this.selectedServiceId = null;
+        this.serviceDetailManager?.setService(null);
+      }
       modalContainer.innerHTML = '';
       this.render();
       this.showToast('Service deleted.', 'info');

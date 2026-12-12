@@ -643,12 +643,13 @@ class App {
     }
 
     // 3. SALON REALM: Salon Operations Dashboard & Deep Tabs (e.g. #admin, #admin/services, #services)
-    const validSalonTabs = ['dashboard', 'staff', 'queue', 'services', 'profile', 'customers', 'whatsapp-logs'];
+    const validSalonTabs = ['dashboard', 'staff', 'queue', 'quick-requests', 'services', 'profile', 'customers', 'whatsapp-logs'];
     const tabAliases = {
       'settings': 'profile',
       'clients': 'customers',
       'menu': 'services',
       'stylists': 'staff',
+      'quick-bookings': 'quick-requests',
     };
 
     let requestedTab = null;

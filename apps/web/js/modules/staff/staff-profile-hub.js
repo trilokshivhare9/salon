@@ -284,6 +284,7 @@ export class StaffProfileHub {
       totalAssigned,
       totalServices,
       coveragePercent,
+      assignedServices,
       categoryNamesSummary: servicesSummaryText,
       primaryCategoryName,
     };
@@ -356,11 +357,26 @@ export class StaffProfileHub {
 
     // Dynamic, truthful leave history subtitle
     let leaveSubtitle = 'No leaves recorded';
+    let upcomingLeavesList = [];
     if (staffLeaves.length > 0) {
       const sortedLeaves = [...staffLeaves].sort((a, b) => {
-        const da = a.startDate || '';
-        const db = b.startDate || '';
+        const da = String(a.startDate || '');
+        const db = String(b.startDate || '');
         return db.localeCompare(da);
+      });
+      upcomingLeavesList = sortedLeaves.slice(0, 3).map((lv) => {
+        const startFmt = lv.startDate
+          ? new Date(lv.startDate).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })
+          : 'Recent';
+        const endFmt = lv.endDate && lv.endDate !== lv.startDate
+          ? new Date(lv.endDate).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })
+          : null;
+        return {
+          dateRange: endFmt ? `${startFmt} – ${endFmt}` : startFmt,
+          portion: lv.isPartialDay ? (lv.startTime ? `${lv.startTime}–${lv.endTime}` : 'Half Day') : 'Full Day',
+          reason: lv.reason || lv.leaveType || 'Leave',
+          status: (lv.status || 'ACTIVE').toUpperCase(),
+        };
       });
       const latest = sortedLeaves[0];
       const startFormatted = latest.startDate
@@ -378,8 +394,8 @@ export class StaffProfileHub {
       ? 'badge-leave'
       : (pendingRequests > 0 ? 'badge-amber' : 'badge-green');
     const pillBadgeText = (schedule?.isOnLeaveToday || todayLeave)
-      ? 'On Leave Today'
-      : (pendingRequests > 0 ? `${pendingRequests} Pending` : 'Clear Roster');
+      ? 'On Leave'
+      : (pendingRequests > 0 ? `${pendingRequests} Pending` : 'No Leave');
 
     return {
       pendingRequests,
@@ -390,6 +406,7 @@ export class StaffProfileHub {
       dutySub,
       dutySubClass,
       leaveSubtitle,
+      upcomingLeavesList,
       pillBadgeClass,
       pillBadgeText,
     };
@@ -417,30 +434,64 @@ export class StaffProfileHub {
       </svg>
     `;
 
+    const fullDayNames = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+    const shortDayNames = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+    const dayPillsWithShort = (schedule.dayPills || []).map((p, idx) => ({
+      ...p,
+      shortName: shortDayNames[idx] || p.letter,
+      fullName: fullDayNames[idx] || p.dayName,
+      rangeText: p.isToday && schedule.isOnLeaveToday
+        ? 'On Leave Today'
+        : (p.isOpen && p.startTime && p.endTime
+            ? `${this.formatTime12h(p.startTime)} – ${this.formatTime12h(p.endTime)}`
+            : 'Day Off'),
+    }));
+
+    const teamList = Array.isArray(ctx?.staffList) ? ctx.staffList : [];
+    const assignedPreview = (services.assignedServices || []).slice(0, 8);
+    const hiddenServicesCount = Math.max(0, (services.totalAssigned || 0) - assignedPreview.length);
+
     return `
       <div class="staff-hub-shell">
-        <!-- 1. Top Navigation Bar: Back to Stylists + iOS Active Toggle Switch -->
+        <!-- 1. Top Navigation Bar: Back + Quick Stylist Switcher + Active Toggle -->
         <div class="staff-hub-nav">
-          <button type="button" class="btn-staff-back" id="btn-back-to-staff-list" aria-label="Back to Stylists">
-            <span class="back-chevron">‹</span>
-            <span>Back to Stylists</span>
-          </button>
+          <div class="staff-nav-left-group">
+            <button type="button" class="btn-staff-back" id="btn-back-to-staff-list" aria-label="Back to Stylists">
+              <span class="back-chevron">‹</span>
+              <span>All Stylists</span>
+            </button>
+
+            ${teamList.length > 1 ? `
+              <div class="staff-quick-switcher" aria-label="Switch stylist">
+                ${teamList.map((tm) => {
+                  const isCur = String(tm.id) === String(staff.id);
+                  const ini = (tm.name || 'S').trim().charAt(0).toUpperCase();
+                  return `
+                    <button type="button" class="staff-switcher-chip ${isCur ? 'active' : ''}" data-staff-id="${tm.id}" title="View ${tm.name}">
+                      <span class="switcher-dot">${ini}</span>
+                      <span>${tm.name}</span>
+                    </button>
+                  `;
+                }).join('')}
+              </div>
+            ` : ''}
+          </div>
 
           <div class="staff-status-toggle-pill ${isOnline ? 'is-active' : 'is-inactive'}" 
                id="btn-toggle-staff-status" 
                data-id="${staff.id}" 
                role="button" 
                tabindex="0"
-               title="${isOnline ? 'Click to Deactivate Stylist' : 'Click to Activate Stylist'}">
+               title="${isOnline ? 'Stylist can receive bookings. Click to pause.' : 'Stylist is paused. Click to activate.'}">
             <span class="toggle-status-dot"></span>
-            <span class="toggle-status-text">${isOnline ? 'Active' : 'Inactive'}</span>
+            <span class="toggle-status-text">${isOnline ? 'Active for Bookings' : 'Paused'}</span>
             <div class="ios-switch-track">
               <div class="ios-switch-thumb"></div>
             </div>
           </div>
         </div>
 
-        <!-- 2. Stylist Profile Hero Card -->
+        <!-- 2. Profile Hero Banner (Mobile-safe stacked rows + Clean Desktop Banner) -->
         <div class="staff-hero-card">
           <div class="hero-top-row">
             <div class="hero-identity-group">
@@ -453,16 +504,17 @@ export class StaffProfileHub {
               <div class="hero-details-col">
                 <div class="hero-title-row">
                   <h2 class="hero-stylist-name">${staff.name}</h2>
-                  <span class="hero-verified-badge" title="Verified Stylist">✓</span>
+                  <span class="hero-verified-badge" title="Active Stylist">✓</span>
                 </div>
                 <div class="hero-badges-row">
                   <span class="hero-role-pill">${staff.role || 'Senior Stylist'}</span>
-                  <span class="hero-station-pill">📍 Station #${staff.stationNumber || '1'}</span>
+                  <span class="hero-station-pill">Station #${staff.stationNumber || '1'}</span>
+                  <span class="hero-inline-duty ${leaves.dutyDotClass}">● ${leaves.dutyStatus} · ${schedule.todayShiftText}</span>
                 </div>
               </div>
             </div>
 
-            <button type="button" class="btn-hero-edit" id="btn-hero-edit-profile" title="Edit Stylist Profile">
+            <button type="button" class="btn-hero-edit" id="btn-hero-edit-profile" title="Edit Stylist Details">
               <span>✏️</span>
               <span>Edit</span>
             </button>
@@ -471,39 +523,38 @@ export class StaffProfileHub {
           <div class="hero-contact-grid">
             <a href="tel:${staff.phone || ''}" class="hero-contact-card" title="Call ${staff.name}">
               <div class="contact-icon-box">
-                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
                   <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"></path>
                 </svg>
               </div>
               <div class="contact-info-col">
                 <span class="contact-label">Phone</span>
-                <span class="contact-value">${(staff.phone || '+91 7999817743').replace(/^(\+91)(\d)/, '$1 $2')}</span>
+                <span class="contact-value">${staff.phone ? staff.phone.replace(/^(\+91)(\d)/, '$1 $2') : 'Not added'}</span>
               </div>
             </a>
 
-            <a href="mailto:${staff.email || ''}" class="hero-contact-card" title="Email ${staff.name}">
+            <a href="${staff.email ? `mailto:${staff.email}` : '#'}" class="hero-contact-card" title="${staff.email || 'No email added'}">
               <div class="contact-icon-box">
-                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
                   <path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"></path>
                   <polyline points="22,6 12,13 2,6"></polyline>
                 </svg>
               </div>
               <div class="contact-info-col">
                 <span class="contact-label">Email</span>
-                <span class="contact-value">${staff.email ? (staff.email.length > 17 ? staff.email.slice(0, 16) + '...' : staff.email) : 'trilokshivhare9@...'}</span>
+                <span class="contact-value">${staff.email || 'Not added'}</span>
               </div>
             </a>
           </div>
         </div>
 
-        <!-- 3. Key Metrics 3-Stat Strip -->
+        <!-- Mobile Compact 3-Stat Strip (Hidden on Desktop >= 992px) -->
         <div class="staff-metrics-strip">
-          <!-- Card 1: Today's Shift -->
-          <div class="metric-stat-card" data-open-workspace="schedule" role="button" tabindex="0" title="View Weekly Schedule & Shift Hours">
+          <div class="metric-stat-card" data-open-workspace="schedule" role="button" tabindex="0">
             <div class="metric-header">
               <div class="metric-header-left">
                 <span class="${schedule.isOnLeaveToday ? 'dot-rose' : (schedule.isSalonClosedToday ? 'dot-amber' : (schedule.isScheduledToday ? 'dot-cyan' : 'dot-gray'))}">●</span>
-                <span>Today's Shift</span>
+                <span>Today's Hours</span>
               </div>
               <span class="metric-card-chevron">›</span>
             </div>
@@ -511,8 +562,7 @@ export class StaffProfileHub {
             <div class="metric-sub ${schedule.isOnLeaveToday ? 'sub-rose' : 'sub-cyan'}">${schedule.shiftSubtitle}</div>
           </div>
 
-          <!-- Card 2: Services -->
-          <div class="metric-stat-card" data-open-workspace="services" role="button" tabindex="0" title="View & Manage Qualified Services">
+          <div class="metric-stat-card" data-open-workspace="services" role="button" tabindex="0">
             <div class="metric-header">
               <div class="metric-header-left">
                 <span class="dot-purple">●</span>
@@ -520,12 +570,11 @@ export class StaffProfileHub {
               </div>
               <span class="metric-card-chevron">›</span>
             </div>
-            <div class="metric-value">${services.totalAssigned} Assigned</div>
+            <div class="metric-value">${services.totalAssigned} Enabled</div>
             <div class="metric-sub sub-purple">${services.primaryCategoryName}</div>
           </div>
 
-          <!-- Card 3: Status -->
-          <div class="metric-stat-card" data-open-workspace="leaves" role="button" tabindex="0" title="View Duty Status & Leave History">
+          <div class="metric-stat-card" data-open-workspace="leaves" role="button" tabindex="0">
             <div class="metric-header">
               <div class="metric-header-left">
                 <span class="${leaves.dutyDotClass}">●</span>
@@ -538,124 +587,188 @@ export class StaffProfileHub {
           </div>
         </div>
 
-        <!-- 4. Interactive Card 1: Weekly Schedule & Hours -->
-        <div class="hub-feature-card card-schedule" data-open-workspace="schedule" role="button" tabindex="0">
-          <div class="card-header-row">
-            <div class="card-header-left">
-              <div class="feature-icon-box icon-teal">
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-                  <circle cx="12" cy="12" r="10"></circle>
-                  <polyline points="12 6 12 12 16 14"></polyline>
-                </svg>
-              </div>
-              <div class="feature-title-col">
-                <div class="feature-title-row">
-                  <span class="feature-title-text">Weekly Schedule & Hours</span>
-                  <span class="feature-pill-badge badge-cyan">${schedule.followsSalon ? 'Salon Master' : 'Custom Shift'}</span>
+        <!-- 3. Balanced 2-Column Rich Workspace Grid on Desktop -->
+        <div class="staff-hub-desktop-grid">
+          <!-- LEFT COLUMN: Readable 7-Day Working Hours Roster -->
+          <div class="staff-hub-left-col">
+            <div class="hub-feature-card card-schedule" data-open-workspace="schedule" role="button" tabindex="0">
+              <div class="card-header-row">
+                <div class="card-header-left">
+                  <div class="feature-icon-box icon-teal">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                      <circle cx="12" cy="12" r="10"></circle>
+                      <polyline points="12 6 12 12 16 14"></polyline>
+                    </svg>
+                  </div>
+                  <div class="feature-title-col">
+                    <div class="feature-title-row">
+                      <span class="feature-title-text">Weekly Hours</span>
+                      <span class="feature-pill-badge badge-cyan">${schedule.followsSalon ? 'Salon Hours' : 'Custom'}</span>
+                    </div>
+                    <div class="feature-subtitle">
+                      <strong class="sub-cyan">Today: ${schedule.todayShiftText}</strong> • ${schedule.workingDaysCount} working days
+                    </div>
+                  </div>
                 </div>
-                <div class="feature-subtitle">
-                  <strong class="sub-cyan">Today: ${schedule.todayShiftText}</strong> • ${schedule.workingDaysCount} Days
+                <div class="card-header-actions">
+                  <button type="button" class="hub-action-link" id="btn-edit-roster-link">Change Hours</button>
+                  <div class="btn-card-chevron">${chevronSvg}</div>
                 </div>
               </div>
-            </div>
-            <div class="card-header-actions">
-              <div class="btn-card-chevron">${chevronSvg}</div>
+
+              <!-- Mobile 7-Day Compact Strip -->
+              <div class="schedule-day-strip">
+                ${dayPillsWithShort.map((p) => `
+                  <div class="day-chip-cell ${p.isToday ? 'is-today' : ''} ${p.isOpen ? 'is-working' : 'is-off'} ${p.isToday && schedule.isOnLeaveToday ? 'is-leave-today' : ''}" title="${p.dayName}: ${p.shiftDetails}">
+                    <span class="day-chip-letter">${p.letter}</span>
+                    <span class="day-chip-badge ${p.isToday && schedule.isOnLeaveToday ? 'badge-leave' : (p.isOpen ? 'badge-work' : 'badge-off')}">${p.isToday && schedule.isOnLeaveToday ? 'Leave' : (p.isOpen ? p.hoursBadge : 'Off')}</span>
+                  </div>
+                `).join('')}
+              </div>
+
+              <!-- Desktop Friendly 7-Day Schedule Table (Plain English) -->
+              <div class="schedule-roster-rows">
+                ${dayPillsWithShort.map((p) => `
+                  <div class="roster-day-row ${p.isToday ? 'is-today' : ''} ${p.isOpen ? '' : 'is-off'}">
+                    <div class="roster-day-name">
+                      <span>${p.fullName}</span>
+                      ${p.isToday ? '<span class="roster-today-tag">Today</span>' : ''}
+                    </div>
+                    <div class="roster-day-time">${p.rangeText}</div>
+                    <div class="roster-day-hrs">
+                      ${p.isToday && schedule.isOnLeaveToday
+                        ? '<span class="roster-pill leave">Leave</span>'
+                        : (p.isOpen
+                            ? `<span class="roster-pill open">${p.hoursBadge}</span>`
+                            : '<span class="roster-pill off">Off</span>')}
+                    </div>
+                  </div>
+                `).join('')}
+              </div>
             </div>
           </div>
 
-          <!-- 7-Day Day Chips Strip -->
-          <div class="schedule-day-strip">
-            ${schedule.dayPills
-              .map(
-                (p) => `
-              <div class="day-chip-cell ${p.isToday ? 'is-today' : ''} ${p.isOpen ? 'is-working' : 'is-off'} ${p.isToday && schedule.isOnLeaveToday ? 'is-leave-today' : ''}" title="${p.dayName}: ${p.shiftDetails}">
-                <span class="day-chip-letter">${p.letter}</span>
-                <span class="day-chip-badge ${p.isToday && schedule.isOnLeaveToday ? 'badge-leave' : (p.isOpen ? 'badge-work' : 'badge-off')}">${p.isToday && schedule.isOnLeaveToday ? 'Leave' : (p.isOpen ? p.hoursBadge : 'Off')}</span>
-              </div>
-            `
-              )
-              .join('')}
-          </div>
-        </div>
-
-        <!-- 5. Interactive Card 2: Assigned Services -->
-        <div class="hub-feature-card card-services" data-open-workspace="services" role="button" tabindex="0">
-          <div class="card-header-row">
-            <div class="card-header-left">
-              <div class="feature-icon-box icon-purple">
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-                  <circle cx="6" cy="6" r="3"></circle>
-                  <circle cx="6" cy="18" r="3"></circle>
-                  <line x1="20" y1="4" x2="8.12" y2="15.88"></line>
-                  <line x1="14.47" y1="14.48" x2="20" y2="20"></line>
-                  <line x1="8.12" y1="8.12" x2="12" y2="12"></line>
-                </svg>
-              </div>
-              <div class="feature-title-col">
-                <div class="feature-title-row">
-                  <span class="feature-title-text">Assigned Services</span>
-                  <span class="feature-pill-badge badge-purple">${services.totalAssigned}/${services.totalServices}</span>
+          <!-- RIGHT COLUMN: Services Offered (Actual Pills) + Time Off & Leaves -->
+          <div class="staff-hub-right-col">
+            <!-- Services Offered Card -->
+            <div class="hub-feature-card card-services" data-open-workspace="services" role="button" tabindex="0">
+              <div class="card-header-row">
+                <div class="card-header-left">
+                  <div class="feature-icon-box icon-purple">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                      <circle cx="6" cy="6" r="3"></circle>
+                      <circle cx="6" cy="18" r="3"></circle>
+                      <line x1="20" y1="4" x2="8.12" y2="15.88"></line>
+                      <line x1="14.47" y1="14.48" x2="20" y2="20"></line>
+                      <line x1="8.12" y1="8.12" x2="12" y2="12"></line>
+                    </svg>
+                  </div>
+                  <div class="feature-title-col">
+                    <div class="feature-title-row">
+                      <span class="feature-title-text">Services Offered</span>
+                      <span class="feature-pill-badge badge-purple">${services.totalAssigned} of ${services.totalServices}</span>
+                    </div>
+                    <div class="feature-subtitle">${services.categoryNamesSummary}</div>
+                  </div>
                 </div>
-                <div class="feature-subtitle">${services.categoryNamesSummary}</div>
-              </div>
-            </div>
-            <div class="card-header-actions">
-              <button type="button" class="btn-manage-services-action" id="btn-card-manage-services">
-                <span>Manage</span>
-              </button>
-              <div class="btn-card-chevron">${chevronSvg}</div>
-            </div>
-          </div>
-
-          <div class="services-stat-strip">
-            <div class="services-bar-track">
-              <div class="services-bar-fill" style="width: ${services.coveragePercent}%;"></div>
-            </div>
-            <div class="services-stat-metrics">
-              <div class="stat-metric-item">
-                <span class="stat-dot dot-purple">●</span>
-                <span class="stat-label">Assigned:</span>
-                <strong class="stat-val font-purple">${services.totalAssigned}</strong>
-              </div>
-              <div class="stat-metric-item">
-                <span class="stat-dot dot-muted">●</span>
-                <span class="stat-label">Total Catalog:</span>
-                <strong class="stat-val">${services.totalServices}</strong>
-              </div>
-              <div class="stat-metric-item stat-pct">
-                <span class="stat-pct-badge">${services.coveragePercent}% Active</span>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <!-- 6. Interactive Card 3: Leaves & Time Off -->
-        <div class="hub-feature-card card-leaves" data-open-workspace="leaves" role="button" tabindex="0">
-          <div class="card-header-row">
-            <div class="card-header-left">
-              <div class="feature-icon-box icon-green">
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-                  <rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect>
-                  <line x1="16" y1="2" x2="16" y2="6"></line>
-                  <line x1="8" y1="2" x2="8" y2="6"></line>
-                  <line x1="3" y1="10" x2="21" y2="10"></line>
-                </svg>
-              </div>
-              <div class="feature-title-col">
-                <div class="feature-title-row">
-                  <span class="feature-title-text">Leaves & Time Off</span>
-                  <span class="feature-pill-badge ${leaves.pillBadgeClass}">
-                    ${leaves.pillBadgeText}
-                  </span>
+                <div class="card-header-actions">
+                  <button type="button" class="btn-manage-services-action" id="btn-card-manage-services">
+                    <span>Manage</span>
+                  </button>
+                  <div class="btn-card-chevron">${chevronSvg}</div>
                 </div>
-                <div class="feature-subtitle">${leaves.leaveSubtitle}</div>
+              </div>
+
+              <!-- Desktop Real Service Chips (Shows actual services instead of empty bar) -->
+              <div class="desktop-service-chips-box">
+                ${assignedPreview.length === 0 ? `
+                  <div class="desktop-empty-hint">No services selected yet. Click <strong>Edit Services</strong> to choose what ${staff.name} does.</div>
+                ` : `
+                  <div class="desktop-service-chips-wrap">
+                    ${assignedPreview.map((svc) => `
+                      <span class="desktop-svc-chip">
+                        <span>${svc.name || 'Service'}</span>
+                        ${svc.price ? `<span class="svc-chip-price">₹${Number(svc.price)}</span>` : ''}
+                      </span>
+                    `).join('')}
+                    ${hiddenServicesCount > 0 ? `
+                      <span class="desktop-svc-chip more">+${hiddenServicesCount} more services</span>
+                    ` : ''}
+                  </div>
+                `}
+              </div>
+
+              <!-- Mobile Compact Bar -->
+              <div class="services-stat-strip">
+                <div class="services-bar-track">
+                  <div class="services-bar-fill" style="width: ${services.coveragePercent}%;"></div>
+                </div>
+                <div class="services-stat-metrics">
+                  <div class="stat-metric-item">
+                    <span class="stat-dot dot-purple">●</span>
+                    <span class="stat-label">Enabled:</span>
+                    <strong class="stat-val font-purple">${services.totalAssigned}</strong>
+                  </div>
+                  <div class="stat-metric-item">
+                    <span class="stat-dot dot-muted">●</span>
+                    <span class="stat-label">Salon Menu:</span>
+                    <strong class="stat-val">${services.totalServices}</strong>
+                  </div>
+                  <div class="stat-metric-item stat-pct">
+                    <span class="stat-pct-badge">${services.coveragePercent === 100 ? 'All Enabled' : `${services.coveragePercent}% Enabled`}</span>
+                  </div>
+                </div>
               </div>
             </div>
-            <div class="card-header-actions">
-              <button type="button" class="btn-add-leave-action" id="btn-card-add-leave">
-                <span>+ Leave</span>
-              </button>
-              <div class="btn-card-chevron">${chevronSvg}</div>
+
+            <!-- Leaves & Time Off Card -->
+            <div class="hub-feature-card card-leaves" data-open-workspace="leaves" role="button" tabindex="0">
+              <div class="card-header-row">
+                <div class="card-header-left">
+                  <div class="feature-icon-box icon-green">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                      <rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect>
+                      <line x1="16" y1="2" x2="16" y2="6"></line>
+                      <line x1="8" y1="2" x2="8" y2="6"></line>
+                      <line x1="3" y1="10" x2="21" y2="10"></line>
+                    </svg>
+                  </div>
+                  <div class="feature-title-col">
+                    <div class="feature-title-row">
+                      <span class="feature-title-text">Time Off &amp; Leaves</span>
+                      <span class="feature-pill-badge ${leaves.pillBadgeClass}">
+                        ${leaves.pillBadgeText}
+                      </span>
+                    </div>
+                    <div class="feature-subtitle">${leaves.leaveSubtitle}</div>
+                  </div>
+                </div>
+                <div class="card-header-actions">
+                  <button type="button" class="btn-add-leave-action" id="btn-card-add-leave">
+                    <span>+ Add Leave</span>
+                  </button>
+                  <div class="btn-card-chevron">${chevronSvg}</div>
+                </div>
+              </div>
+
+              <!-- Desktop Leave Detail Summary Box -->
+              <div class="desktop-leaves-preview">
+                ${(leaves.upcomingLeavesList || []).length === 0 ? `
+                  <div class="desktop-empty-hint">
+                    ${staff.name} is scheduled as normal on all working days. Click <strong>+ Add Leave</strong> to mark holidays or sick leave.
+                  </div>
+                ` : `
+                  <div class="desktop-leaves-list">
+                    ${leaves.upcomingLeavesList.map((lv) => `
+                      <div class="desktop-leave-row">
+                        <span class="leave-row-date">${lv.dateRange}</span>
+                        <span class="leave-row-reason">${lv.reason} · ${lv.portion}</span>
+                        <span class="leave-row-badge">${lv.status === 'ACTIVE' || lv.status === 'APPROVED' ? 'Approved' : lv.status}</span>
+                      </div>
+                    `).join('')}
+                  </div>
+                `}
+              </div>
             </div>
           </div>
         </div>
@@ -667,6 +780,18 @@ export class StaffProfileHub {
    * Attaches listeners for the Profile Hub
    */
   static attachListeners(container, manager, staff) {
+    // 0. Quick Team Switcher Chips (Desktop 1-click switch)
+    container.querySelectorAll('.staff-switcher-chip[data-staff-id]').forEach((chip) => {
+      chip.onclick = (e) => {
+        e.preventDefault();
+        const targetId = chip.getAttribute('data-staff-id');
+        if (targetId && String(targetId) !== String(staff.id)) {
+          manager.setStaff(targetId, 'overview');
+          manager.ctx.render();
+        }
+      };
+    });
+
     // 1. Back button to staff list
     const backBtn = container.querySelector('#btn-back-to-staff-list');
     if (backBtn) {

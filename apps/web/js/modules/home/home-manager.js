@@ -39,6 +39,8 @@ export class HomeManager {
       onCopyLink: options.onCopyLink || (() => {}),
       onFilterQueue: options.onFilterQueue || null,
       onOpenQuickRequests: options.onOpenQuickRequests || (() => {}),
+      onAcceptQuickRequest: options.onAcceptQuickRequest || null,
+      onDeclineQuickRequest: options.onDeclineQuickRequest || null,
     };
   }
 
@@ -58,13 +60,14 @@ export class HomeManager {
   attachEventListeners(container) {
     if (!container) return;
 
-    // 1. Store QR Buttons (Hero button & Bento launchpad tile)
+    // 1. Store QR Buttons (Hero button, mobile compact chip & Bento launchpad tile)
     const handleOpenQr = (e) => {
       e.preventDefault();
       this.options.onOpenQrModal();
     };
-    container.querySelector('#btn-home-store-qr')?.addEventListener('click', handleOpenQr);
-    container.querySelector('#card-action-qr')?.addEventListener('click', handleOpenQr);
+    container.querySelectorAll('#btn-home-store-qr, .btn-home-store-qr, #card-action-qr').forEach((btn) => {
+      btn.addEventListener('click', handleOpenQr);
+    });
 
     // 2. Quick Requests Button & Card (Opens Accept/Reject Popup Modal)
     container.querySelectorAll('.btn-open-quick-modal, #btn-hero-quick-requests, #home-quick-booking-card').forEach((btn) => {
@@ -78,13 +81,14 @@ export class HomeManager {
       });
     });
 
-    // 2. Share Booking Link Buttons (Hero button & Bento launchpad tile)
+    // 2. Share Booking Link Buttons (Hero button, mobile compact chip & Bento launchpad tile)
     const handleCopyLink = (e) => {
       e.preventDefault();
       this.options.onCopyLink();
     };
-    container.querySelector('#btn-home-copy-link')?.addEventListener('click', handleCopyLink);
-    container.querySelector('#card-action-copy')?.addEventListener('click', handleCopyLink);
+    container.querySelectorAll('#btn-home-copy-link, .btn-home-copy-link, #card-action-copy').forEach((btn) => {
+      btn.addEventListener('click', handleCopyLink);
+    });
 
     // 3. View Full Queue (Button & Bento tile)
     const handleViewQueue = (e) => {
@@ -173,5 +177,42 @@ export class HomeManager {
         });
       });
     }
+
+    // 9. Inline Dashboard Accept / Reject Quick Booking Requests
+    container.querySelectorAll('.btn-home-accept-quick').forEach((btn) => {
+      btn.addEventListener('click', async (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const target = e.currentTarget;
+        const id = target.getAttribute('data-id');
+        if (!id || target.disabled || typeof this.options.onAcceptQuickRequest !== 'function') return;
+        target.disabled = true;
+        target.classList.add('is-loading');
+        try {
+          await this.options.onAcceptQuickRequest(id);
+        } catch (_) {
+          target.disabled = false;
+          target.classList.remove('is-loading');
+        }
+      });
+    });
+
+    container.querySelectorAll('.btn-home-decline-quick').forEach((btn) => {
+      btn.addEventListener('click', async (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const target = e.currentTarget;
+        const id = target.getAttribute('data-id');
+        if (!id || target.disabled || typeof this.options.onDeclineQuickRequest !== 'function') return;
+        target.disabled = true;
+        target.classList.add('is-loading');
+        try {
+          await this.options.onDeclineQuickRequest(id);
+        } catch (_) {
+          target.disabled = false;
+          target.classList.remove('is-loading');
+        }
+      });
+    });
   }
 }
