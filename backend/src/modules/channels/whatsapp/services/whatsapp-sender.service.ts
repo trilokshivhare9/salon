@@ -213,7 +213,16 @@ export class WhatsAppSenderService implements OnModuleInit {
           };
         }
 
-        if (acc.mode === WhatsAppMode.DEDICATED && acc.phoneNumberId) {
+        if (acc.mode === WhatsAppMode.DEDICATED) {
+          if (!acc.phoneNumberId || (central.phoneNumberId && acc.phoneNumberId.trim() === central.phoneNumberId.trim())) {
+            this.logger.error(
+              `[WhatsAppSenderService] Dedicated WhatsApp account for salon ${salonId} has missing or central phoneNumberId; refusing outbound fallback.`,
+            );
+            return {
+              allowed: false,
+              reason: 'Dedicated WhatsApp account is misconfigured or missing a valid dedicated phoneNumberId.',
+            };
+          }
           phoneId = acc.phoneNumberId;
           if (acc.accessTokenEncrypted && acc.accessTokenEncrypted !== 'system_managed') {
             accessToken = acc.accessTokenEncrypted;

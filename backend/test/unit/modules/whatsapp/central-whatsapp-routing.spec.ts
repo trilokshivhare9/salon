@@ -27,9 +27,11 @@ import { RescheduleService } from '../../../../src/modules/salon-admin/appointme
 import { QuickCodeService } from '../../../../src/modules/salon-admin/quick-booking/quick-code.service';
 import { QuickBookingService } from '../../../../src/modules/salon-admin/quick-booking/quick-booking.service';
 import { SalonsService } from '../../../../src/modules/salon-admin/salons/salons.service';
+import { ServicesService } from '../../../../src/modules/salon-admin/services/services.service';
+import { StaffService } from '../../../../src/modules/salon-admin/staff/staff.service';
 import { ReportsService } from '../../../../src/modules/salon-admin/reports/reports.service';
 import { StylistStatusEngine } from '../../../../src/modules/salon-admin/staff/engines/stylist-status.engine';
-import { ActionUtils } from '../../../../src/modules/channels/whatsapp/actions/shared/action-utils';
+import { ActionUtils, ACTIVE_LOCK_BOOKING_STATUSES } from '../../../../src/modules/channels/whatsapp/actions/shared/action-utils';
 import { InMemoryPrisma } from './harness/in-memory-prisma';
 
 const CENTRAL_PHONE_ID = '1344691785393273';
@@ -890,5 +892,266 @@ describe('Central Shared WhatsApp Architecture & Routing', () => {
       CENTRAL_PHONE_ID,
       expect.any(String),
     );
+  });
+
+  it('TC-CWA-18: Rejects binding central WHATSAPP_PHONE_NUMBER_ID as DEDICATED across SalonsService & WhatsAppService', async () => {
+    const { whatsAppService, prisma } = await buildStack();
+    const prismaWithAdmin: any = Object.create(prisma);
+    prismaWithAdmin.admin = { findUnique: jest.fn(async () => null) };
+    const configStub: any = {
+      get: jest.fn((k: string) => (k === 'whatsapp.phoneNumberId' ? CENTRAL_PHONE_ID : undefined)),
+    };
+    const salonsService = new SalonsService(
+      prismaWithAdmin,
+      configStub,
+      whatsAppService,
+      { emitSalonCreated: jest.fn() } as any,
+    );
+
+    await expect(
+      salonsService.createSalonBySuperAdmin('super-1', {
+        name: 'Conflict Salon',
+        email: 'conflict@test.com',
+        phone: '+919911223344',
+        ownerName: 'Owner',
+        salonCode: 'CONF01',
+        whatsappMode: 'DEDICATED',
+        whatsappPhoneNumberId: CENTRAL_PHONE_ID,
+      } as any),
+    ).rejects.toThrow(/platform central WhatsApp Phone Number ID/i);
+
+    await expect(salonsService.linkSalonWhatsAppAccount(SALON_A_ID, CENTRAL_PHONE_ID)).rejects.toThrow(
+      /platform central WhatsApp Phone Number ID/i,
+    );
+
+    await expect(
+      salonsService.updateSalonWhatsAppConfig(SALON_A_ID, { phoneNumberId: CENTRAL_PHONE_ID }),
+    ).rejects.toThrow(/platform central WhatsApp Phone Number ID/i);
+
+    await expect(
+      whatsAppService.connectSalonWhatsApp(SALON_A_ID, { phoneNumberId: CENTRAL_PHONE_ID }),
+    ).rejects.toThrow(/platform central WhatsApp Phone Number ID/i);
+  });
+
+  it('TC-CWA-19: Legacy DB row holding central phoneNumberId in DEDICATED mode (even DEACTIVATED) never locks out Central routing or Hi_<CODE>', async () => {
+    const { controller, sent, prisma, flushQueue } = await buildStack();
+
+    // Inject corrupt legacy state: Salon A accidentally marked DEDICATED on CENTRAL_PHONE_ID & DEACTIVATED
+    prisma.tables.whatsAppAccount[0].mode = WhatsAppMode.DEDICATED;
+    prisma.tables.whatsAppAccount[0].phoneNumberId = CENTRAL_PHONE_ID;
+    prisma.tables.salon[0].status = SalonStatus.DEACTIVATED;
+
+    // 1. Brand-new customer sending "Hi" to central number STILL receives code prompt (never deactivated lockout!)
+    await controller.handleWebhook(webhookBody({ text: 'Hi' }), createMockRes());
+    await flushQueue();
+    expect(sent[0].payload.textBody).toContain('Salon Code');
+    expect(sent[0].payload.textBody).not.toContain('temporarily inactive');
+
+    // 2. Customer scanning/sending "Hi_ROYAL01" routes cleanly to Salon B
+    sent.length = 0;
+    await controller.handleWebhook(webhookBody({ text: 'Hi_ROYAL01' }), createMockRes());
+    await flushQueue();
+    expect(prisma.tables.user[0].lastActiveSalonId).toBe(SALON_B_ID);
+    expect(sent[sent.length - 1].payload.bodyText).toContain('Royal Cuts');
+  });
+
+  it('TC-CWA-20: Unready (0 services/stylists), deactivated, or deleted lastActiveSalon clears stale link without emitting "Our salon Notice" and lets Hi_ROYAL01 switch immediately', async () => {
+    const { controller, whatsAppService, sent, prisma, flushQueue } = await buildStack({
+      users: [{ id: 'u1', phone: CUSTOMER_CANONICAL, name: 'Aarav', lastActiveSalonId: SALON_A_ID }],
+    });
+
+    // 1. Salon A becomes unready (0 services) even though DB status is still ACTIVE -> clears lastActiveSalonId cleanly
+    prisma.tables.salon[0].services = [];
+    await controller.handleWebhook(webhookBody({ text: 'Hi' }), createMockRes());
+    await flushQueue();
+    expect(prisma.tables.user[0].lastActiveSalonId).toBeNull();
+    expect(sent[0].payload.textBody).not.toContain('Our salon Notice');
+    expect(sent[0].payload.textBody).toContain('Salon Code');
+
+    // 2. Direct/stale cache invocation when salon no longer exists in DB NEVER outputs "Our salon Notice" and switches via Hi_ROYAL01
+    sent.length = 0;
+    prisma.tables.user[0].lastActiveSalonId = 'deleted-salon-id';
+    const deletedFallback = await whatsAppService.handleIncomingMessage(
+      'deleted-salon-id',
+      CUSTOMER_WA_DIGITS,
+      'Hi',
+      undefined,
+      CENTRAL_PHONE_ID,
+      'Aarav',
+    );
+    expect(deletedFallback.replyMessage).not.toContain('Our salon Notice');
+    expect(deletedFallback.replyMessage).toContain('Salon Code');
+    expect(prisma.tables.user[0].lastActiveSalonId).toBeNull();
+
+    // 3. Switching directly via Hi_ROYAL01 out of missing/unready salon opens Royal Cuts seamlessly
+    const switched = await whatsAppService.handleIncomingMessage(
+      'deleted-salon-id',
+      CUSTOMER_WA_DIGITS,
+      'Hi_ROYAL01',
+      undefined,
+      CENTRAL_PHONE_ID,
+      'Aarav',
+    );
+    expect(switched.replyMessage).toContain('Royal Cuts');
+  });
+
+  it('TC-CWA-21: Inactive-appointment button tap clears lastActiveSalonId only when it matches that dead salon', async () => {
+    const { controller, sent, prisma, flushQueue } = await buildStack({
+      users: [{ id: 'u1', phone: CUSTOMER_CANONICAL, name: 'Aarav', lastActiveSalonId: SALON_A_ID }],
+      salonUsers: [{ id: 'su-a1', salonId: SALON_A_ID, userId: 'u1', isBookingBlocked: false }],
+      appointments: [
+        {
+          id: 'appt-dead-a',
+          salonId: SALON_A_ID,
+          salonUserId: 'su-a1',
+          status: AppointmentStatus.CONFIRMED,
+        },
+      ],
+    });
+    prisma.tables.salon[0].status = SalonStatus.DEACTIVATED;
+
+    await controller.handleWebhook(
+      webhookBody({ buttonId: 'propose_accept_appt-dead-a', buttonTitle: 'Accept' }),
+      createMockRes(),
+    );
+    await flushQueue();
+    expect(sent[0].payload.textBody).toContain('currently inactive');
+    expect(prisma.tables.user[0].lastActiveSalonId).toBeNull();
+  });
+
+  it('TC-CWA-22: Truly DEDICATED channel blocks cross-salon Hi_GLAMO01 leakage, and its deactivation does not disturb Central SHARED salons', async () => {
+    const { controller, whatsAppService, sent, prisma, flushQueue } = await buildStack();
+    prisma.tables.salon[2].services = [
+      { id: 'svc-c', name: 'Cut', price: 400, durationMinutes: 30, gender: ServiceGender.UNISEX, status: 'ACTIVE' },
+    ];
+    prisma.tables.salon[2].stylists = [
+      { id: 'sty-c', name: 'Zoya', status: 'ACTIVE', services: [{ serviceId: 'svc-c' }] },
+    ];
+
+    // 1. Customer messaging Salon C's DEDICATED phoneNumberId with "Hi_GLAMO01" must NOT leak Glamour Studio's menu
+    const isolated = await whatsAppService.handleIncomingMessage(
+      SALON_DED_ID,
+      CUSTOMER_WA_DIGITS,
+      'Hi_GLAMO01',
+      undefined,
+      DEDICATED_PHONE_ID,
+      'Aarav',
+    );
+    expect(isolated.replyMessage).toContain('exclusively for *Crown Dedicated*');
+    expect(isolated.replyMessage).not.toContain('Book Salon');
+
+    // 2. Deactivating DEDICATED Salon C only stops Salon C's DEDICATED number; Central Hi_GLAMO01 still works cleanly
+    sent.length = 0;
+    prisma.tables.salon[2].status = SalonStatus.DEACTIVATED;
+    WhatsAppController.invalidateRouting(DEDICATED_PHONE_ID);
+
+    await controller.handleWebhook(webhookBody({ phoneNumberId: DEDICATED_PHONE_ID, text: 'Hi' }), createMockRes());
+    await flushQueue();
+    expect(sent[0].payload.textBody).toContain('Crown Dedicated Status Update');
+
+    sent.length = 0;
+    await controller.handleWebhook(webhookBody({ phoneNumberId: CENTRAL_PHONE_ID, text: 'Hi_GLAMO01' }), createMockRes());
+    await flushQueue();
+    expect(sent[sent.length - 1].payload.bodyText).toContain('Glamour Studio');
+  });
+
+  it('TC-CWA-23: WhatsAppSenderService fails closed when DEDICATED account has null or central phoneNumberId', async () => {
+    const centralSender = new WhatsAppSenderService(
+      {
+        whatsAppAccount: {
+          findFirst: jest.fn(async () => ({
+            mode: WhatsAppMode.DEDICATED,
+            phoneNumberId: CENTRAL_PHONE_ID,
+            isActive: true,
+          })),
+        },
+        whatsAppLog: { create: jest.fn() },
+      } as any,
+      {
+        get: jest.fn((k: string) =>
+          k === 'whatsapp.phoneNumberId'
+            ? CENTRAL_PHONE_ID
+            : k === 'whatsapp.accessToken'
+              ? 'central-token'
+              : undefined,
+        ),
+      } as any,
+    );
+
+    const fetchSpy = jest.spyOn(global as any, 'fetch').mockImplementation(async () => ({ ok: true, json: async () => ({}) }));
+    try {
+      const ok = await centralSender.sendMetaMessage(CUSTOMER_WA_DIGITS, { textBody: 'Test' }, undefined, SALON_DED_ID);
+      expect(ok).toBe(false);
+      expect(fetchSpy).not.toHaveBeenCalled();
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
+
+  it('TC-CWA-24: Deactivation cancels PENDING_ACCEPTANCE & PENDING_RESCHEDULE, clears lastActiveSalonId, invalidates caches, and Services/Staff never override DEACTIVATED', async () => {
+    const mockCancel = jest.fn(async () => true);
+    const invalidateStateSpy = jest.fn();
+    const invalidateCatalogSpy = jest.fn();
+
+    const mockPrisma: any = {
+      salon: {
+        findUnique: jest.fn(async () => ({
+          id: SALON_A_ID,
+          name: 'Glamour Studio',
+          status: SalonStatus.ACTIVE,
+          timezone: 'Asia/Kolkata',
+          whatsappAccount: { phoneNumberId: DEDICATED_PHONE_ID },
+        })),
+        update: jest.fn(async ({ data }: any) => ({ id: SALON_A_ID, ...data })),
+      },
+      appointment: {
+        findMany: jest.fn(async ({ where }: any) => {
+          expect(where.status.in).toEqual(ACTIVE_LOCK_BOOKING_STATUSES);
+          return [{ id: 'appt-quick-1', status: AppointmentStatus.PENDING_ACCEPTANCE }];
+        }),
+      },
+      user: { updateMany: jest.fn(async () => ({ count: 1 })) },
+      stylist: { count: jest.fn(async () => 1) },
+      service: { count: jest.fn(async () => 1) },
+    };
+
+    const salonsService = new SalonsService(
+      mockPrisma,
+      { get: jest.fn() } as any,
+      { invalidateSalonState: invalidateStateSpy, assertNotCentralPhoneId: jest.fn() } as any,
+      { cancelBooking: mockCancel } as any,
+    );
+
+    await salonsService.toggleSalonStatus(SALON_A_ID, true);
+    expect(mockCancel).toHaveBeenCalledWith(SALON_A_ID, 'appt-quick-1', expect.any(Object));
+    expect(mockPrisma.user.updateMany).toHaveBeenCalledWith({
+      where: { lastActiveSalonId: SALON_A_ID },
+      data: { lastActiveSalonId: null },
+    });
+    expect(invalidateStateSpy).toHaveBeenCalledWith(SALON_A_ID, [DEDICATED_PHONE_ID]);
+
+    // Now simulate salon status is DEACTIVATED and a service/stylist sync runs
+    mockPrisma.salon.findUnique.mockResolvedValue({ id: SALON_A_ID, status: SalonStatus.DEACTIVATED });
+    mockPrisma.salon.update.mockClear();
+
+    const servicesService = new ServicesService(
+      mockPrisma,
+      { emitSalonEvent: jest.fn() } as any,
+      { invalidateSalonCatalog: invalidateCatalogSpy } as any,
+    );
+    await (servicesService as any).syncSalonActiveStatus(SALON_A_ID);
+    expect(mockPrisma.salon.update).not.toHaveBeenCalled();
+    expect(invalidateCatalogSpy).toHaveBeenCalledWith(SALON_A_ID);
+
+    invalidateCatalogSpy.mockClear();
+    const staffService = new StaffService(
+      mockPrisma,
+      { emitSalonEvent: jest.fn() } as any,
+      new StylistStatusEngine(mockPrisma),
+      { invalidateSalonCatalog: invalidateCatalogSpy } as any,
+    );
+    await (staffService as any).syncSalonActiveStatus(SALON_A_ID);
+    expect(mockPrisma.salon.update).not.toHaveBeenCalled();
+    expect(invalidateCatalogSpy).toHaveBeenCalledWith(SALON_A_ID);
   });
 });

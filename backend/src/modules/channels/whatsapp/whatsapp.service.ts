@@ -33,6 +33,11 @@ export { BookingLifecycleStage, InteractiveButton, InteractiveListRow };
 @Injectable()
 export class WhatsAppService {
   private readonly logger = new Logger(WhatsAppService.name);
+  private static readonly routingInvalidators = new Set<(phoneNumberId?: string) => void>();
+
+  public static registerRoutingInvalidator(fn: (phoneNumberId?: string) => void): void {
+    WhatsAppService.routingInvalidators.add(fn);
+  }
 
   constructor(
     private prisma: PrismaService,
@@ -456,8 +461,32 @@ export class WhatsAppService {
       code?: string;
     },
   ) {
-    const salon = await this.prisma.salon.findUnique({ where: { id: salonId } });
+    const salon = await this.prisma.salon.findUnique({
+      where: { id: salonId },
+      include: { whatsappAccount: true },
+    });
     if (!salon) throw new NotFoundException('Salon not found.');
+
+    const cleanPhoneNumberId = (data.phoneNumberId || '').trim();
+    if (!cleanPhoneNumberId) {
+      throw new BadRequestException('Meta WhatsApp Phone Number ID is required for DEDICATED mode.');
+    }
+    this.assertNotCentralPhoneId(cleanPhoneNumberId);
+
+    const existingOther = await this.prisma.whatsAppAccount.findFirst({
+      where: {
+        phoneNumberId: cleanPhoneNumberId,
+        mode: WhatsAppMode.DEDICATED,
+        salonId: { not: salonId },
+      },
+    });
+    if (existingOther) {
+      throw new BadRequestException(
+        `Meta WhatsApp Phone Number ID '${cleanPhoneNumberId}' is already linked to another salon.`,
+      );
+    }
+
+    const oldPhoneId = salon.whatsappAccount?.phoneNumberId;
 
     const accessToken =
       this.configService.get<string>('whatsapp.accessToken') ||
@@ -483,10 +512,10 @@ export class WhatsAppService {
     }
 
     let verifiedDisplayNumber = data.displayPhoneNumber;
-    if (data.phoneNumberId && accessToken) {
+    if (cleanPhoneNumberId && accessToken) {
       try {
         const phoneRes = await fetch(
-          `https://graph.facebook.com/v20.0/${data.phoneNumberId}?fields=display_phone_number,verified_name,quality_rating`,
+          `https://graph.facebook.com/v20.0/${cleanPhoneNumberId}?fields=display_phone_number,verified_name,quality_rating`,
           {
             headers: { Authorization: `Bearer ${accessToken}` },
           },
@@ -507,7 +536,7 @@ export class WhatsAppService {
       where: { salonId },
       update: {
         mode: WhatsAppMode.DEDICATED,
-        phoneNumberId: data.phoneNumberId,
+        phoneNumberId: cleanPhoneNumberId,
         displayPhoneNumber: verifiedDisplayNumber || null,
         wabaId: data.wabaId || undefined,
         accessTokenEncrypted: 'system_managed',
@@ -517,7 +546,7 @@ export class WhatsAppService {
       create: {
         salonId,
         mode: WhatsAppMode.DEDICATED,
-        phoneNumberId: data.phoneNumberId,
+        phoneNumberId: cleanPhoneNumberId,
         displayPhoneNumber: verifiedDisplayNumber || null,
         wabaId: data.wabaId || null,
         accessTokenEncrypted: 'system_managed',
@@ -526,15 +555,7 @@ export class WhatsAppService {
       },
     });
 
-    if (this.whatsAppSenderService) {
-      this.whatsAppSenderService.invalidateAccountCache(salonId);
-    }
-    if (this.whatsAppActionHandlerService) {
-      this.whatsAppActionHandlerService.invalidateSalonCatalog(salonId);
-    }
-    if (this.availabilityService) {
-      this.availabilityService.invalidateSalonScheduleCache(salonId);
-    }
+    this.invalidateSalonState(salonId, [oldPhoneId, cleanPhoneNumberId]);
 
     return this.getSalonWhatsAppStatus(salonId);
   }
@@ -554,9 +575,58 @@ export class WhatsAppService {
     }
   }
 
+  /**
+   * Atomically invalidates all WhatsApp & schedule RAM caches across controller routing,
+   * catalog/staff cache, outbound sender credentials cache, and availability windows.
+   */
+  public invalidateSalonState(
+    salonId: string,
+    phoneNumberIds: Array<string | null | undefined> = [],
+  ): void {
+    this.invalidateAccountCache(salonId);
+    this.invalidateSalonCatalog(salonId);
+    const uniqueIds = Array.from(new Set(phoneNumberIds.map((p) => (p || '').trim()).filter(Boolean)));
+    for (const inv of WhatsAppService.routingInvalidators) {
+      if (uniqueIds.length === 0) {
+        inv();
+      } else {
+        for (const pid of uniqueIds) inv(pid);
+      }
+    }
+  }
+
+  public assertNotCentralPhoneId(phoneNumberId: string | null | undefined): void {
+    const candidate = (phoneNumberId || '').trim();
+    if (!candidate) return;
+    const centralId = (this.getCentralWhatsAppConfig().phoneNumberId || '').trim();
+    if (centralId && candidate === centralId) {
+      throw new BadRequestException(
+        'The platform central WhatsApp Phone Number ID cannot be assigned as a DEDICATED salon number. Keep this salon in SHARED mode instead.',
+      );
+    }
+  }
+
+  public async getCachedSalonWithCatalog(salonId: string): Promise<any | null> {
+    if (this.whatsAppActionHandlerService) {
+      return this.whatsAppActionHandlerService.getCachedSalon(salonId);
+    }
+    return this.prisma.salon.findUnique({
+      where: { id: salonId },
+      include: {
+        services: { where: { status: 'ACTIVE' } },
+        stylists: { where: { status: 'ACTIVE' } },
+      },
+    });
+  }
+
   async disconnectSalonWhatsApp(salonId: string) {
-    const salon = await this.prisma.salon.findUnique({ where: { id: salonId } });
+    const salon = await this.prisma.salon.findUnique({
+      where: { id: salonId },
+      include: { whatsappAccount: true },
+    });
     if (!salon) throw new NotFoundException('Salon not found.');
+
+    const oldPhoneId = salon.whatsappAccount?.phoneNumberId;
 
     // Revert back to central SHARED mode instead of removing WhatsApp access
     await this.prisma.whatsAppAccount.upsert({
@@ -579,15 +649,7 @@ export class WhatsAppService {
       },
     });
 
-    if (this.whatsAppSenderService) {
-      this.whatsAppSenderService.invalidateAccountCache(salonId);
-    }
-    if (this.whatsAppActionHandlerService) {
-      this.whatsAppActionHandlerService.invalidateSalonCatalog(salonId);
-    }
-    if (this.availabilityService) {
-      this.availabilityService.invalidateSalonScheduleCache(salonId);
-    }
+    this.invalidateSalonState(salonId, [oldPhoneId]);
 
     return this.getSalonWhatsAppStatus(salonId);
   }

@@ -20,6 +20,7 @@ import { TimeUtility } from '../../../common/utils/time.utility';
 import { SalonCodeUtility } from '../../../common/utils/salon-code.utility';
 import { AdminRole, SalonStatus, StylistStatus, ServiceStatus, DayOfWeek, AppointmentStatus, WhatsAppMode } from '@prisma/client';
 import { WhatsAppService } from '../../channels/whatsapp/whatsapp.service';
+import { ACTIVE_LOCK_BOOKING_STATUSES } from '../../channels/whatsapp/actions/shared/action-utils';
 import { AppointmentsService } from '../appointments/appointments.service';
 import { MailService } from '../../core/mail/mail.service';
 
@@ -36,6 +37,37 @@ export class SalonsService {
     @Optional()
     private mailService?: MailService,
   ) { }
+
+  private assertNotCentralPhoneId(phoneNumberId?: string | null): void {
+    const candidate = (phoneNumberId || '').trim();
+    if (!candidate) return;
+    if (typeof (this.whatsAppService as any)?.assertNotCentralPhoneId === 'function') {
+      this.whatsAppService.assertNotCentralPhoneId(candidate);
+      return;
+    }
+    const centralId = (
+      this.configService?.get<string>('whatsapp.phoneNumberId') ||
+      process.env.WHATSAPP_PHONE_NUMBER_ID ||
+      ''
+    ).trim();
+    if (centralId && candidate === centralId) {
+      throw new BadRequestException(
+        'The platform central WhatsApp Phone Number ID cannot be assigned as a DEDICATED salon number. Keep this salon in SHARED mode instead.',
+      );
+    }
+  }
+
+  private invalidateWhatsAppState(
+    salonId: string,
+    phoneNumberIds: Array<string | null | undefined> = [],
+  ): void {
+    if (typeof (this.whatsAppService as any)?.invalidateSalonState === 'function') {
+      this.whatsAppService.invalidateSalonState(salonId, phoneNumberIds);
+    } else {
+      (this.whatsAppService as any)?.invalidateAccountCache?.(salonId);
+      (this.whatsAppService as any)?.invalidateSalonCatalog?.(salonId);
+    }
+  }
 
   // -------------------------------------------------------------
   // SUPER ADMIN (PLATFORM OWNER) METHODS
@@ -334,6 +366,7 @@ export class SalonsService {
 
     let metaVerifiedDisplay: string | null = null;
     if (waMode === WhatsAppMode.DEDICATED && waId) {
+      this.assertNotCentralPhoneId(waId);
       const metaCheck = await this.verifyMetaPhoneNumberId(waId);
       metaVerifiedDisplay = metaCheck.displayPhoneNumber || null;
 
@@ -628,12 +661,21 @@ export class SalonsService {
   }
 
   async linkSalonWhatsAppAccount(salonId: string, phoneNumberId: string) {
-    const salon = await this.prisma.salon.findUnique({ where: { id: salonId } });
+    const salon = await this.prisma.salon.findUnique({
+      where: { id: salonId },
+      include: { whatsappAccount: true },
+    });
     if (!salon) throw new NotFoundException('Salon not found.');
 
+    const waId = (phoneNumberId || '').trim();
+    if (!waId) {
+      throw new BadRequestException('Meta WhatsApp Phone Number ID is required for DEDICATED mode.');
+    }
+    this.assertNotCentralPhoneId(waId);
+
     // 1. Verify with Meta Cloud API
-    const metaCheck = await this.verifyMetaPhoneNumberId(phoneNumberId);
-    const waId = phoneNumberId.trim();
+    const metaCheck = await this.verifyMetaPhoneNumberId(waId);
+    const oldPhoneId = salon.whatsappAccount?.phoneNumberId;
 
     // 2. Check if another dedicated salon is already using this phone ID
     const existingWa = await this.prisma.whatsAppAccount.findFirst({
@@ -665,7 +707,7 @@ export class SalonsService {
       },
     });
 
-    this.whatsAppService.invalidateAccountCache(salonId);
+    this.invalidateWhatsAppState(salonId, [oldPhoneId, waId]);
 
     return {
       success: true,
@@ -684,7 +726,7 @@ export class SalonsService {
     const activeBookings = await this.prisma.appointment.findMany({
       where: {
         salonId,
-        status: { in: [AppointmentStatus.BOOKED, AppointmentStatus.CONFIRMED, AppointmentStatus.ON_THE_WAY, AppointmentStatus.CHECKED_IN, AppointmentStatus.SEATED_IN_CHAIR] },
+        status: { in: ACTIVE_LOCK_BOOKING_STATUSES },
         appointmentDate: { gte: startOfToday },
       },
       include: {
@@ -721,7 +763,7 @@ export class SalonsService {
       const activeBookings = await this.prisma.appointment.findMany({
         where: {
           salonId,
-          status: { in: [AppointmentStatus.BOOKED, AppointmentStatus.CONFIRMED, AppointmentStatus.ON_THE_WAY, AppointmentStatus.CHECKED_IN, AppointmentStatus.SEATED_IN_CHAIR] },
+          status: { in: ACTIVE_LOCK_BOOKING_STATUSES },
           appointmentDate: { gte: startOfToday },
         },
         include: {
@@ -758,11 +800,19 @@ export class SalonsService {
         }
       }
 
-      // Transition status to DEACTIVATED
-      return this.prisma.salon.update({
+      // Transition status to DEACTIVATED and unlink returning central users from this salon
+      const updated = await this.prisma.salon.update({
         where: { id: salonId },
         data: { status: SalonStatus.DEACTIVATED },
       });
+      await this.prisma.user
+        .updateMany({
+          where: { lastActiveSalonId: salonId },
+          data: { lastActiveSalonId: null },
+        })
+        .catch(() => {});
+      this.invalidateWhatsAppState(salonId, [salon.whatsappAccount?.phoneNumberId]);
+      return updated;
     } else {
       // Re-activating salon: dynamically evaluate operational readiness
       const [activeStylistCount, activeServiceCount] = await Promise.all([
@@ -770,18 +820,27 @@ export class SalonsService {
         this.prisma.service.count({ where: { salonId, status: ServiceStatus.ACTIVE } }),
       ]);
       const meetsRequirements = activeStylistCount >= 1 && activeServiceCount >= 1;
-      return this.prisma.salon.update({
+      const updated = await this.prisma.salon.update({
         where: { id: salonId },
         data: { status: meetsRequirements ? SalonStatus.ACTIVE : SalonStatus.INACTIVE },
       });
+      this.invalidateWhatsAppState(salonId, [salon.whatsappAccount?.phoneNumberId]);
+      return updated;
     }
   }
 
   async deleteSalonBySuperAdmin(salonId: string) {
-    const salon = await this.prisma.salon.findUnique({ where: { id: salonId } });
+    const salon = await this.prisma.salon.findUnique({
+      where: { id: salonId },
+      include: { whatsappAccount: true },
+    });
     if (!salon) throw new NotFoundException('Salon not found.');
 
     await this.prisma.$transaction(async (tx) => {
+      await tx.user.updateMany({
+        where: { lastActiveSalonId: salonId },
+        data: { lastActiveSalonId: null },
+      });
       // 1. Delete notifications for this salon
       await tx.notification.deleteMany({ where: { salonId } });
       // 2. Delete appointment services & appointments
@@ -823,6 +882,7 @@ export class SalonsService {
       await tx.salon.delete({ where: { id: salonId } });
     }, { maxWait: 15000, timeout: 35000 });
 
+    this.invalidateWhatsAppState(salonId, [salon.whatsappAccount?.phoneNumberId]);
     return { success: true, message: `Salon "${salon.name}" and all associated data permanently deleted.` };
   }
 
@@ -830,14 +890,36 @@ export class SalonsService {
     salonId: string,
     dto: { phoneNumberId: string; wabaId?: string; accessToken?: string },
   ) {
-    const salon = await this.prisma.salon.findUnique({ where: { id: salonId } });
+    const salon = await this.prisma.salon.findUnique({
+      where: { id: salonId },
+      include: { whatsappAccount: true },
+    });
     if (!salon) throw new NotFoundException('Salon not found.');
+
+    const cleanPhoneId = (dto.phoneNumberId || '').trim();
+    if (!cleanPhoneId) {
+      throw new BadRequestException('Meta WhatsApp Phone Number ID is required for DEDICATED mode.');
+    }
+    this.assertNotCentralPhoneId(cleanPhoneId);
+
+    const existingOther = await this.prisma.whatsAppAccount.findFirst({
+      where: {
+        phoneNumberId: cleanPhoneId,
+        mode: WhatsAppMode.DEDICATED,
+        salonId: { not: salonId },
+      },
+    });
+    if (existingOther) {
+      throw new ConflictException(`Meta WhatsApp Phone Number ID '${cleanPhoneId}' is already linked to another salon.`);
+    }
+
+    const oldPhoneId = salon.whatsappAccount?.phoneNumberId;
 
     const updated = await this.prisma.whatsAppAccount.upsert({
       where: { salonId },
       update: {
         mode: WhatsAppMode.DEDICATED,
-        phoneNumberId: dto.phoneNumberId,
+        phoneNumberId: cleanPhoneId,
         wabaId: dto.wabaId,
         accessTokenEncrypted: dto.accessToken || 'system_managed',
         webhookVerifyToken: 'salon_webhook_verify_token_mvp',
@@ -846,14 +928,14 @@ export class SalonsService {
       create: {
         salonId,
         mode: WhatsAppMode.DEDICATED,
-        phoneNumberId: dto.phoneNumberId,
+        phoneNumberId: cleanPhoneId,
         wabaId: dto.wabaId,
         accessTokenEncrypted: dto.accessToken || 'system_managed',
         webhookVerifyToken: 'salon_webhook_verify_token_mvp',
         isActive: true,
       },
     });
-    this.whatsAppService.invalidateAccountCache(salonId);
+    this.invalidateWhatsAppState(salonId, [oldPhoneId, cleanPhoneId]);
     return updated;
   }
 

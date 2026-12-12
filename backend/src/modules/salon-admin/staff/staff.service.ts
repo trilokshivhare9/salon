@@ -3,6 +3,9 @@ import {
   NotFoundException,
   BadRequestException,
   ConflictException,
+  Inject,
+  Optional,
+  forwardRef,
 } from '@nestjs/common';
 import { PrismaService } from '../../../database/prisma.service';
 import {
@@ -19,6 +22,7 @@ import { StylistStatusEngine, StylistOperationalStatus } from './engines/stylist
 import { TimeUtility } from '../../../common/utils/time.utility';
 import { DateTime } from 'luxon';
 import * as crypto from 'crypto';
+import { WhatsAppService } from '../../channels/whatsapp/whatsapp.service';
 
 @Injectable()
 export class StaffService {
@@ -26,6 +30,9 @@ export class StaffService {
     private prisma: PrismaService,
     private appointmentsService: AppointmentsService,
     private statusEngine: StylistStatusEngine,
+    @Inject(forwardRef(() => WhatsAppService))
+    @Optional()
+    private whatsAppService?: WhatsAppService,
   ) { }
 
   private hashToSignedInt32(input: string): number {
@@ -34,6 +41,15 @@ export class StaffService {
 
   private async syncSalonActiveStatus(salonId: string) {
     try {
+      const currentSalon = await this.prisma.salon.findUnique({
+        where: { id: salonId },
+        select: { status: true },
+      });
+      if (!currentSalon || currentSalon.status === SalonStatus.DEACTIVATED) {
+        this.whatsAppService?.invalidateSalonCatalog(salonId);
+        return;
+      }
+
       const [activeStylistCount, activeServiceCount] = await Promise.all([
         this.prisma.stylist.count({ where: { salonId, status: StylistStatus.ACTIVE } }),
         this.prisma.service.count({ where: { salonId, status: ServiceStatus.ACTIVE } }),
@@ -44,6 +60,7 @@ export class StaffService {
         where: { id: salonId },
         data: { status: meetsRequirements ? SalonStatus.ACTIVE : SalonStatus.INACTIVE },
       });
+      this.whatsAppService?.invalidateSalonCatalog(salonId);
     } catch (_) { }
   }
 
@@ -332,6 +349,7 @@ export class StaffService {
       },
     });
 
+    this.whatsAppService?.invalidateSalonCatalog(salonId);
     this.appointmentsService.emitSalonEvent(salonId, 'STAFF_UPDATED', { staffId, action: 'UPDATE' });
     return updated;
   }
@@ -409,6 +427,7 @@ export class StaffService {
       });
     });
 
+    this.whatsAppService?.invalidateSalonCatalog(salonId);
     this.appointmentsService.emitSalonEvent(salonId, 'STAFF_UPDATED', { staffId, action: 'ASSIGN_SERVICES' });
     return res;
   }
@@ -746,6 +765,7 @@ export class StaffService {
       });
     });
 
+    this.whatsAppService?.invalidateSalonCatalog(salonId);
     setImmediate(() => this.syncSalonActiveStatus(salonId));
     this.appointmentsService.emitSalonEvent(salonId, 'STAFF_UPDATED', { staffId, action: 'TOGGLE' });
     return updated;
@@ -800,22 +820,32 @@ export class StaffService {
         where: { id: staffId },
       });
 
-      // 4. Sync salon active status (auto-deactivates if < 1 active stylist or service)
-      const activeStylistCount = await tx.stylist.count({
-        where: { salonId, status: StylistStatus.ACTIVE },
-      });
-      const activeServiceCount = await tx.service.count({
-        where: { salonId, status: ServiceStatus.ACTIVE },
-      });
-      const meetsRequirements = activeStylistCount >= 1 && activeServiceCount >= 1;
-      await tx.salon.update({
-        where: { id: salonId },
-        data: { status: meetsRequirements ? SalonStatus.ACTIVE : SalonStatus.INACTIVE },
-      });
+      // 4. Sync salon active status (never auto-reactivate Super-Admin DEACTIVATED salons)
+      const currentSalon =
+        typeof tx.salon?.findUnique === 'function'
+          ? await tx.salon.findUnique({
+              where: { id: salonId },
+              select: { status: true },
+            })
+          : null;
+      if (!currentSalon || currentSalon.status !== SalonStatus.DEACTIVATED) {
+        const activeStylistCount = await tx.stylist.count({
+          where: { salonId, status: StylistStatus.ACTIVE },
+        });
+        const activeServiceCount = await tx.service.count({
+          where: { salonId, status: ServiceStatus.ACTIVE },
+        });
+        const meetsRequirements = activeStylistCount >= 1 && activeServiceCount >= 1;
+        await tx.salon.update({
+          where: { id: salonId },
+          data: { status: meetsRequirements ? SalonStatus.ACTIVE : SalonStatus.INACTIVE },
+        });
+      }
 
       return deleted;
     });
 
+    this.whatsAppService?.invalidateSalonCatalog(salonId);
     this.appointmentsService.emitSalonEvent(salonId, 'STAFF_UPDATED', { staffId, action: 'DELETE' });
     return result;
   }

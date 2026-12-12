@@ -6,8 +6,28 @@ const { PrismaClient } = require('@prisma/client');
  */
 async function main() {
   const prisma = new PrismaClient();
+  const centralPhoneId = String(process.env.WHATSAPP_PHONE_NUMBER_ID || '').trim();
   try {
-    // 1. Preserve existing salons that already had a unique WhatsApp Phone Number ID as DEDICATED
+    // 0. Guard: Never allow the central shared WHATSAPP_PHONE_NUMBER_ID to remain bound as DEDICATED on any salon
+    let clearedCentral = 0;
+    if (centralPhoneId) {
+      clearedCentral = await prisma.$executeRawUnsafe(
+        `
+          UPDATE "whatsapp_accounts"
+          SET "mode" = 'SHARED',
+              "phone_number_id" = NULL,
+              "display_phone_number" = NULL,
+              "waba_id" = NULL,
+              "access_token_encrypted" = NULL,
+              "webhook_verify_token" = NULL,
+              "is_active" = true
+          WHERE TRIM(COALESCE("phone_number_id", '')) = $1;
+        `,
+        centralPhoneId,
+      );
+    }
+
+    // 1. Preserve existing salons that already had a unique non-central WhatsApp Phone Number ID as DEDICATED
     const updatedDedicated = await prisma.$executeRawUnsafe(`
       UPDATE "whatsapp_accounts" wa
       SET "mode" = 'DEDICATED',
@@ -16,6 +36,7 @@ async function main() {
       WHERE wa."salon_id" = s."id"
         AND wa."phone_number_id" IS NOT NULL
         AND TRIM(wa."phone_number_id") <> ''
+        AND ($1 = '' OR TRIM(wa."phone_number_id") <> $1)
         AND wa."phone_number_id" IN (
           SELECT "phone_number_id"
           FROM "whatsapp_accounts"
@@ -23,7 +44,7 @@ async function main() {
           GROUP BY "phone_number_id"
           HAVING COUNT(*) = 1
         );
-    `);
+    `, centralPhoneId);
 
     // 2. Ensure rows without phone_number_id stay clean SHARED
     await prisma.$executeRawUnsafe(`
@@ -94,7 +115,7 @@ async function main() {
     }
 
     console.log(
-      `[Backfill] Dedicated preserved: ${updatedDedicated}, Missing WA rows created: ${insertedShared}, Salon codes backfilled: ${backfilledCodes}`,
+      `[Backfill] Central ID reset to SHARED: ${clearedCentral}, Dedicated preserved: ${updatedDedicated}, Missing WA rows created: ${insertedShared}, Salon codes backfilled: ${backfilledCodes}`,
     );
   } finally {
     await prisma.$disconnect();

@@ -46,6 +46,10 @@ export class WhatsAppActionHandlerService {
     this.catalogCache.invalidateSalonCatalog(salonId);
   }
 
+  public async getCachedSalon(salonId: string): Promise<any> {
+    return this.catalogCache.getCachedSalon(salonId);
+  }
+
   private async sendMessage(
     toPhone: string,
     payload: any,
@@ -118,17 +122,103 @@ export class WhatsAppActionHandlerService {
     const normalizedInput = input.toLowerCase();
     const explicitAppointmentId = unwrapped.appointmentId;
 
+    const centralConfig = this.whatsAppService?.getCentralWhatsAppConfig
+      ? this.whatsAppService.getCentralWhatsAppConfig()
+      : this.sender.getCentralConfig();
+    const centralPhoneId = (centralConfig?.phoneNumberId || '').trim();
+    const isDedicatedChannel = Boolean(
+      phoneNumberId &&
+        phoneNumberId !== 'simulator' &&
+        centralPhoneId &&
+        phoneNumberId.trim() !== centralPhoneId,
+    );
+
+    const hasInteractiveId = Boolean(interactiveId);
+    const earlyExplicitCmd = !hasInteractiveId
+      ? SalonCodeUtility.parseExplicitCommand(input)
+      : { matched: false, code: '' };
+
     // 1. Fetch Salon Details & Active Services/Staff from Catalog Cache
     const salon: any = await this.catalogCache.getCachedSalon(salonId);
+
+    if (!salon) {
+      this.catalogCache.invalidateSalonCatalog(salonId);
+      const variants = PhoneUtility.queryVariants(cleanNumber);
+      if (variants.length > 0 && this.prisma?.user?.updateMany) {
+        await this.prisma.user
+          .updateMany({
+            where: { phone: { in: variants }, lastActiveSalonId: salonId },
+            data: { lastActiveSalonId: null },
+          })
+          .catch(() => {});
+      }
+
+      if (!isDedicatedChannel && earlyExplicitCmd.matched && earlyExplicitCmd.code) {
+        const switchResult = await this.tryExplicitSalonSwitch({
+          requestedCode: earlyExplicitCmd.code,
+          rawInput: input,
+          currentSalonId: salonId,
+          currentSalonName: 'StyleSlot',
+          cleanNumber,
+          customerPhone,
+          phoneNumberId,
+          senderName,
+          isDedicatedChannel,
+        });
+        if (switchResult) return switchResult;
+      }
+
+      const fallbackReply = !isDedicatedChannel
+        ? `👋 *Welcome to StyleSlot!*\n\nYour previous salon session is no longer active. Please reply with your *Salon Code* (e.g. *GLAMO01*) to start booking.`
+        : `⚠️ *Service Temporarily Unavailable*\n\nThis WhatsApp number is currently unlinked or unavailable. Please contact the salon front desk directly for assistance.`;
+      await this.sendMessage(cleanNumber, { textBody: fallbackReply }, phoneNumberId, salonId);
+      return { replyMessage: fallbackReply, state: ConversationState.START };
+    }
 
     if (salon && !salon.staff) salon.staff = salon.stylists;
     const activeServicesCount = Array.isArray(salon?.services) ? salon.services.length : 0;
     const activeStaffCount = Array.isArray(salon?.staff) ? salon.staff.length : 0;
     const isOperationallyReady = salon?.status === 'ACTIVE' && activeServicesCount >= 1 && activeStaffCount >= 1;
 
+    // Allow explicit "Hi_<CODE>" / "book_<CODE>" switching out of an unready/paused salon on Central/Simulator
+    if (
+      !isOperationallyReady &&
+      !isDedicatedChannel &&
+      earlyExplicitCmd.matched &&
+      earlyExplicitCmd.code &&
+      earlyExplicitCmd.code !== (salon?.salonCode || '').toUpperCase()
+    ) {
+      const switchResult = await this.tryExplicitSalonSwitch({
+        requestedCode: earlyExplicitCmd.code,
+        rawInput: input,
+        currentSalonId: salonId,
+        currentSalonName: salon.name,
+        cleanNumber,
+        customerPhone,
+        phoneNumberId,
+        senderName,
+        isDedicatedChannel,
+      });
+      if (switchResult) return switchResult;
+    }
+
     if (!isOperationallyReady) {
+      if (!isDedicatedChannel) {
+        const variants = PhoneUtility.queryVariants(cleanNumber);
+        if (variants.length > 0 && this.prisma?.user?.updateMany) {
+          await this.prisma.user
+            .updateMany({
+              where: { phone: { in: variants }, lastActiveSalonId: salonId },
+              data: { lastActiveSalonId: null },
+            })
+            .catch(() => {});
+        }
+      }
       const salonName = salon?.name || 'Our salon';
-      const reply = `⚠️ *${salonName} Notice*\n\nThank you for reaching out! Our salon is currently completing initial setup and is temporarily unavailable for automated WhatsApp bookings.\n\nPlease contact us directly at ${salon?.phone || 'our front desk'} for assistance.`;
+      const switchHint = !isDedicatedChannel
+        ? `\n\n_Or reply with another active *Salon Code* (e.g. *GLAMO01*) to book elsewhere._`
+        : '';
+      const reply = `⚠️ *${salonName} Notice*\n\nThank you for reaching out! Our salon is currently completing initial setup and is temporarily unavailable for automated WhatsApp bookings.\n\nPlease contact us directly at ${salon?.phone || 'our front desk'} for assistance.${switchHint}`;
       await this.sendMessage(cleanNumber, { textBody: reply }, phoneNumberId, salonId);
       return { replyMessage: reply, state: ConversationState.START };
     }
@@ -343,56 +433,26 @@ export class WhatsAppActionHandlerService {
     }
 
     // 6. Global Priority 1: Main Menu, Greetings, Strict Salon Code Switch Validation & Salon Info
-    const hasInteractiveId = Boolean(interactiveId);
-    const explicitCmd = !hasInteractiveId
-      ? SalonCodeUtility.parseExplicitCommand(input)
-      : { matched: false, code: '' };
+    const explicitCmd = earlyExplicitCmd;
     const currentSalonCode = (salon?.salonCode || '').toUpperCase();
 
     if (explicitCmd.matched) {
       const requestedCode = explicitCmd.code;
       if (!currentSalonCode || requestedCode !== currentSalonCode) {
-        const targetSalon = requestedCode
-          ? await this.prisma.salon.findFirst({
-              where: { salonCode: { equals: requestedCode, mode: 'insensitive' } },
-            })
-          : null;
-
-        if (!targetSalon) {
-          const notFoundReply =
-            `❌ *Salon Code Not Found*\n\nWe could not find any salon with code *${requestedCode || input}*.\n\n` +
-            `Please check your *Salon Code* (e.g. *GLAMO01*) and reply again.`;
-          await this.sendMessage(cleanNumber, { textBody: notFoundReply }, phoneNumberId, salonId);
-          return { replyMessage: notFoundReply, state: conversation.state };
-        }
-
-        if (targetSalon.status !== 'ACTIVE') {
-          const inactiveReply =
-            `⚠️ *${targetSalon.name}* (#${targetSalon.salonCode}) is currently inactive/under setup.\n\n` +
-            `Please reply with another active *Salon Code* to book.`;
-          await this.sendMessage(cleanNumber, { textBody: inactiveReply }, phoneNumberId, salonId);
-          return { replyMessage: inactiveReply, state: conversation.state };
-        }
-
-        if (targetSalon.id !== salonId) {
-          const lockingAppt = await ActionUtils.findActiveBookingLock(this.prisma, user.id, targetSalon.id);
-          if (lockingAppt) {
-            const lockReply = this.templates.buildSalonSwitchLockedReply(lockingAppt, targetSalon.name);
-            await this.sendMessage(cleanNumber, lockReply, phoneNumberId, lockingAppt.salonId || salonId);
-            return { replyMessage: lockReply.bodyText, state: conversation.state };
-          }
-
-          const canonicalPhone = PhoneUtility.normalizeToE164(cleanNumber);
-          if (canonicalPhone) {
-            await this.prisma.user
-              .updateMany({
-                where: { id: user.id },
-                data: { lastActiveSalonId: targetSalon.id },
-              })
-              .catch(() => {});
-          }
-          return this.handleIncomingAction(targetSalon.id, customerPhone, 'Hi', undefined, phoneNumberId, senderName);
-        }
+        const switchResult = await this.tryExplicitSalonSwitch({
+          requestedCode,
+          rawInput: input,
+          currentSalonId: salonId,
+          currentSalonName: salon.name,
+          userId: user.id,
+          currentConversationState: conversation.state as ConversationState,
+          cleanNumber,
+          customerPhone,
+          phoneNumberId,
+          senderName,
+          isDedicatedChannel,
+        });
+        if (switchResult) return switchResult;
       }
     }
 
@@ -722,6 +782,118 @@ export class WhatsAppActionHandlerService {
 
     // F. Standard Booking Funnel Actions (Default Domain)
     return this.bookingAction.handle(ctx);
+  }
+
+  private async tryExplicitSalonSwitch(params: {
+    requestedCode: string;
+    rawInput: string;
+    currentSalonId: string;
+    currentSalonName: string;
+    userId?: string;
+    currentConversationState?: ConversationState;
+    cleanNumber: string;
+    customerPhone: string;
+    phoneNumberId?: string;
+    senderName?: string;
+    isDedicatedChannel: boolean;
+  }): Promise<{ replyMessage: string; state: ConversationState; metadata?: any } | null> {
+    const {
+      requestedCode,
+      rawInput,
+      currentSalonId,
+      currentSalonName,
+      userId,
+      currentConversationState = ConversationState.START,
+      cleanNumber,
+      customerPhone,
+      phoneNumberId,
+      senderName,
+      isDedicatedChannel,
+    } = params;
+
+    if (isDedicatedChannel) {
+      const centralDigits = await this.sender.resolveCentralDisplayPhone().catch(() => '');
+      const centralHint = centralDigits
+        ? `\n\n👉 To book another salon (*${requestedCode}*), use our central booking assistant:\nhttps://wa.me/${centralDigits}?text=Hi_${requestedCode}`
+        : '';
+      const isolatedReply =
+        `ℹ️ This dedicated WhatsApp number is exclusively for *${currentSalonName}*.\n\n` +
+        `Reply *Hi* or tap *Book Slot* to continue here.${centralHint}`;
+      await this.sendMessage(cleanNumber, { textBody: isolatedReply }, phoneNumberId, currentSalonId);
+      return { replyMessage: isolatedReply, state: currentConversationState };
+    }
+
+    const targetSalon = requestedCode
+      ? await this.prisma.salon.findFirst({
+          where: { salonCode: { equals: requestedCode, mode: 'insensitive' } },
+        })
+      : null;
+
+    if (!targetSalon) {
+      const notFoundReply =
+        `❌ *Salon Code Not Found*\n\nWe could not find any salon with code *${requestedCode || rawInput}*.\n\n` +
+        `Please check your *Salon Code* (e.g. *GLAMO01*) and reply again.`;
+      await this.sendMessage(cleanNumber, { textBody: notFoundReply }, phoneNumberId, currentSalonId);
+      return { replyMessage: notFoundReply, state: currentConversationState };
+    }
+
+    if (targetSalon.status !== 'ACTIVE') {
+      const inactiveReply =
+        `⚠️ *${targetSalon.name}* (#${targetSalon.salonCode}) is currently inactive/under setup.\n\n` +
+        `Please reply with another active *Salon Code* to book.`;
+      await this.sendMessage(cleanNumber, { textBody: inactiveReply }, phoneNumberId, currentSalonId);
+      return { replyMessage: inactiveReply, state: currentConversationState };
+    }
+
+    const targetCatalog: any = await this.catalogCache.getCachedSalon(targetSalon.id);
+    const targetServices = Array.isArray(targetCatalog?.services) ? targetCatalog.services.length : 0;
+    const targetStaff = Array.isArray(targetCatalog?.staff || targetCatalog?.stylists)
+      ? (targetCatalog.staff || targetCatalog.stylists).length
+      : 0;
+    if (!targetCatalog || targetServices < 1 || targetStaff < 1) {
+      const unreadyReply =
+        `⚠️ *${targetSalon.name}* (#${targetSalon.salonCode}) is currently completing initial setup and cannot accept WhatsApp bookings yet.\n\n` +
+        `Please reply with another active *Salon Code* to book elsewhere.`;
+      await this.sendMessage(cleanNumber, { textBody: unreadyReply }, phoneNumberId, currentSalonId);
+      return { replyMessage: unreadyReply, state: currentConversationState };
+    }
+
+    if (targetSalon.id !== currentSalonId) {
+      let resolvedUserId = userId;
+      if (!resolvedUserId) {
+        const variants = PhoneUtility.queryVariants(cleanNumber);
+        const userRow =
+          variants.length > 0
+            ? await this.prisma.user.findFirst({
+                where: { phone: { in: variants } },
+                orderBy: { createdAt: 'asc' },
+                select: { id: true },
+              })
+            : null;
+        resolvedUserId = userRow?.id;
+      }
+
+      const lockingAppt = resolvedUserId
+        ? await ActionUtils.findActiveBookingLock(this.prisma, resolvedUserId, targetSalon.id)
+        : null;
+      if (lockingAppt) {
+        const lockReply = this.templates.buildSalonSwitchLockedReply(lockingAppt, targetSalon.name);
+        await this.sendMessage(cleanNumber, lockReply, phoneNumberId, lockingAppt.salonId || currentSalonId);
+        return { replyMessage: lockReply.bodyText, state: currentConversationState };
+      }
+
+      if (resolvedUserId) {
+        await this.prisma.user
+          .updateMany({
+            where: { id: resolvedUserId },
+            data: { lastActiveSalonId: targetSalon.id },
+          })
+          .catch(() => {});
+      }
+      return this.handleIncomingAction(targetSalon.id, customerPhone, 'Hi', undefined, phoneNumberId, senderName);
+    }
+
+    return null;
   }
 
   /**

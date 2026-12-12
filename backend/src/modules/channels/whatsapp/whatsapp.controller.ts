@@ -47,6 +47,69 @@ export class WhatsAppController {
     return RESERVED_SALON_CODES.has((normalizedLower || '').trim().toUpperCase());
   }
 
+  private async clearUserLastActiveSalon(
+    params: { userId?: string; fromPhone?: string },
+    expectedSalonId?: string,
+  ): Promise<void> {
+    if (params.userId) {
+      await this.prisma.user
+        .updateMany({
+          where: {
+            id: params.userId,
+            ...(expectedSalonId ? { lastActiveSalonId: expectedSalonId } : {}),
+          },
+          data: { lastActiveSalonId: null },
+        })
+        .catch(() => {});
+      return;
+    }
+    const variants = params.fromPhone ? PhoneUtility.queryVariants(params.fromPhone) : [];
+    if (variants.length === 0) return;
+    await this.prisma.user
+      .updateMany({
+        where: {
+          phone: { in: variants },
+          ...(expectedSalonId ? { lastActiveSalonId: expectedSalonId } : {}),
+        },
+        data: { lastActiveSalonId: null },
+      })
+      .catch(() => {});
+  }
+
+  private async evaluateSalonReadiness(salonId: string): Promise<{
+    salon: any | null;
+    exists: boolean;
+    isActiveStatus: boolean;
+    isReady: boolean;
+  }> {
+    let catalog: any = null;
+    if (typeof this.whatsappService?.getCachedSalonWithCatalog === 'function') {
+      catalog = await this.whatsappService.getCachedSalonWithCatalog(salonId);
+    } else {
+      catalog = await this.prisma.salon.findUnique({
+        where: { id: salonId },
+        include: {
+          services: { where: { status: 'ACTIVE' } },
+          stylists: { where: { status: 'ACTIVE' } },
+        },
+      });
+    }
+
+    if (!catalog) {
+      return { salon: null, exists: false, isActiveStatus: false, isReady: false };
+    }
+    const servicesCount = Array.isArray(catalog.services) ? catalog.services.length : 0;
+    const staffList = catalog.staff || catalog.stylists || [];
+    const staffCount = Array.isArray(staffList) ? staffList.length : 0;
+    const isActiveStatus = catalog.status === 'ACTIVE';
+    return {
+      salon: catalog,
+      exists: true,
+      isActiveStatus,
+      isReady: isActiveStatus && servicesCount >= 1 && staffCount >= 1,
+    };
+  }
+
   private async upsertActiveSalonForUser(
     fromPhone: string,
     salonId: string,
@@ -149,11 +212,23 @@ export class WhatsAppController {
 
       if (matchedSalon) {
         if (matchedSalon.status !== 'ACTIVE') {
+          await this.clearUserLastActiveSalon({ userId: existingUser?.id, fromPhone }, matchedSalon.id);
           return {
             kind: 'reply',
             logSalonId: matchedSalon.id,
             payload: {
               textBody: `⚠️ *${matchedSalon.name}* (#${matchedSalon.salonCode}) is currently inactive/under setup.\n\nPlease reply with another active *Salon Code* to book.`,
+            },
+          };
+        }
+
+        const readiness = await this.evaluateSalonReadiness(matchedSalon.id);
+        if (!readiness.isReady) {
+          return {
+            kind: 'reply',
+            logSalonId: matchedSalon.id,
+            payload: {
+              textBody: `⚠️ *${matchedSalon.name}* (#${matchedSalon.salonCode}) is currently completing initial setup (services/stylists pending) and is not yet open for WhatsApp bookings.\n\nPlease reply with another active *Salon Code* to book elsewhere.`,
             },
           };
         }
@@ -220,18 +295,23 @@ export class WhatsAppController {
 
     if (existingUser?.lastActiveSalon) {
       const remembered = existingUser.lastActiveSalon;
-      if (remembered.status !== 'ACTIVE') {
-        await this.prisma.user.update({
-          where: { id: existingUser.id },
-          data: { lastActiveSalonId: null },
-        }).catch(() => {});
+      const rememberedReadiness =
+        remembered.status === 'ACTIVE'
+          ? await this.evaluateSalonReadiness(remembered.id)
+          : { salon: null, exists: true, isActiveStatus: false, isReady: false };
+
+      if (remembered.status !== 'ACTIVE' || !rememberedReadiness.isReady) {
+        await this.clearUserLastActiveSalon({ userId: existingUser.id }, remembered.id);
+
+        const msg =
+          remembered.status !== 'ACTIVE'
+            ? `⚠️ *${remembered.name}* is currently unavailable.\n\nPlease reply with an active *Salon Code* (e.g. *GLAMO01*) to continue booking.`
+            : `⚠️ *${remembered.name}* is currently completing setup and temporarily unavailable for bookings.\n\nPlease reply with another active *Salon Code* (e.g. *GLAMO01*) to book.`;
 
         return {
           kind: 'reply',
           logSalonId: remembered.id,
-          payload: {
-            textBody: `⚠️ *${remembered.name}* is currently unavailable.\n\nPlease reply with an active *Salon Code* (e.g. *GLAMO01*) to continue booking.`,
-          },
+          payload: { textBody: msg },
         };
       }
 
@@ -277,6 +357,15 @@ export class WhatsAppController {
   }
 
   private async getLinkedSalonByPhoneId(phoneNumberId: string): Promise<any> {
+    const centralPhoneId = (
+      this.configService.get<string>('whatsapp.phoneNumberId') ||
+      process.env.WHATSAPP_PHONE_NUMBER_ID ||
+      ''
+    ).trim();
+    if (centralPhoneId && phoneNumberId.trim() === centralPhoneId) {
+      return null;
+    }
+
     const now = Date.now();
     const cached = WhatsAppController.phoneToSalonCache.get(phoneNumberId);
     if (cached && now - cached.cachedAt < WhatsAppController.ROUTING_CACHE_TTL_MS) {
@@ -332,7 +421,11 @@ export class WhatsAppController {
     private readonly configService: ConfigService,
     private readonly prisma: PrismaService,
     private readonly webhookQueue: WhatsAppWebhookQueue,
-  ) { }
+  ) {
+    WhatsAppService.registerRoutingInvalidator((phoneNumberId?: string) =>
+      WhatsAppController.invalidateRouting(phoneNumberId),
+    );
+  }
 
   // Meta Cloud API Webhook Verification
   @Get('webhook')
@@ -441,14 +534,16 @@ export class WhatsAppController {
         );
 
         let salon: any = null;
-        const centralPhoneId =
+        const centralPhoneId = (
           this.configService.get<string>('whatsapp.phoneNumberId') ||
           process.env.WHATSAPP_PHONE_NUMBER_ID ||
-          '';
+          ''
+        ).trim();
         const isSimulator = !phoneNumberId || phoneNumberId === 'simulator';
+        const isCentralNumber = Boolean(centralPhoneId && phoneNumberId === centralPhoneId);
 
-        // 1. Direct DEDICATED Phone ID Routing (1-to-1 salon match)
-        if (!isSimulator) {
+        // 1. Direct DEDICATED Phone ID Routing (strictly non-central 1-to-1 salon numbers only)
+        if (!isSimulator && !isCentralNumber) {
           const dedicatedSalon = await this.getLinkedSalonByPhoneId(phoneNumberId);
 
           if (dedicatedSalon) {
@@ -538,6 +633,7 @@ export class WhatsAppController {
               return res.status(HttpStatus.OK).send('EVENT_RECEIVED');
             }
             if (scopedSalon.status !== 'ACTIVE') {
+              await this.clearUserLastActiveSalon({ fromPhone }, scopedSalon.id);
               await this.whatsappService.recordInboundLog(
                 scopedSalon.id,
                 fromPhone,
@@ -578,6 +674,7 @@ export class WhatsAppController {
               return res.status(HttpStatus.OK).send('EVENT_RECEIVED');
             }
             if (appt.salon.status !== 'ACTIVE') {
+              await this.clearUserLastActiveSalon({ fromPhone }, appt.salon.id);
               await this.whatsappService.sendMetaMessage(
                 fromPhone,
                 { textBody: `⚠️ *${appt.salon.name}* is currently inactive. Please reply with another *Salon Code* if you want to book elsewhere.` },
