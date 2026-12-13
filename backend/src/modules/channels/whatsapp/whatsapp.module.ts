@@ -16,10 +16,13 @@ import { AppointmentAction } from './actions/appointment.action';
 import { DraftRecoveryAction } from './actions/draft-recovery.action';
 import { QuickBookingAction } from './actions/quick-booking.action';
 import { BookingAction } from './actions/booking.action';
+import { WhatsAppFlowController } from './flows/whatsapp-flow.controller';
+import { WhatsAppFlowService } from './flows/whatsapp-flow.service';
+import { WhatsAppFlowCryptoService } from './flows/whatsapp-flow-crypto.service';
 
 @Module({
   imports: [AvailabilityModule, forwardRef(() => AppointmentsModule), forwardRef(() => QuickBookingModule)],
-  controllers: [WhatsAppController],
+  controllers: [WhatsAppController, WhatsAppFlowController],
   providers: [
     WhatsAppService,
     WhatsAppWebhookQueue,
@@ -34,6 +37,8 @@ import { BookingAction } from './actions/booking.action';
     QuickBookingAction,
     BookingAction,
     WhatsAppActionHandlerService,
+    WhatsAppFlowCryptoService,
+    WhatsAppFlowService,
   ],
   exports: [
     WhatsAppService,
@@ -49,6 +54,8 @@ import { BookingAction } from './actions/booking.action';
     QuickBookingAction,
     BookingAction,
     WhatsAppActionHandlerService,
+    WhatsAppFlowCryptoService,
+    WhatsAppFlowService,
   ],
 })
 export class WhatsAppModule {}

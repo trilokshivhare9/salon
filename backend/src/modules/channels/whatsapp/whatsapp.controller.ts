@@ -520,6 +520,27 @@ export class WhatsAppController {
           }
         }
 
+        if (message.interactive?.type === 'nfm_reply') {
+          const nfmRaw = message.interactive?.nfm_reply?.response_json || '';
+          this.logger.log(
+            `[Meta Webhook] ✅ Acknowledged WhatsApp Flow submission echo (nfm_reply) from ${fromPhone} [MsgId: ${messageId || 'none'}].`,
+          );
+          if (messageId) {
+            await this.whatsappService
+              .recordInboundLog(
+                null,
+                fromPhone,
+                `[FLOW_SUBMITTED] ${String(nfmRaw).slice(0, 200)}`,
+                'nfm_reply',
+                payload,
+                messageId,
+                phoneNumberId,
+              )
+              .catch(() => {});
+          }
+          return res.status(HttpStatus.OK).send('EVENT_RECEIVED');
+        }
+
         const text =
           message.text?.body ||
           message.interactive?.button_reply?.title ||

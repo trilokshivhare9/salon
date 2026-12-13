@@ -396,13 +396,25 @@ export class WhatsAppTemplateService {
     };
   }
 
+  private formatAppointmentServiceSummary(appointment: any, fallback = 'Hair & Grooming'): string {
+    if (Array.isArray(appointment?.services) && appointment.services.length > 0) {
+      const names = appointment.services
+        .map((s: any) => s?.serviceNameSnapshot || s?.service?.name || s?.name)
+        .filter(Boolean);
+      if (names.length > 0) {
+        return names.join(' + ');
+      }
+    }
+    return appointment?.serviceNameSnapshot || appointment?.service?.name || fallback;
+  }
+
   // 10. Booking Success Reply Template
   buildBookingSuccessReply(appointment: any, timezone?: string, salon?: any) {
     const tz = timezone || TimeUtility.DEFAULT_TIMEZONE;
     const startTimeVal = appointment?.startTime || appointment?.startAt;
     const date = startTimeVal ? TimeUtility.formatDateFriendly(startTimeVal, tz, 'dd LLL, EEE') : '';
     const time = startTimeVal ? TimeUtility.formatTime12h(startTimeVal, tz) : '';
-    const serviceName = appointment?.service?.name || appointment?.serviceNameSnapshot || 'Hair & Grooming';
+    const serviceName = this.formatAppointmentServiceSummary(appointment, 'Hair & Grooming');
     const stylistName = appointment?.stylist?.name || 'Any Specialist';
     const price = appointment?.price ? `₹${appointment.price}` : '';
     const salonName = salon?.name || appointment?.salon?.name || 'Our Salon';
@@ -609,7 +621,7 @@ export class WhatsAppTemplateService {
     const tz = timezone || TimeUtility.DEFAULT_TIMEZONE;
     const startTimeVal = appointment?.startTime || appointment?.startAt;
     const time = startTimeVal ? TimeUtility.formatTime12h(startTimeVal, tz) : '';
-    const serviceName = appointment?.service?.name || appointment?.serviceNameSnapshot || 'Hair & Grooming';
+    const serviceName = this.formatAppointmentServiceSummary(appointment, 'Hair & Grooming');
     const stylistName = appointment?.stylist?.name || 'Rahul Sharma';
     const salonName = salon?.name || appointment?.salon?.name || 'Our Salon';
     const customerName = appointment?.salonUser?.user?.name || appointment?.customerName || 'Customer';

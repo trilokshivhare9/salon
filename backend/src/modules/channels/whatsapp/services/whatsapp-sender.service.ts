@@ -270,7 +270,7 @@ export class WhatsAppSenderService implements OnModuleInit {
     toPhone: string,
     payload: {
       textBody?: string;
-      interactiveType?: 'button' | 'list';
+      interactiveType?: 'button' | 'list' | 'flow';
       headerText?: string;
       bodyText?: string;
       footerText?: string;
@@ -278,6 +278,11 @@ export class WhatsAppSenderService implements OnModuleInit {
       buttons?: InteractiveButton[];
       listRows?: InteractiveListRow[];
       sections?: { title: string; rows: InteractiveListRow[] }[];
+      flowId?: string;
+      flowToken?: string;
+      flowCta?: string;
+      flowAction?: 'navigate' | 'data_exchange';
+      flowMode?: 'draft' | 'published';
     },
     phoneNumberId?: string,
     salonId?: string,
@@ -423,6 +428,27 @@ export class WhatsAppSenderService implements OnModuleInit {
           action: {
             button: (payload.buttonText || 'View Options').slice(0, 20),
             sections: sectionsData,
+          },
+        };
+      } else if (payload.interactiveType === 'flow' && payload.flowId) {
+        bodyData.type = 'interactive';
+        bodyData.interactive = {
+          type: 'flow',
+          header: payload.headerText
+            ? { type: 'text', text: String(payload.headerText).slice(0, 60) }
+            : undefined,
+          body: { text: payload.bodyText || 'Tap below to choose services and book your appointment:' },
+          footer: payload.footerText ? { text: String(payload.footerText).slice(0, 60) } : undefined,
+          action: {
+            name: 'flow',
+            parameters: {
+              flow_message_version: '3',
+              flow_token: String(payload.flowToken || ''),
+              flow_id: String(payload.flowId),
+              flow_cta: String(payload.flowCta || 'Book Appointment').slice(0, 20),
+              flow_action: payload.flowAction || 'data_exchange',
+              ...(payload.flowMode ? { mode: payload.flowMode } : {}),
+            },
           },
         };
       } else {

@@ -17,7 +17,17 @@ async function bootstrap() {
   const app = await NestFactory.create(AppModule);
 
   // Configure body limit for menu card scanning and photo uploads (15MB)
-  app.use(json({ limit: '15mb' }));
+  // Preserve raw bytes on req.rawBody so Meta X-Hub-Signature-256 can be verified on Flow / Webhook routes.
+  app.use(
+    json({
+      limit: '15mb',
+      verify: (req: any, _res, buf) => {
+        if (buf && buf.length > 0) {
+          req.rawBody = buf;
+        }
+      },
+    }),
+  );
   app.use(urlencoded({ extended: true, limit: '15mb' }));
 
   // Enable Gzip/Deflate compression for fast JSON payloads

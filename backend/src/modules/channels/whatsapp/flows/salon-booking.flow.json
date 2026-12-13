@@ -1,0 +1,495 @@
+{
+  "version": "7.3",
+  "data_api_version": "3.0",
+  "routing_model": {
+    "SERVICES_SCREEN": [
+      "SLOT_SCREEN"
+    ],
+    "SLOT_SCREEN": []
+  },
+  "screens": [
+    {
+      "id": "SERVICES_SCREEN",
+      "title": "Select Services",
+      "terminal": false,
+      "data": {
+        "salon_subtitle": {
+          "type": "string",
+          "__example__": "StyleSlot Salon • Pick up to 5 services"
+        },
+        "error_message": {
+          "type": "string",
+          "__example__": "Please select at least 1 service to continue."
+        },
+        "has_error": {
+          "type": "boolean",
+          "__example__": false
+        },
+        "show_gender": {
+          "type": "boolean",
+          "__example__": true
+        },
+        "genders": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              }
+            }
+          },
+          "__example__": [
+            {
+              "id": "MALE",
+              "title": "Men"
+            },
+            {
+              "id": "FEMALE",
+              "title": "Women"
+            },
+            {
+              "id": "UNISEX",
+              "title": "All / Unisex"
+            }
+          ]
+        },
+        "init_gender": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "__example__": [
+            "UNISEX"
+          ]
+        },
+        "categories": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              }
+            }
+          },
+          "__example__": [
+            {
+              "id": "cat_hair",
+              "title": "Hair & Styling"
+            },
+            {
+              "id": "cat_skin",
+              "title": "Facial & Skin Care"
+            }
+          ]
+        },
+        "init_category_id": {
+          "type": "string",
+          "__example__": "cat_hair"
+        },
+        "services": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "description": {
+                "type": "string"
+              }
+            }
+          },
+          "__example__": [
+            {
+              "id": "svc_haircut",
+              "title": "Haircut & Styling",
+              "description": "₹300 • 30 mins"
+            },
+            {
+              "id": "svc_beard",
+              "title": "Beard Trim & Shape",
+              "description": "₹150 • 15 mins"
+            }
+          ]
+        },
+        "init_services": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "__example__": [
+            "svc_haircut"
+          ]
+        },
+        "cart_summary": {
+          "type": "string",
+          "__example__": "Selected (1): Haircut & Styling • ₹300 • 30 mins"
+        }
+      },
+      "layout": {
+        "type": "SingleColumnLayout",
+        "children": [
+          {
+            "type": "TextHeading",
+            "text": "Book Appointment"
+          },
+          {
+            "type": "TextCaption",
+            "text": "${data.salon_subtitle}"
+          },
+          {
+            "type": "TextCaption",
+            "text": "${data.error_message}",
+            "visible": "${data.has_error}"
+          },
+          {
+            "type": "ChipsSelector",
+            "name": "gender",
+            "label": "1. Section",
+            "required": false,
+            "max-selected-items": 1,
+            "visible": "${data.show_gender}",
+            "data-source": "${data.genders}",
+            "init-value": "${data.init_gender}",
+            "on-select-action": {
+              "name": "data_exchange",
+              "payload": {
+                "action_cmd": "select_gender",
+                "gender": "${form.gender}",
+                "category_id": "${form.category_id}",
+                "service_ids": "${form.service_ids}"
+              }
+            }
+          },
+          {
+            "type": "Dropdown",
+            "name": "category_id",
+            "label": "2. Category",
+            "required": false,
+            "data-source": "${data.categories}",
+            "init-value": "${data.init_category_id}",
+            "on-select-action": {
+              "name": "data_exchange",
+              "payload": {
+                "action_cmd": "select_category",
+                "gender": "${form.gender}",
+                "category_id": "${form.category_id}",
+                "service_ids": "${form.service_ids}"
+              }
+            }
+          },
+          {
+            "type": "CheckboxGroup",
+            "name": "service_ids",
+            "label": "3. Pick Services",
+            "required": false,
+            "data-source": "${data.services}",
+            "init-value": "${data.init_services}",
+            "on-select-action": {
+              "name": "data_exchange",
+              "payload": {
+                "action_cmd": "select_service",
+                "gender": "${form.gender}",
+                "category_id": "${form.category_id}",
+                "service_ids": "${form.service_ids}"
+              }
+            }
+          },
+          {
+            "type": "TextCaption",
+            "text": "${data.cart_summary}"
+          },
+          {
+            "type": "Footer",
+            "label": "Next: Pick Slot",
+            "on-click-action": {
+              "name": "data_exchange",
+              "payload": {
+                "action_cmd": "next_to_slots",
+                "gender": "${form.gender}",
+                "category_id": "${form.category_id}",
+                "service_ids": "${form.service_ids}"
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "SLOT_SCREEN",
+      "title": "Specialist & Time",
+      "terminal": true,
+      "success": true,
+      "data": {
+        "cart_summary": {
+          "type": "string",
+          "__example__": "Selected: Haircut & Styling + Beard Trim • ₹450 • 45 mins"
+        },
+        "error_message": {
+          "type": "string",
+          "__example__": "That slot was just booked. Please select another time."
+        },
+        "has_error": {
+          "type": "boolean",
+          "__example__": false
+        },
+        "stylists": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              }
+            }
+          },
+          "__example__": [
+            {
+              "id": "any",
+              "title": "Any Available Specialist"
+            },
+            {
+              "id": "st_1",
+              "title": "Vicram"
+            }
+          ]
+        },
+        "init_stylist_id": {
+          "type": "string",
+          "__example__": "any"
+        },
+        "dates": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              }
+            }
+          },
+          "__example__": [
+            {
+              "id": "2026-12-13",
+              "title": "Today, Sun 13 Dec"
+            },
+            {
+              "id": "2026-12-14",
+              "title": "Tomorrow, Mon 14 Dec"
+            }
+          ]
+        },
+        "init_date": {
+          "type": "string",
+          "__example__": "2026-12-13"
+        },
+        "show_period_filter": {
+          "type": "boolean",
+          "__example__": false
+        },
+        "periods": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              }
+            }
+          },
+          "__example__": [
+            {
+              "id": "MORNING",
+              "title": "Morning"
+            },
+            {
+              "id": "AFTERNOON",
+              "title": "Afternoon"
+            },
+            {
+              "id": "EVENING",
+              "title": "Evening"
+            }
+          ]
+        },
+        "init_period": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "__example__": [
+            "MORNING"
+          ]
+        },
+        "has_slots": {
+          "type": "boolean",
+          "__example__": true
+        },
+        "slots": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              }
+            }
+          },
+          "__example__": [
+            {
+              "id": "10:00",
+              "title": "10:00 AM"
+            },
+            {
+              "id": "10:30",
+              "title": "10:30 AM"
+            }
+          ]
+        },
+        "init_slot": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "__example__": [
+            "10:00"
+          ]
+        },
+        "needs_name": {
+          "type": "boolean",
+          "__example__": true
+        }
+      },
+      "layout": {
+        "type": "SingleColumnLayout",
+        "children": [
+          {
+            "type": "TextHeading",
+            "text": "Specialist & Time"
+          },
+          {
+            "type": "TextCaption",
+            "text": "${data.cart_summary}"
+          },
+          {
+            "type": "TextCaption",
+            "text": "${data.error_message}",
+            "visible": "${data.has_error}"
+          },
+          {
+            "type": "Dropdown",
+            "name": "stylist_id",
+            "label": "Specialist",
+            "required": true,
+            "data-source": "${data.stylists}",
+            "init-value": "${data.init_stylist_id}",
+            "on-select-action": {
+              "name": "data_exchange",
+              "payload": {
+                "action_cmd": "select_stylist",
+                "stylist_id": "${form.stylist_id}",
+                "date": "${form.date}",
+                "period": "${form.period}",
+                "time_slot": "${form.time_slot}"
+              }
+            }
+          },
+          {
+            "type": "Dropdown",
+            "name": "date",
+            "label": "Date",
+            "required": true,
+            "data-source": "${data.dates}",
+            "init-value": "${data.init_date}",
+            "on-select-action": {
+              "name": "data_exchange",
+              "payload": {
+                "action_cmd": "select_date",
+                "stylist_id": "${form.stylist_id}",
+                "date": "${form.date}",
+                "period": "${form.period}",
+                "time_slot": "${form.time_slot}"
+              }
+            }
+          },
+          {
+            "type": "ChipsSelector",
+            "name": "period",
+            "label": "Time Window",
+            "required": false,
+            "max-selected-items": 1,
+            "visible": "${data.show_period_filter}",
+            "data-source": "${data.periods}",
+            "init-value": "${data.init_period}",
+            "on-select-action": {
+              "name": "data_exchange",
+              "payload": {
+                "action_cmd": "select_period",
+                "stylist_id": "${form.stylist_id}",
+                "date": "${form.date}",
+                "period": "${form.period}",
+                "time_slot": "${form.time_slot}"
+              }
+            }
+          },
+          {
+            "type": "ChipsSelector",
+            "name": "time_slot",
+            "label": "Available Times",
+            "required": "${data.has_slots}",
+            "max-selected-items": 1,
+            "visible": "${data.has_slots}",
+            "data-source": "${data.slots}",
+            "init-value": "${data.init_slot}"
+          },
+          {
+            "type": "TextInput",
+            "name": "customer_name",
+            "label": "Your Full Name",
+            "input-type": "text",
+            "required": "${data.needs_name}",
+            "visible": "${data.needs_name}"
+          },
+          {
+            "type": "Footer",
+            "label": "Confirm Booking",
+            "on-click-action": {
+              "name": "data_exchange",
+              "payload": {
+                "action_cmd": "confirm_booking",
+                "stylist_id": "${form.stylist_id}",
+                "date": "${form.date}",
+                "period": "${form.period}",
+                "time_slot": "${form.time_slot}",
+                "customer_name": "${form.customer_name}"
+              }
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

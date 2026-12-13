@@ -642,6 +642,7 @@ export class AvailabilityService {
     limit: number = BOOKING_POLICY.MAX_ADVANCE_BOOKING_DAYS,
     excludeApptId?: string,
     minLeadTimeMinutes?: number,
+    candidateStepMinutes?: number,
   ): Promise<{ dateStr: string; displayLabel: string }[]> {
     const salon = await this.prisma.salon.findUnique({
       where: { id: salonId },
@@ -671,7 +672,7 @@ export class AvailabilityService {
             dateStr,
             staffId || undefined,
             excludeApptId,
-            undefined,
+            candidateStepMinutes,
             dayIdx === 0 ? minLeadTimeMinutes : undefined,
           );
           if (avail.availableSlots && avail.availableSlots.length > 0) {

@@ -19,5 +19,10 @@ export default () => ({
     verifyToken: process.env.WHATSAPP_VERIFY_TOKEN || 'salon_webhook_verify_token_mvp',
     wabaId: process.env.WHATSAPP_WABA_ID || '',
     metaAppId: process.env.META_APP_ID || '',
+    metaAppSecret: process.env.META_APP_SECRET || '',
+    flowId: process.env.WHATSAPP_FLOW_ID || '',
+    flowMode: (process.env.WHATSAPP_FLOW_MODE || 'draft').toLowerCase() === 'published' ? 'published' : 'draft',
+    flowPrivateKey: process.env.WHATSAPP_FLOW_PRIVATE_KEY || '',
+    flowTokenSecret: process.env.WHATSAPP_FLOW_TOKEN_SECRET || '',
   },
 });

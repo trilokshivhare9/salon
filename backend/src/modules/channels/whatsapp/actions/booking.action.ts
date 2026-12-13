@@ -13,6 +13,10 @@ import { ActionContext, ActionResult } from './shared/action-context';
 import { ActionUtils } from './shared/action-utils';
 import { QuickBookingAction } from './quick-booking.action';
 import { SlotWindowType } from '../services/time-slot-window.engine';
+import { ConfigService } from '@nestjs/config';
+import { WhatsAppFlowCryptoService } from '../flows/whatsapp-flow-crypto.service';
+import { WhatsAppFlowService } from '../flows/whatsapp-flow.service';
+import * as crypto from 'crypto';
 
 @Injectable()
 export class BookingAction {
@@ -29,6 +33,9 @@ export class BookingAction {
     private readonly appointmentsService: AppointmentsService,
     @Inject(forwardRef(() => WhatsAppService))
     @Optional() private readonly whatsAppService?: WhatsAppService,
+    @Optional() private readonly configService?: ConfigService,
+    @Optional() private readonly flowCryptoService?: WhatsAppFlowCryptoService,
+    @Optional() private readonly flowService?: WhatsAppFlowService,
   ) {}
 
   private async sendMessage(
@@ -440,6 +447,55 @@ export class BookingAction {
       return { replyMessage: reply, state: ConversationState.START };
     }
 
+    // Clear any stale menu draft and launch dynamic WhatsApp Flow when enabled for live WhatsApp users.
+    const flowLaunch = this.resolveFlowLaunchConfig(salon, phoneNumberId);
+    if (flowLaunch && this.flowCryptoService && this.flowService) {
+      await this.session.updateConversationState(
+        conversation.id,
+        ConversationState.START,
+        undefined,
+        ActionUtils.getClearDraftData(),
+      );
+
+      const nonce = crypto.randomBytes(8).toString('hex');
+      const flowToken = this.flowCryptoService.signFlowToken({
+        salonId,
+        customerPhone: cleanNumber,
+        phoneNumberId: phoneNumberId || '',
+        nonce,
+      });
+
+      await this.flowService.initializeFlowSession({
+        salonId,
+        customerPhone: cleanNumber,
+        phoneNumberId: phoneNumberId || '',
+        nonce,
+      });
+
+      const flowBodyText = `✨ *Book at ${salon?.name || 'Our Salon'}*\n\nSelect multiple services across any category, pick your preferred specialist, and choose your exact time slot in one quick form.`;
+      const sent = await this.sendMessage(
+        cleanNumber,
+        {
+          interactiveType: 'flow',
+          headerText: `${salon?.name || 'StyleSlot'} Booking`,
+          bodyText: flowBodyText,
+          footerText: 'Pick multiple services & instant slot',
+          flowId: flowLaunch.flowId,
+          flowMode: flowLaunch.flowMode,
+          flowCta: 'Book Appointment',
+          flowToken,
+          flowAction: 'data_exchange',
+        },
+        phoneNumberId,
+        salonId,
+      );
+
+      if (sent) {
+        return { replyMessage: flowBodyText, state: ConversationState.START };
+      }
+      this.logger.warn('[BookingAction] WhatsApp Flow CTA send failed; falling back cleanly to interactive menu.');
+    }
+
     await this.session.updateConversationState(
       conversation.id,
       ConversationState.SELECT_CATEGORY,
@@ -476,6 +532,46 @@ export class BookingAction {
     const genderMenu = this.templates.buildGenderSelectionMenu();
     await this.sendMessage(cleanNumber, genderMenu, phoneNumberId, salonId);
     return { replyMessage: genderMenu.bodyText, state: ConversationState.SELECT_CATEGORY };
+  }
+
+  private resolveFlowLaunchConfig(
+    salon: any,
+    phoneNumberId?: string,
+  ): { flowId: string; flowMode: 'draft' | 'published' } | null {
+    if (!phoneNumberId || phoneNumberId === 'simulator') {
+      return null;
+    }
+
+    const flowId = (
+      this.configService?.get<string>('whatsapp.flowId') ||
+      process.env.WHATSAPP_FLOW_ID ||
+      ''
+    ).trim();
+    if (!flowId || !this.flowCryptoService?.isConfigured()) {
+      return null;
+    }
+
+    // Only use central Flow ID on SHARED accounts (or when phoneNumberId matches central .env number).
+    const centralPhoneId = (
+      this.configService?.get<string>('whatsapp.phoneNumberId') ||
+      process.env.WHATSAPP_PHONE_NUMBER_ID ||
+      ''
+    ).trim();
+    const accMode = salon?.whatsappAccount?.mode;
+    if (accMode === 'DEDICATED' && (!centralPhoneId || phoneNumberId.trim() !== centralPhoneId)) {
+      return null;
+    }
+
+    const modeRaw = (
+      this.configService?.get<string>('whatsapp.flowMode') ||
+      process.env.WHATSAPP_FLOW_MODE ||
+      'draft'
+    ).toLowerCase();
+
+    return {
+      flowId,
+      flowMode: modeRaw === 'published' ? 'published' : 'draft',
+    };
   }
 
   private async handlePromptGenderMenu(ctx: ActionContext): Promise<ActionResult> {
@@ -612,6 +708,55 @@ export class BookingAction {
       serviceMenu.bodyText = reply;
       await this.sendMessage(cleanNumber, serviceMenu, phoneNumberId, salonId);
       return { replyMessage: reply, state: ConversationState.SELECT_SERVICE };
+    }
+
+    // Clear any stale menu draft and launch dynamic WhatsApp Flow when enabled for live WhatsApp users.
+    const flowLaunch = this.resolveFlowLaunchConfig(salon, phoneNumberId);
+    if (flowLaunch && this.flowCryptoService && this.flowService) {
+      await this.session.updateConversationState(
+        conversation.id,
+        ConversationState.START,
+        undefined,
+        ActionUtils.getClearDraftData(),
+      );
+
+      const nonce = crypto.randomBytes(8).toString('hex');
+      const flowToken = this.flowCryptoService.signFlowToken({
+        salonId,
+        customerPhone: cleanNumber,
+        phoneNumberId: phoneNumberId || '',
+        nonce,
+      });
+
+      await this.flowService.initializeFlowSession({
+        salonId,
+        customerPhone: cleanNumber,
+        phoneNumberId: phoneNumberId || '',
+        nonce,
+      });
+
+      const flowBodyText = `✨ *Book at ${salon?.name || 'Our Salon'}*\n\nSelect multiple services across any category, pick your preferred specialist, and choose your exact time slot in one quick form.`;
+      const sent = await this.sendMessage(
+        cleanNumber,
+        {
+          interactiveType: 'flow',
+          headerText: `${salon?.name || 'StyleSlot'} Booking`,
+          bodyText: flowBodyText,
+          footerText: 'Pick multiple services & instant slot',
+          flowId: flowLaunch.flowId,
+          flowMode: flowLaunch.flowMode,
+          flowCta: 'Book Appointment',
+          flowToken,
+          flowAction: 'data_exchange',
+        },
+        phoneNumberId,
+        salonId,
+      );
+
+      if (sent) {
+        return { replyMessage: flowBodyText, state: ConversationState.START };
+      }
+      this.logger.warn('[BookingAction] WhatsApp Flow CTA send failed; falling back cleanly to interactive menu.');
     }
 
     await this.session.updateConversationState(

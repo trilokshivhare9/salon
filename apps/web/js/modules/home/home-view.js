@@ -1086,7 +1086,7 @@ export class HomeView {
               ? appt.services.map((s) => s?.name || s?.service?.name || s?.serviceNameSnapshot).filter(Boolean).join(' + ')
               : '') || appt.service?.name || appt.serviceName || appt.serviceNameSnapshot || 'Salon Service';
             const stylistName = appt.staff?.name || appt.stylist?.name || '';
-            const price = appt.service?.price || appt.price || 0;
+            const price = appt.totalPrice ?? appt.price ?? appt.service?.price ?? 0;
             const status = appt.status || 'BOOKED';
 
             const timeStr = formatDateTime(appt.startTime || appt.startAt || appt.createdAt);
