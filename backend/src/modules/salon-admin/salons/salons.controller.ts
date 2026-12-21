@@ -10,8 +10,10 @@ import {
   Query,
   UseGuards,
   Request,
+  Optional,
 } from '@nestjs/common';
 import { SalonsService } from './salons.service';
+import { SalonsPlatformAnalyticsService } from './salons-platform-analytics.service';
 import { CreateSalonPlatformDto } from './dto/create-salon-platform.dto';
 import { UpdateSalonDto } from './dto/update-salon.dto';
 import { JwtAuthGuard } from '../../../common/guards/jwt-auth.guard';
@@ -23,7 +25,10 @@ import { AdminRole } from '@prisma/client';
 @UseGuards(JwtAuthGuard, RolesGuard)
 @Controller('salons')
 export class SalonsController {
-  constructor(private readonly salonsService: SalonsService) {}
+  constructor(
+    private readonly salonsService: SalonsService,
+    @Optional() private readonly platformAnalytics?: SalonsPlatformAnalyticsService,
+  ) {}
 
   // -------------------------------------------------------------
   // SUPER ADMIN (PLATFORM OWNER) ENDPOINTS
@@ -31,7 +36,22 @@ export class SalonsController {
   @Roles(AdminRole.SUPER_ADMIN)
   @Get('platform/all')
   async getAllSalons() {
+    if (this.platformAnalytics) {
+      return this.platformAnalytics.getAllSalonsOverview();
+    }
     return this.salonsService.getAllSalonsForPlatformAdmin();
+  }
+
+  @Roles(AdminRole.SUPER_ADMIN)
+  @Get('platform/:id/analytics')
+  async getSalonAnalytics(
+    @Param('id') salonId: string,
+    @Query('days') days?: string,
+  ) {
+    if (this.platformAnalytics) {
+      return this.platformAnalytics.getSalonDetailedAnalytics(salonId, days ? Number(days) : undefined);
+    }
+    return this.salonsService.getSalonProfile(salonId);
   }
 
   @Roles(AdminRole.SUPER_ADMIN)

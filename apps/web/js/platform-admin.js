@@ -2,6 +2,8 @@ import { ApiClient, PlatformAuth, formatTime12h } from './api.js';
 import { LocationPicker } from './location-picker.js';
 import { AppSnackbar } from './modules/shared/app-snackbar.js';
 import { CalendarState } from './modules/calendar/index.js';
+import { Icons } from './icons.js';
+import { SuperAdminSalonDetailView, ensureSuperAdminDesignStyles } from './modules/super-admin/salon-detail-view.js';
 
 export class PlatformAdminPortal {
   constructor(containerId, currentUser = null) {
@@ -9,10 +11,20 @@ export class PlatformAdminPortal {
     this.currentUser = currentUser;
     this.data = null;
     this.activeTab = 'tenants'; // 'tenants' | 'errors'
+    this.selectedSalonId = null;
+    this.searchQuery = '';
+    this.healthFilter = 'ALL'; // 'ALL' | 'HEALTHY' | 'NEEDS_SETUP' | 'IDLE_7D' | 'ATTENTION'
     this.errorLogFilters = { status: 'UNRESOLVED', severity: '', search: '', page: 1, limit: 20 };
+    ensureSuperAdminDesignStyles();
   }
 
   async init() {
+    const rawHash = (window.location.hash || '').replace(/^#\/?/, '');
+    const salonRouteMatch = rawHash.match(/^super-admin\/salon\/([^/]+)/);
+    if (salonRouteMatch) {
+      this.selectedSalonId = salonRouteMatch[1];
+    }
+
     this.renderLoading();
     try {
       this.data = await ApiClient.getAllSalonsPlatform();
@@ -57,63 +69,80 @@ export class PlatformAdminPortal {
   }
 
   renderLoading() {
+    ensureSuperAdminDesignStyles();
     this.container.innerHTML = `
-      <div style="min-height: 80vh; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 40px;">
-        <div class="brand-icon-box" style="width: 52px; height: 52px; font-size: 1.6rem; margin-bottom: 16px; background: linear-gradient(135deg, rgba(236,72,153,0.3), rgba(139, 61, 255,0.3));">⚡</div>
-        <div style="font-size: 1.3rem; font-family: var(--font-heading); color: var(--accent); font-weight: 700;">Loading Multi-Tenant Control Engine...</div>
-        <p style="color: var(--text-muted); font-size: 0.85rem; margin-top: 4px;">Auditing tenant database shards & platform volume</p>
+      <div class="sa-root" style="min-height: 80vh; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 40px;">
+        <div class="sa-brand-mark" style="width: 44px; height: 44px; margin-bottom: 14px;">
+          ${Icons.zap({ size: 20 })}
+        </div>
+        <div style="font-size: 15px; font-weight: 600; color: var(--sa-text-primary); letter-spacing: -0.015em;">Loading Platform Console...</div>
+        <p style="color: var(--sa-text-muted); font-size: 12.5px; margin-top: 4px;">Syncing tenant directory &amp; operational health metrics</p>
       </div>
     `;
   }
 
+  openSalonDetail(salonId) {
+    this.selectedSalonId = salonId;
+    this.activeTab = 'tenants';
+    window.location.hash = `#super-admin/salon/${salonId}`;
+    this.render();
+  }
+
   render() {
+    ensureSuperAdminDesignStyles();
     const { stats, salons } = this.data;
+    const unresolvedErrors = stats.unresolvedErrors ?? 0;
 
     this.container.innerHTML = `
-      <!-- Dedicated Super Admin Header Bar -->
-      <header class="portal-header" style="border-bottom-color: rgba(236,72,153,0.25);">
-        <div class="portal-header-content">
-          <div style="display: flex; align-items: center; gap: 14px;">
-            <div class="brand-icon-box" style="background: linear-gradient(135deg, rgba(236,72,153,0.3), rgba(139, 61, 255,0.3)); border-color: rgba(236,72,153,0.4);">⚡</div>
-            <div>
-              <div style="display: flex; align-items: center; gap: 8px;">
-                <span style="font-family: var(--font-heading); font-size: 1.15rem; font-weight: 800; color: #fff;">SalonFlow Multi-Tenant Engine</span>
-                <span class="badge" style="background: rgba(236,72,153,0.2); color: var(--accent); font-size: 0.65rem; border: 1px solid rgba(236,72,153,0.4);">SUPER ADMIN MODE</span>
+      <div class="sa-root">
+        <header class="sa-topbar">
+          <div class="sa-topbar-inner">
+            <div class="sa-brand">
+              <div class="sa-brand-mark">${Icons.zap({ size: 17 })}</div>
+              <div>
+                <div class="sa-brand-title">
+                  <span>StyleSlot Platform</span>
+                  <span class="sa-badge sa-badge-accent">Super Admin</span>
+                </div>
+                <div class="sa-brand-sub">Tenant operations, adoption &amp; WhatsApp infrastructure</div>
               </div>
-              <div style="font-size: 0.75rem; color: var(--text-muted);">Master Tenant Provisioning & Platform Administration</div>
+            </div>
+
+            <div style="display: flex; gap: 8px; align-items: center;">
+              <button class="sa-btn sa-btn-primary" id="btn-open-create-salon">
+                ${Icons.plus({ size: 14 })} New Salon
+              </button>
+              <button class="sa-btn sa-btn-ghost" id="btn-super-logout">
+                ${Icons.logOut({ size: 14 })} Logout
+              </button>
+            </div>
+          </div>
+        </header>
+
+        <main class="sa-container">
+          <div class="sa-tabs-bar">
+            <div class="sa-tabs-group">
+              <button class="sa-tab ${this.activeTab === 'tenants' ? 'is-active' : ''}" id="tab-btn-tenants">
+                ${Icons.layers({ size: 14 })}
+                <span>Salon Tenants</span>
+                <span class="sa-tab-count">${salons.length}</span>
+              </button>
+              <button class="sa-tab ${this.activeTab === 'errors' ? 'is-active' : ''}" id="tab-btn-errors">
+                ${Icons.alertTriangle({ size: 14 })}
+                <span>System Error Logs</span>
+                ${unresolvedErrors > 0 ? `<span class="sa-tab-count is-danger">${unresolvedErrors}</span>` : ''}
+              </button>
             </div>
           </div>
 
-          <div style="display: flex; gap: 10px; align-items: center;">
-            <button class="btn btn-primary btn-sm" id="btn-open-create-salon" style="background: linear-gradient(135deg, #ec4899 0%, #be185d 100%); border-color: rgba(255,255,255,0.2); box-shadow: 0 4px 16px rgba(236,72,153,0.35);">
-              ⚡ + Create New Salon
-            </button>
-            <div style="height: 24px; width: 1px; background: var(--border-subtle); margin: 0 4px;"></div>
-            <button class="btn btn-secondary btn-sm" id="btn-super-logout" style="color: var(--text-muted);">
-              🚪 Logout
-            </button>
+          <div id="platform-tab-content">
+            ${this.activeTab === 'tenants'
+              ? (this.selectedSalonId ? `<div id="salon-detail-mount"></div>` : this.renderTenantsHtml(stats, salons))
+              : `<div id="platform-subview-container"></div>`}
           </div>
-        </div>
-      </header>
+        </main>
+      </div>
 
-      <!-- Main Workspace -->
-      <main style="max-width: 1300px; margin: 0 auto; padding: 24px 16px;">
-        <!-- Workspace Navigation Tabs -->
-        <div style="display: flex; gap: 10px; margin-bottom: 20px; border-bottom: 1px solid var(--border-subtle); padding-bottom: 12px;">
-          <button class="btn btn-sm ${this.activeTab === 'tenants' ? 'btn-primary' : 'btn-secondary'}" id="tab-btn-tenants" style="font-weight: 700; ${this.activeTab === 'tenants' ? 'background: linear-gradient(135deg, #ec4899 0%, #be185d 100%);' : ''}">
-            🏢 Salon Tenant Shards (${salons.length})
-          </button>
-          <button class="btn btn-sm ${this.activeTab === 'errors' ? 'btn-primary' : 'btn-secondary'}" id="tab-btn-errors" style="font-weight: 700; ${this.activeTab === 'errors' ? 'background: linear-gradient(135deg, #ef4444 0%, #b91c1c 100%); border-color: #ef4444; color: #fff;' : 'background: rgba(239, 68, 68, 0.15); border-color: rgba(239, 68, 68, 0.3); color: #f87171;'}">
-            ⚡ System Error Logs Hub
-          </button>
-        </div>
-
-        <div id="platform-tab-content">
-          ${this.activeTab === 'tenants' ? this.renderTenantsHtml(stats, salons) : `<div id="platform-subview-container"></div>`}
-        </div>
-      </main>
-
-      <!-- Super Admin Modals -->
       <div id="superadmin-modal-container"></div>
     `;
 
@@ -121,117 +150,279 @@ export class PlatformAdminPortal {
 
     if (this.activeTab === 'errors') {
       this.renderErrorLogsView();
+    } else if (this.selectedSalonId) {
+      const mountEl = document.getElementById('salon-detail-mount');
+      if (mountEl) {
+        const detailView = new SuperAdminSalonDetailView({
+          container: mountEl,
+          salonId: this.selectedSalonId,
+          onBack: async () => {
+            this.selectedSalonId = null;
+            window.location.hash = '#super-admin';
+            this.data = await ApiClient.getAllSalonsPlatform().catch(() => this.data);
+            this.render();
+          },
+        });
+        detailView.loadAndRender();
+      }
     }
   }
 
   renderTenantsHtml(stats, salons) {
+    const query = (this.searchQuery || '').trim().toLowerCase();
+    const filteredSalons = (salons || []).filter((s) => {
+      const badge = s.metrics?.healthBadge || 'HEALTHY';
+      if (this.healthFilter !== 'ALL' && badge !== this.healthFilter) {
+        return false;
+      }
+      if (!query) return true;
+      const owner = s.admins?.[0] || {};
+      const hay = `${s.name} ${s.salonCode || ''} ${s.city || ''} ${s.phone || ''} ${owner.name || ''} ${owner.email || ''}`.toLowerCase();
+      return hay.includes(query);
+    });
+
+    const alertCount = (stats.failedWhatsapp7d ?? 0) + (stats.unresolvedErrors ?? 0);
+    const completionRatePct = stats.completionRatePct ?? 0;
+
     return `
-      <!-- Platform KPI Cards -->
-      <div class="stats-grid">
-        <div class="stat-card">
-          <div class="stat-label">TOTAL REGISTERED SALONS</div>
-          <div class="stat-value" style="color: #ec4899;">${stats.totalSalons}</div>
-          <div class="stat-sub">Across all cities</div>
+      <!-- 4-Column Color-Coded Operational KPI Strip -->
+      <div class="sa-kpi-strip">
+        <div class="sa-kpi-cell is-tone-violet">
+          <div class="sa-kpi-label">
+            <span>Active Salons</span>
+            <span class="sa-icon-well sa-icon-well-violet">${Icons.layers({ size: 15 })}</span>
+          </div>
+          <div class="sa-kpi-value" style="color: #ddd6fe;">
+            ${stats.activeSalons}
+            <span class="sa-kpi-unit">of ${stats.totalSalons} total</span>
+          </div>
+          <div class="sa-kpi-meta">${stats.totalSalons - stats.activeSalons} paused or finishing setup</div>
         </div>
-        <div class="stat-card">
-          <div class="stat-label">ACTIVE LIVE SALONS</div>
-          <div class="stat-value" style="color: var(--success);">${stats.activeSalons}</div>
-          <div class="stat-sub">Ready & accepting bookings</div>
+
+        <div class="sa-kpi-cell is-tone-sky">
+          <div class="sa-kpi-label">
+            <span>Registered Customers</span>
+            <span class="sa-icon-well sa-icon-well-sky">${Icons.users({ size: 15 })}</span>
+          </div>
+          <div class="sa-kpi-value" style="color: #7dd3fc;">${stats.totalCustomers ?? 0}</div>
+          <div class="sa-kpi-meta">Unique customer profiles across all salons</div>
         </div>
-        <div class="stat-card">
-          <div class="stat-label">LIFETIME PLATFORM BOOKINGS</div>
-          <div class="stat-value" style="color: #A855F7;">${stats.totalAppointments}</div>
-          <div class="stat-sub">Total bookings processed</div>
+
+        <div class="sa-kpi-cell is-tone-emerald">
+          <div class="sa-kpi-label">
+            <span>Weekly Bookings</span>
+            <span class="sa-icon-well sa-icon-well-emerald">${Icons.calendar({ size: 15 })}</span>
+          </div>
+          <div class="sa-kpi-value" style="color: #6ee7b7;">
+            ${stats.appointmentsLast7d ?? 0}
+            <span class="sa-kpi-unit">· ${stats.totalAppointments ?? 0} all-time</span>
+          </div>
+          <div class="sa-kpi-meta">${completionRatePct}% appointments completed overall</div>
         </div>
-        <div class="stat-card">
-          <div class="stat-label">SYSTEM HEALTH PROBE</div>
-          <div class="stat-value" style="color: #10b981; font-size: 1.3rem; line-height: 1.8;">🟢 OPERATIONAL</div>
-          <div class="stat-sub">PostgreSQL • Meta Cloud API</div>
+
+        <div class="sa-kpi-cell ${alertCount > 0 ? 'is-tone-amber' : 'is-tone-emerald'}">
+          <div class="sa-kpi-label">
+            <span>Platform Alerts</span>
+            <span class="sa-icon-well ${alertCount > 0 ? 'sa-icon-well-amber' : 'sa-icon-well-emerald'}">
+              ${alertCount > 0 ? Icons.alertTriangle({ size: 15 }) : Icons.checkCircle2({ size: 15 })}
+            </span>
+          </div>
+          <div class="sa-kpi-value" style="color: ${alertCount > 0 ? '#fcd34d' : '#6ee7b7'};">
+            ${alertCount > 0 ? `${alertCount} Need Review` : 'All Clear'}
+          </div>
+          <div class="sa-kpi-meta" style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+            <button type="button" id="btn-jump-attention" style="background: none; border: none; padding: 0; color: ${(stats.failedWhatsapp7d ?? 0) > 0 ? '#fda4af' : 'var(--sa-text-muted)'}; font-size: 12px; cursor: pointer; text-decoration: ${(stats.failedWhatsapp7d ?? 0) > 0 ? 'underline' : 'none'};">
+              ${stats.failedWhatsapp7d ?? 0} WhatsApp fails (7d)
+            </button>
+            <span>·</span>
+            <button type="button" id="btn-jump-errors" style="background: none; border: none; padding: 0; color: ${(stats.unresolvedErrors ?? 0) > 0 ? '#fcd34d' : 'var(--sa-text-muted)'}; font-size: 12px; cursor: pointer; text-decoration: ${(stats.unresolvedErrors ?? 0) > 0 ? 'underline' : 'none'};">
+              ${stats.unresolvedErrors ?? 0} API errors
+            </button>
+          </div>
         </div>
       </div>
 
-      <!-- Tenant Salons Grid -->
-      <div class="glass-panel">
-        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; flex-wrap: wrap; gap: 12px;">
+      <!-- Tenant Directory Panel -->
+      <div class="sa-panel">
+        <div class="sa-panel-header">
           <div>
-            <h3 style="font-size: 1.25rem;">Registered Salon Tenants (${salons.length})</h3>
-            <p style="color: var(--text-secondary); font-size: 0.85rem;">Manage tenant lifecycle, inspect real staff/service counts, and toggle active status.</p>
+            <div class="sa-panel-title">Salon Directory (${filteredSalons.length} of ${salons.length})</div>
+            <div class="sa-panel-sub">Click any salon card to inspect bookings, customer loyalty, service demand, and WhatsApp health.</div>
           </div>
-          <div style="display: flex; gap: 8px;">
-            <button class="btn btn-secondary btn-sm" id="btn-manage-master-categories" style="background: rgba(139, 61, 255,0.15); border-color: rgba(139, 61, 255,0.3); color: #a5b4fc;">🏷️ Master Categories</button>
-            <button class="btn btn-secondary btn-sm" id="btn-refresh-platform">🔄 Refresh List</button>
+          <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+            <button class="sa-btn sa-btn-soft-violet" id="btn-manage-master-categories">${Icons.sliders({ size: 13 })} Master Categories</button>
+            <button class="sa-btn" id="btn-refresh-platform">${Icons.refreshCw({ size: 13 })} Refresh</button>
           </div>
         </div>
 
-        <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 20px;">
-          ${salons.map((s) => {
-            const owner = s.admins && s.admins[0] ? s.admins[0] : (s.users && s.users[0] ? s.users[0] : { name: 'Owner', email: s.email });
-            const staffCount = s._count?.stylists ?? s._count?.staff ?? 0;
-            const serviceCount = s._count?.services ?? 0;
-            const hasMinCatalog = staffCount >= 1 && serviceCount >= 1;
-            const isOperational = s.status === 'ACTIVE';
+        <!-- Search & Health Filter Bar -->
+        <div style="display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 18px;">
+          <div class="sa-input-wrap" style="flex: 1; min-width: 240px; max-width: 380px;">
+            <span class="sa-input-icon">${Icons.search({ size: 14 })}</span>
+            <input type="text" class="sa-input sa-input-with-icon" id="platform-salon-search" value="${this.searchQuery}" placeholder="Search salon name, code, city, owner..." style="width: 100%;" />
+          </div>
 
-            return `
-              <div class="glass-panel" style="margin-bottom: 0; padding: 20px; display: flex; flex-direction: column; justify-content: space-between; border-color: ${isOperational ? 'rgba(16,185,129,0.3)' : 'var(--border-subtle)'};">
-                <div>
-                  <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 12px;">
-                    <div>
-                      <h4 style="font-size: 1.1rem; font-weight: 800; color: #fff; margin-bottom: 2px;">${s.name}</h4>
-                      <div style="font-size: 0.78rem; color: var(--text-muted);">📍 ${s.city || 'Location N/A'} • Slug: <code>${s.slug}</code></div>
+          <div class="sa-segmented" role="group" aria-label="Health filter">
+            ${[
+              { id: 'ALL', label: 'All Salons' },
+              { id: 'HEALTHY', label: 'Healthy' },
+              { id: 'ATTENTION', label: 'Has Alerts' },
+              { id: 'NEEDS_SETUP', label: 'Setup Needed' },
+              { id: 'IDLE_7D', label: 'No Bookings 7d' },
+            ].map((f) => `
+              <button type="button" class="sa-seg-btn btn-platform-health-filter ${this.healthFilter === f.id ? 'is-active' : ''}" data-filter="${f.id}">
+                ${f.label}
+              </button>
+            `).join('')}
+          </div>
+        </div>
+
+        ${filteredSalons.length === 0 ? `
+          <div style="text-align: center; padding: 44px 20px; color: var(--sa-text-muted); border: 1px dashed var(--sa-border); border-radius: 10px; font-size: 13px; background: rgba(8,11,18,0.4);">
+            No salons match this search or filter.
+          </div>
+        ` : `
+          <div class="sa-tenant-grid">
+            ${filteredSalons.map((s) => {
+              const owner = s.admins && s.admins[0] ? s.admins[0] : (s.users && s.users[0] ? s.users[0] : { name: 'Owner', email: s.email });
+              const staffCount = s._count?.stylists ?? s._count?.staff ?? 0;
+              const serviceCount = s._count?.services ?? 0;
+              const hasMinCatalog = staffCount >= 1 && serviceCount >= 1;
+              const isOperational = s.status === 'ACTIVE' && hasMinCatalog;
+              const waId = s.whatsappAccount?.phoneNumberId;
+              const waMode = s.whatsappMode || s.whatsappAccount?.mode || (waId ? 'DEDICATED' : 'SHARED');
+              const isDedicated = waMode === 'DEDICATED' && Boolean(waId);
+              const m = s.metrics || {};
+
+              // Primary lifecycle pill (never duplicated with health badge)
+              const lifecyclePill = !hasMinCatalog
+                ? { label: 'Setup Needed', badgeClass: 'sa-badge-amber', dotClass: 'sa-dot-amber', cardTone: 'is-setup' }
+                : s.status !== 'ACTIVE'
+                  ? { label: 'Paused', badgeClass: 'sa-badge-slate', dotClass: 'sa-dot-slate', cardTone: '' }
+                  : { label: 'Live', badgeClass: 'sa-badge-emerald', dotClass: 'sa-dot-emerald', cardTone: 'is-live' };
+
+              // Secondary alert pill ONLY when there is a distinct actionable issue
+              let secondaryPill = null;
+              if (m.healthBadge === 'ATTENTION') {
+                const waFails = m.failedWhatsapp7d || 0;
+                const apiErrs = m.unresolvedErrors || 0;
+                const parts = [];
+                if (waFails > 0) parts.push(`${waFails} WA fail`);
+                if (apiErrs > 0) parts.push(`${apiErrs} API err`);
+                secondaryPill = {
+                  label: parts.length ? parts.join(' · ') : 'Needs Review',
+                  badgeClass: 'sa-badge-rose',
+                  dotClass: 'sa-dot-rose',
+                };
+              } else if (m.healthBadge === 'IDLE_7D' && isOperational) {
+                secondaryPill = {
+                  label: 'No Bookings 7d',
+                  badgeClass: 'sa-badge-slate',
+                  dotClass: 'sa-dot-slate',
+                };
+              }
+
+              const cardToneClass = m.healthBadge === 'ATTENTION' ? 'has-attention' : lifecyclePill.cardTone;
+
+              return `
+                <div class="sa-tenant-card platform-salon-card ${cardToneClass}" data-salon-id="${s.id}">
+                  <!-- Card Header -->
+                  <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 10px;">
+                    <div style="min-width: 0;">
+                      <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+                        <span style="font-size: 16px; font-weight: 600; letter-spacing: -0.015em; color: var(--sa-text-primary);">${s.name}</span>
+                        ${s.salonCode ? `<span class="sa-badge sa-badge-violet sa-mono">${s.salonCode}</span>` : ''}
+                      </div>
+                      <div class="sa-mono" style="font-size: 11.5px; color: #7dd3fc; margin-top: 3px; opacity: 0.85;">/#book/${s.slug}</div>
                     </div>
-                    <span class="badge" style="background: ${isOperational ? 'rgba(16,185,129,0.15)' : 'rgba(239,68,68,0.15)'}; color: ${isOperational ? '#34d399' : '#f87171'}; border: 1px solid ${isOperational ? 'rgba(16,185,129,0.3)' : 'rgba(239,68,68,0.3)'};">
-                      ${s.status}
+
+                    <div style="display: flex; flex-direction: column; align-items: flex-end; gap: 5px; flex-shrink: 0;">
+                      <span class="sa-badge ${lifecyclePill.badgeClass}">
+                        <span class="sa-dot ${lifecyclePill.dotClass}"></span>
+                        ${lifecyclePill.label}
+                      </span>
+                      ${secondaryPill ? `
+                        <span class="sa-badge ${secondaryPill.badgeClass}">
+                          <span class="sa-dot ${secondaryPill.dotClass}"></span>
+                          ${secondaryPill.label}
+                        </span>
+                      ` : ''}
+                    </div>
+                  </div>
+
+                  <!-- Owner & Contact Info -->
+                  <div style="display: flex; flex-direction: column; gap: 6px; font-size: 12.5px; color: var(--sa-text-secondary);">
+                    <div style="display: flex; align-items: center; gap: 7px;">
+                      <span style="color: var(--sa-sky); display: inline-flex;">${Icons.user({ size: 13 })}</span>
+                      <span style="color: var(--sa-text-primary); font-weight: 500;">${owner.name}</span>
+                      <span style="color: var(--sa-text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">(${owner.email})</span>
+                    </div>
+                    <div style="display: flex; align-items: center; gap: 7px;">
+                      <span style="color: var(--sa-emerald); display: inline-flex;">${Icons.phone({ size: 13 })}</span>
+                      <span class="sa-mono" style="font-size: 12px;">${s.phone}</span>
+                    </div>
+                    <div style="display: flex; align-items: center; gap: 7px;">
+                      <span style="color: var(--sa-amber); display: inline-flex;">${Icons.mapPin({ size: 13 })}</span>
+                      <span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${s.city || 'India'}${s.address ? ` · ${s.address}` : ''}</span>
+                    </div>
+                  </div>
+
+                  <!-- WhatsApp Channel Status -->
+                  <div style="padding: 8px 11px; background: rgba(8, 11, 18, 0.72); border: 1px solid var(--sa-border); border-radius: 8px; display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;">
+                    <span style="display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: ${isDedicated ? '#6ee7b7' : 'var(--sa-text-secondary)'};">
+                      <span class="sa-dot ${isDedicated ? 'sa-dot-emerald' : 'sa-dot-slate'}"></span>
+                      ${Icons.whatsapp({ size: 13 })}
+                      ${isDedicated ? 'Dedicated Bot Active' : 'Shared WhatsApp Line'}
                     </span>
+                    ${isDedicated ? `
+                      <code class="sa-mono" style="font-size: 11px; color: var(--sa-text-secondary);">${s.whatsappAccount?.displayPhoneNumber || waId}</code>
+                    ` : `
+                      <button type="button" class="sa-btn sa-btn-soft-violet btn-open-link-wa" data-id="${s.id}" data-name="${s.name}" style="height: 25px; padding: 0 9px; font-size: 11px;">
+                        Upgrade Bot
+                      </button>
+                    `}
                   </div>
 
-                  <div style="background: rgba(255,255,255,0.03); border-radius: var(--radius-sm); padding: 12px; margin-bottom: 16px;">
-                    <div style="font-size: 0.78rem; color: var(--text-secondary); margin-bottom: 4px;">
-                      👤 <strong>${owner.name || 'Salon Owner'}</strong> (${owner.email || 'N/A'})
+                  <!-- Plain-English Operational Metrics -->
+                  <div class="sa-tenant-metrics">
+                    <div class="sa-tenant-metric">
+                      <div class="sa-tenant-metric-lbl">Customers</div>
+                      <div class="sa-tenant-metric-val" style="color: #7dd3fc;">${m.customersCount ?? s._count?.salonUsers ?? 0}</div>
                     </div>
-                    <div style="font-size: 0.78rem; color: var(--text-muted); font-family: monospace;">
-                      📞 Phone: ${s.phone || 'N/A'}
+                    <div class="sa-tenant-metric">
+                      <div class="sa-tenant-metric-lbl">7d Bookings</div>
+                      <div class="sa-tenant-metric-val" style="color: #ddd6fe;">${m.appointments7d ?? 0}<span style="font-size: 11px; color: var(--sa-text-muted); font-weight: 500;"> / ${s._count?.appointments || 0}</span></div>
                     </div>
-                    <div style="font-size: 0.72rem; color: #34d399; margin-top: 4px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
-                      ${s.salonCode ? `<span style="background: rgba(168,85,247,0.18); border: 1px solid rgba(168,85,247,0.4); color: #e9d5ff; padding: 1px 6px; border-radius: 4px; font-family: monospace; font-weight: 700;">CODE: ${s.salonCode}</span>` : ''}
-                      ${(s.whatsappMode === 'DEDICATED' && s.whatsappAccount?.phoneNumberId) ? `
-                        <span>👑 Dedicated WA:</span> <code>${s.whatsappAccount.displayPhoneNumber || s.whatsappAccount.phoneNumberId}</code>
-                      ` : `
-                        <span>⚡ Central Shared Bot</span>
-                      `}
+                    <div class="sa-tenant-metric">
+                      <div class="sa-tenant-metric-lbl">Done Rate</div>
+                      <div class="sa-tenant-metric-val" style="color: #6ee7b7;">${m.completionRatePct ?? 0}%</div>
+                    </div>
+                    <div class="sa-tenant-metric">
+                      <div class="sa-tenant-metric-lbl">Services / Staff</div>
+                      <div class="sa-tenant-metric-val" style="color: ${hasMinCatalog ? 'var(--sa-text-primary)' : '#fcd34d'};">${serviceCount} / ${staffCount}</div>
                     </div>
                   </div>
 
-                  <div style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; text-align: center; background: rgba(0,0,0,0.2); padding: 10px; border-radius: var(--radius-sm); margin-bottom: 16px;">
-                    <div>
-                      <div style="font-size: 0.72rem; color: var(--text-muted); font-weight: 700;">STAFF</div>
-                      <div style="font-weight: 800; font-size: 1.1rem; color: ${staffCount > 0 ? '#fff' : '#f43f5e'};">${staffCount}</div>
-                    </div>
-                    <div>
-                      <div style="font-size: 0.72rem; color: var(--text-muted); font-weight: 700;">SERVICES</div>
-                      <div style="font-weight: 800; font-size: 1.1rem; color: ${serviceCount > 0 ? '#fff' : '#f43f5e'};">${serviceCount}</div>
-                    </div>
-                    <div>
-                      <div style="font-size: 0.72rem; color: var(--text-muted); font-weight: 700;">BOOKINGS</div>
-                      <div style="font-weight: 800; font-size: 1.1rem; color: #10b981;">${s._count?.appointments || 0}</div>
-                    </div>
+                  <!-- Card Actions Footer -->
+                  <div style="display: flex; gap: 6px; align-items: center; padding-top: 10px; border-top: 1px solid var(--sa-border);">
+                    <button type="button" class="sa-btn sa-btn-primary btn-inspect-salon" data-id="${s.id}" style="flex: 1;">
+                      View Analytics ${Icons.arrowRight({ size: 13 })}
+                    </button>
+                    <a href="#book/${s.slug}" target="_blank" class="sa-btn btn-card-public-link" style="text-decoration: none;" title="Open public booking page">
+                      ${Icons.externalLink({ size: 13 })}
+                    </a>
+                    <button type="button" class="sa-btn btn-toggle-salon-status" data-id="${s.id}" data-name="${s.name}" data-ready="${hasMinCatalog}">
+                      ${!isOperational ? 'Activate' : 'Pause'}
+                    </button>
+                    <button type="button" class="sa-btn sa-btn-danger-ghost btn-delete-salon" data-id="${s.id}" data-name="${s.name}" style="padding: 0 9px;" title="Delete salon permanently">
+                      ${Icons.trash({ size: 13 })}
+                    </button>
                   </div>
                 </div>
-
-                <div style="display: flex; gap: 6px; justify-content: space-between; border-top: 1px solid var(--border-subtle); padding-top: 14px; align-items: center;">
-                  <a href="#book/${s.slug}" target="_blank" class="btn btn-secondary btn-sm" style="flex: 1; text-align: center;">
-                    🌐 Public Link
-                  </a>
-                  <button class="btn btn-secondary btn-sm btn-toggle-salon-status" data-id="${s.id}" data-name="${s.name}" data-ready="${hasMinCatalog}" style="color: ${!isOperational ? 'var(--success)' : 'var(--warning)'}; font-size: 0.78rem;">
-                    ${!isOperational ? 'Activate' : 'Deactivate'}
-                  </button>
-                  <button class="btn btn-sm btn-delete-salon" data-id="${s.id}" data-name="${s.name}" style="background: rgba(244,63,94,0.12); border: 1px solid rgba(244,63,94,0.3); color: #f43f5e; padding: 6px 10px; border-radius: var(--radius-sm); font-size: 0.78rem; cursor: pointer;" title="Delete this salon permanently">
-                    🗑️ Delete
-                  </button>
-                </div>
-              </div>
-            `;
-          }).join('')}
-        </div>
+              `;
+            }).join('')}
+          </div>
+        `}
       </div>
     `;
   }
@@ -239,141 +430,191 @@ export class PlatformAdminPortal {
   async renderErrorLogsView() {
     const container = document.getElementById('platform-subview-container');
     if (!container) return;
+    ensureSuperAdminDesignStyles();
 
     container.innerHTML = `
-      <div style="text-align: center; padding: 40px; color: var(--text-muted);">
-        Loading Application Error Logs...
+      <div class="sa-panel" style="text-align: center; padding: 48px 24px; color: var(--sa-text-muted); font-size: 13px;">
+        Loading server &amp; API error logs...
       </div>
     `;
 
     try {
       const res = await ApiClient.getErrorLogs(this.errorLogFilters);
-      const logs = res.data || [];
-      const meta = res.meta || { total: 0, unresolvedCount: 0, criticalCount: 0, highCount: 0 };
+      const logs = Array.isArray(res) ? res : (res.data || []);
+      const meta = (!Array.isArray(res) && res.meta) ? res.meta : {
+        total: logs.length,
+        unresolvedCount: logs.filter((l) => l.status === 'UNRESOLVED').length,
+        criticalCount: logs.filter((l) => l.severity === 'CRITICAL').length,
+        highCount: logs.filter((l) => l.severity === 'HIGH').length,
+      };
+
+      const statusOptions = [
+        { value: 'UNRESOLVED', label: 'Unresolved Only' },
+        { value: 'RESOLVED', label: 'Resolved' },
+        { value: '', label: 'All Statuses' },
+      ];
 
       container.innerHTML = `
-        <!-- KPI Summary Stats -->
-        <div class="stats-grid" style="margin-bottom: 20px;">
-          <div class="stat-card">
-            <div class="stat-label">UNRESOLVED ERRORS</div>
-            <div class="stat-value" style="color: #ef4444;">${meta.unresolvedCount || 0}</div>
-            <div class="stat-sub">Requires Super Admin investigation</div>
+        <!-- Color-Coded Server Error Summary Strip -->
+        <div class="sa-kpi-strip">
+          <div class="sa-kpi-cell ${meta.unresolvedCount > 0 ? 'is-tone-rose' : 'is-tone-emerald'}">
+            <div class="sa-kpi-label">
+              <span>Unresolved Server Errors</span>
+              <span class="sa-icon-well ${meta.unresolvedCount > 0 ? 'sa-icon-well-rose' : 'sa-icon-well-emerald'}">
+                ${meta.unresolvedCount > 0 ? Icons.alertCircle({ size: 15 }) : Icons.checkCircle2({ size: 15 })}
+              </span>
+            </div>
+            <div class="sa-kpi-value" style="color: ${meta.unresolvedCount > 0 ? '#fda4af' : '#6ee7b7'};">${meta.unresolvedCount || 0}</div>
+            <div class="sa-kpi-meta">Open API / server issues awaiting review</div>
           </div>
-          <div class="stat-card">
-            <div class="stat-label">CRITICAL FAULTS</div>
-            <div class="stat-value" style="color: #dc2626;">${meta.criticalCount || 0}</div>
-            <div class="stat-sub">Database & System Level Failures</div>
+
+          <div class="sa-kpi-cell is-tone-rose">
+            <div class="sa-kpi-label">
+              <span>Critical Faults</span>
+              <span class="sa-icon-well sa-icon-well-rose">${Icons.alertTriangle({ size: 15 })}</span>
+            </div>
+            <div class="sa-kpi-value" style="color: #fda4af;">${meta.criticalCount || 0}</div>
+            <div class="sa-kpi-meta">Database failures &amp; unhandled 500 crashes</div>
           </div>
-          <div class="stat-card">
-            <div class="stat-label">HIGH SEVERITY FAULTS</div>
-            <div class="stat-value" style="color: #f97316;">${meta.highCount || 0}</div>
-            <div class="stat-sub">Unhandled 500 exceptions</div>
+
+          <div class="sa-kpi-cell is-tone-amber">
+            <div class="sa-kpi-label">
+              <span>High Severity</span>
+              <span class="sa-icon-well sa-icon-well-amber">${Icons.zap({ size: 15 })}</span>
+            </div>
+            <div class="sa-kpi-value" style="color: #fcd34d;">${meta.highCount || 0}</div>
+            <div class="sa-kpi-meta">Failed operations impacting user requests</div>
           </div>
-          <div class="stat-card">
-            <div class="stat-label">TOTAL RECORDED ERRORS</div>
-            <div class="stat-value" style="color: #A855F7;">${meta.total || 0}</div>
-            <div class="stat-sub">Historical system log records</div>
+
+          <div class="sa-kpi-cell is-tone-violet">
+            <div class="sa-kpi-label">
+              <span>Matching Current Filter</span>
+              <span class="sa-icon-well sa-icon-well-violet">${Icons.layers({ size: 15 })}</span>
+            </div>
+            <div class="sa-kpi-value" style="color: #ddd6fe;">${meta.total ?? logs.length}</div>
+            <div class="sa-kpi-meta">Deduplicated error groups shown below</div>
           </div>
         </div>
 
-        <!-- Filters & Search Toolbar -->
-        <div class="glass-panel" style="margin-bottom: 20px; padding: 16px;">
-          <div style="display: flex; gap: 12px; align-items: center; flex-wrap: wrap; justify-content: space-between;">
+        <!-- Unified Error Logs Panel -->
+        <div class="sa-panel">
+          <div class="sa-panel-header">
+            <div>
+              <div class="sa-panel-title">Backend &amp; API Error Logs</div>
+              <div class="sa-panel-sub">Tracks failed API endpoints and server exceptions grouped by root cause. Click <strong>Inspect</strong> on any row to read the stack trace and mark resolved.</div>
+            </div>
+            <button type="button" class="sa-btn" id="btn-refresh-errors">${Icons.refreshCw({ size: 13 })} Refresh Logs</button>
+          </div>
+
+          <!-- Clean Filter Toolbar -->
+          <div style="display: flex; gap: 10px; align-items: center; flex-wrap: wrap; justify-content: space-between; margin-bottom: 18px;">
             <div style="display: flex; gap: 10px; align-items: center; flex-wrap: wrap; flex: 1;">
-              <select class="form-control" id="err-filter-status" style="max-width: 170px;">
-                <option value="" ${!this.errorLogFilters.status ? 'selected' : ''}>All Statuses</option>
-                <option value="UNRESOLVED" ${this.errorLogFilters.status === 'UNRESOLVED' ? 'selected' : ''}>🔴 UNRESOLVED</option>
-                <option value="RESOLVED" ${this.errorLogFilters.status === 'RESOLVED' ? 'selected' : ''}>✅ RESOLVED</option>
-              </select>
+              <div class="sa-segmented" role="group" aria-label="Error status filter">
+                ${statusOptions.map((opt) => `
+                  <button type="button" class="sa-seg-btn btn-err-status-pill ${this.errorLogFilters.status === opt.value ? 'is-active' : ''}" data-status="${opt.value}">
+                    ${opt.label}
+                  </button>
+                `).join('')}
+              </div>
 
-              <select class="form-control" id="err-filter-severity" style="max-width: 170px;">
+              <select class="sa-select" id="err-filter-severity">
                 <option value="" ${!this.errorLogFilters.severity ? 'selected' : ''}>All Severities</option>
-                <option value="CRITICAL" ${this.errorLogFilters.severity === 'CRITICAL' ? 'selected' : ''}>CRITICAL</option>
-                <option value="HIGH" ${this.errorLogFilters.severity === 'HIGH' ? 'selected' : ''}>HIGH</option>
-                <option value="MEDIUM" ${this.errorLogFilters.severity === 'MEDIUM' ? 'selected' : ''}>MEDIUM</option>
-                <option value="LOW" ${this.errorLogFilters.severity === 'LOW' ? 'selected' : ''}>LOW</option>
+                <option value="CRITICAL" ${this.errorLogFilters.severity === 'CRITICAL' ? 'selected' : ''}>Critical Only</option>
+                <option value="HIGH" ${this.errorLogFilters.severity === 'HIGH' ? 'selected' : ''}>High Only</option>
+                <option value="MEDIUM" ${this.errorLogFilters.severity === 'MEDIUM' ? 'selected' : ''}>Medium Only</option>
+                <option value="LOW" ${this.errorLogFilters.severity === 'LOW' ? 'selected' : ''}>Low Only</option>
               </select>
 
-              <input type="text" class="form-control" id="err-filter-search" placeholder="Search error message, endpoint, email, salon..." value="${this.errorLogFilters.search || ''}" style="max-width: 320px; flex: 1;" />
+              <div class="sa-input-wrap" style="flex: 1; min-width: 220px; max-width: 340px;">
+                <span class="sa-input-icon">${Icons.search({ size: 14 })}</span>
+                <input type="text" class="sa-input sa-input-with-icon" id="err-filter-search" placeholder="Search message, endpoint, email, salon..." value="${this.errorLogFilters.search || ''}" style="width: 100%;" />
+              </div>
             </div>
-
-            <button class="btn btn-secondary btn-sm" id="btn-refresh-errors">🔄 Refresh Logs</button>
           </div>
-        </div>
 
-        <!-- Error Logs Data Table -->
-        <div class="glass-panel" style="overflow-x: auto;">
-          ${logs.length === 0 ? `
-            <div style="text-align: center; padding: 40px; color: var(--text-muted);">
-              🎉 No application errors match current filters. System is clean & operational!
-            </div>
-          ` : `
-            <table style="width: 100%; border-collapse: collapse; text-align: left; font-size: 0.85rem;">
-              <thead>
-                <tr style="border-bottom: 1px solid var(--border-subtle); color: var(--text-secondary); text-transform: uppercase; font-size: 0.7rem; letter-spacing: 0.05em;">
-                  <th style="padding: 12px;">SEVERITY</th>
-                  <th style="padding: 12px;">ERROR TYPE & MESSAGE</th>
-                  <th style="padding: 12px;">ENDPOINT</th>
-                  <th style="padding: 12px;">SALON / USER</th>
-                  <th style="padding: 12px;">OCCURRENCES</th>
-                  <th style="padding: 12px;">LAST SEEN</th>
-                  <th style="padding: 12px;">STATUS</th>
-                  <th style="padding: 12px; text-align: right;">ACTION</th>
-                </tr>
-              </thead>
-              <tbody>
-                ${logs.map((log) => {
-                  const isUnresolved = log.status === 'UNRESOLVED';
-                  const sevColor = log.severity === 'CRITICAL' ? '#ef4444' : log.severity === 'HIGH' ? '#f97316' : '#eab308';
-                  return `
-                    <tr style="border-bottom: 1px solid rgba(255,255,255,0.03);">
-                      <td style="padding: 12px;">
-                        <span class="badge" style="background: ${sevColor}22; color: ${sevColor}; border: 1px solid ${sevColor}55; font-weight: 800; font-size: 0.68rem;">
-                          ${log.severity}
-                        </span>
-                      </td>
-                      <td style="padding: 12px; max-width: 320px;">
-                        <div style="font-weight: 700; color: #fff; font-size: 0.88rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">${log.errorType}</div>
-                        <div style="font-size: 0.78rem; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;" title="${log.message}">${log.message}</div>
-                      </td>
-                      <td style="padding: 12px; font-family: monospace; font-size: 0.8rem; color: #a5b4fc;">
-                        <span style="font-weight: 800; color: #fff;">${log.httpMethod}</span> ${log.endpoint}
-                      </td>
-                      <td style="padding: 12px; font-size: 0.8rem;">
-                        <div style="color: #fff; font-weight: 600;">${log.salonName || log.salonId || 'Platform Global'}</div>
-                        <div style="color: var(--text-muted); font-size: 0.75rem;">${log.userEmail || log.userId || 'Anonymous'}</div>
-                      </td>
-                      <td style="padding: 12px; font-weight: 800; color: #38bdf8;">
-                        ${log.occurrenceCount}x
-                      </td>
-                      <td style="padding: 12px; color: var(--text-muted); font-size: 0.78rem;">
-                        ${new Date(log.lastSeenAt || log.createdAt).toLocaleString()}
-                      </td>
-                      <td style="padding: 12px;">
-                        ${isUnresolved ? `
-                          <span class="badge" style="background: rgba(239, 68, 68, 0.2); color: #f87171; border: 1px solid rgba(239,68,68,0.4); font-weight: 800; font-size: 0.68rem;">🔴 UNRESOLVED</span>
-                        ` : `
-                          <span class="badge" style="background: rgba(16, 185, 129, 0.2); color: #34d399; border: 1px solid rgba(16,185,129,0.4); font-weight: 800; font-size: 0.68rem;">✅ RESOLVED</span>
-                        `}
-                      </td>
-                      <td style="padding: 12px; text-align: right;">
-                        <button class="btn btn-secondary btn-sm btn-inspect-error" data-id="${log.id}" style="font-size: 0.78rem;">
-                          🔍 Debug Details
-                        </button>
-                      </td>
-                    </tr>
-                  `;
-                }).join('')}
-              </tbody>
-            </table>
-          `}
+          <div class="sa-table-wrap">
+            ${logs.length === 0 ? `
+              <div style="text-align: center; padding: 48px 20px; background: rgba(8,11,18,0.45); border: 1px dashed var(--sa-border); border-radius: 10px;">
+                <div class="sa-icon-well sa-icon-well-emerald" style="width: 40px; height: 40px; margin: 0 auto 10px;">
+                  ${Icons.checkCircle2({ size: 20 })}
+                </div>
+                <div style="font-size: 14px; font-weight: 600; color: var(--sa-text-primary); margin-bottom: 4px;">No errors match your current filter</div>
+                <div style="font-size: 12.5px; color: var(--sa-text-muted);">Switch to <strong>All Statuses</strong> to review previously resolved server errors, or view WhatsApp delivery failures inside each salon's Analytics page.</div>
+              </div>
+            ` : `
+              <table class="sa-table">
+                <thead>
+                  <tr>
+                    <th>Severity</th>
+                    <th>Error &amp; Message</th>
+                    <th>Endpoint</th>
+                    <th>Salon / User</th>
+                    <th style="text-align: right;">Hits</th>
+                    <th>Last Seen</th>
+                    <th>Status</th>
+                    <th style="text-align: right;">Action</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${logs.map((log) => {
+                    const isUnresolved = log.status === 'UNRESOLVED';
+                    const sevBadge = log.severity === 'CRITICAL'
+                      ? { cls: 'sa-badge-rose', dot: 'sa-dot-rose' }
+                      : log.severity === 'HIGH'
+                        ? { cls: 'sa-badge-amber', dot: 'sa-dot-amber' }
+                        : { cls: 'sa-badge-sky', dot: 'sa-dot-slate' };
+                    return `
+                      <tr>
+                        <td>
+                          <span class="sa-badge ${sevBadge.cls}">
+                            <span class="sa-dot ${sevBadge.dot}"></span>
+                            ${log.severity}
+                          </span>
+                        </td>
+                        <td style="max-width: 300px;">
+                          <div style="font-weight: 600; color: var(--sa-text-primary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">${log.errorType}</div>
+                          <div style="font-size: 11.5px; color: var(--sa-text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;" title="${(log.message || '').replace(/"/g, '&quot;')}">${log.message}</div>
+                        </td>
+                        <td class="sa-mono" style="font-size: 11.5px; color: #c4b5fd;">
+                          <span style="font-weight: 600; color: var(--sa-text-primary);">${log.httpMethod}</span> ${log.endpoint}
+                        </td>
+                        <td>
+                          <div style="color: var(--sa-text-primary); font-weight: 500;">${log.salonName || log.salonId || 'Platform Global'}</div>
+                          <div style="color: var(--sa-text-muted); font-size: 11.5px;">${log.userEmail || log.userId || 'System / Guest'}</div>
+                        </td>
+                        <td style="text-align: right; font-weight: 600; color: #7dd3fc;">
+                          ${log.occurrenceCount}×
+                        </td>
+                        <td style="white-space: nowrap; font-size: 12px;">
+                          ${new Date(log.lastSeenAt || log.createdAt).toLocaleString()}
+                        </td>
+                        <td>
+                          <span class="sa-badge ${isUnresolved ? 'sa-badge-rose' : 'sa-badge-emerald'}">
+                            <span class="sa-dot ${isUnresolved ? 'sa-dot-rose' : 'sa-dot-emerald'}"></span>
+                            ${isUnresolved ? 'Open' : 'Resolved'}
+                          </span>
+                        </td>
+                        <td style="text-align: right;">
+                          <button type="button" class="sa-btn sa-btn-soft-violet btn-inspect-error" data-id="${log.id}" style="height: 28px; padding: 0 10px; font-size: 12px;">
+                            Inspect
+                          </button>
+                        </td>
+                      </tr>
+                    `;
+                  }).join('')}
+                </tbody>
+              </table>
+            `}
+          </div>
         </div>
       `;
 
       // Filter Handlers
-      document.getElementById('err-filter-status')?.addEventListener('change', (e) => {
-        this.errorLogFilters.status = e.target.value;
-        this.renderErrorLogsView();
+      container.querySelectorAll('.btn-err-status-pill').forEach((btn) => {
+        btn.addEventListener('click', (e) => {
+          this.errorLogFilters.status = e.currentTarget.getAttribute('data-status') ?? '';
+          this.renderErrorLogsView();
+        });
       });
 
       document.getElementById('err-filter-severity')?.addEventListener('change', (e) => {
@@ -385,14 +626,22 @@ export class PlatformAdminPortal {
       document.getElementById('err-filter-search')?.addEventListener('input', (e) => {
         this.errorLogFilters.search = e.target.value;
         clearTimeout(debounceTimer);
-        debounceTimer = setTimeout(() => this.renderErrorLogsView(), 300);
+        debounceTimer = setTimeout(() => {
+          const val = this.errorLogFilters.search;
+          this.renderErrorLogsView().then(() => {
+            const input = document.getElementById('err-filter-search');
+            if (input) {
+              input.focus();
+              input.setSelectionRange(val.length, val.length);
+            }
+          });
+        }, 300);
       });
 
       document.getElementById('btn-refresh-errors')?.addEventListener('click', () => {
         this.renderErrorLogsView();
       });
 
-      // Debug Modal Trigger
       container.querySelectorAll('.btn-inspect-error').forEach((btn) => {
         btn.addEventListener('click', (e) => {
           const id = e.currentTarget.getAttribute('data-id');
@@ -400,7 +649,7 @@ export class PlatformAdminPortal {
         });
       });
     } catch (err) {
-      container.innerHTML = `<div style="color: var(--danger); padding: 20px;">Error loading system error logs: ${err.message}</div>`;
+      container.innerHTML = `<div class="sa-panel" style="color: #fda4af; padding: 20px;">Error loading system error logs: ${err.message}</div>`;
     }
   }
 
@@ -552,239 +801,7 @@ export class PlatformAdminPortal {
     }
   }
 
-  attachEventListeners() {
-    // Header Navigation Tabs
-    document.getElementById('tab-btn-tenants')?.addEventListener('click', () => {
-      this.activeTab = 'tenants';
-      this.render();
-    });
-
-    document.getElementById('tab-btn-errors')?.addEventListener('click', () => {
-      this.activeTab = 'errors';
-      this.render();
-    });
-
-    // Create Salon Modal
-    document.getElementById('btn-open-create-salon')?.addEventListener('click', () => {
-      this.showCreateSalonModal();
-    });
-
-    // Refresh Platform List
-    document.getElementById('btn-refresh-platform')?.addEventListener('click', async () => {
-      this.renderLoading();
-      this.data = await ApiClient.getAllSalonsPlatform();
-      this.render();
-    });
-
-    // Logout
-    document.getElementById('btn-super-logout')?.addEventListener('click', async () => {
-      await PlatformAuth.logout();
-      window.location.hash = '#superadmin-login';
-      window.location.reload();
-    });
-  }
-
-  async init() {
-    this.renderLoading();
-    try {
-      this.data = await ApiClient.getAllSalonsPlatform();
-      this.render();
-    } catch (err) {
-      console.error(err);
-      this.container.innerHTML = `
-        <div style="min-height: 80vh; display: flex; align-items: center; justify-content: center; padding: 24px;">
-          <div class="glass-panel text-center" style="max-width: 440px; text-align: center; padding: 40px;">
-            <div style="font-size: 2.5rem; margin-bottom: 12px;">⚡</div>
-            <h3 style="color: var(--danger); margin-bottom: 8px;">Super Admin Access Required</h3>
-            <p style="color: var(--text-secondary); font-size: 0.88rem; margin-bottom: 20px;">Please login with verified platform master credentials.</p>
-            <button class="btn btn-primary" id="btn-admin-login" style="width: 100%; background: linear-gradient(135deg, #ec4899 0%, #be185d 100%);">Login as Super Admin →</button>
-          </div>
-        </div>
-      `;
-      document.getElementById('btn-admin-login')?.addEventListener('click', async () => {
-        await PlatformAuth.logout();
-        window.location.hash = '#superadmin-login';
-        window.location.reload();
-      });
-    }
-  }
-
-  renderLoading() {
-    this.container.innerHTML = `
-      <div style="min-height: 80vh; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 40px;">
-        <div class="brand-icon-box" style="width: 52px; height: 52px; font-size: 1.6rem; margin-bottom: 16px; background: linear-gradient(135deg, rgba(236,72,153,0.3), rgba(139, 61, 255,0.3));">⚡</div>
-        <div style="font-size: 1.3rem; font-family: var(--font-heading); color: var(--accent); font-weight: 700;">Loading Multi-Tenant Control Engine...</div>
-        <p style="color: var(--text-muted); font-size: 0.85rem; margin-top: 4px;">Auditing tenant database shards & platform volume</p>
-      </div>
-    `;
-  }
-
-  render() {
-    const { stats, salons } = this.data;
-
-    this.container.innerHTML = `
-      <!-- Dedicated Super Admin Header Bar -->
-      <header class="portal-header" style="border-bottom-color: rgba(236,72,153,0.25);">
-        <div class="portal-header-content">
-          <div style="display: flex; align-items: center; gap: 14px;">
-            <div class="brand-icon-box" style="background: linear-gradient(135deg, rgba(236,72,153,0.3), rgba(139, 61, 255,0.3)); border-color: rgba(236,72,153,0.4);">⚡</div>
-            <div>
-              <div style="display: flex; align-items: center; gap: 8px;">
-                <span style="font-family: var(--font-heading); font-size: 1.15rem; font-weight: 800; color: #fff;">SalonFlow Multi-Tenant Engine</span>
-                <span class="badge" style="background: rgba(236,72,153,0.2); color: var(--accent); font-size: 0.65rem; border: 1px solid rgba(236,72,153,0.4);">SUPER ADMIN MODE</span>
-              </div>
-              <div style="font-size: 0.75rem; color: var(--text-muted);">Master Tenant Provisioning & Platform Administration</div>
-            </div>
-          </div>
-
-          <div style="display: flex; gap: 10px; align-items: center;">
-            <button class="btn btn-primary btn-sm" id="btn-open-create-salon" style="background: linear-gradient(135deg, #ec4899 0%, #be185d 100%); border-color: rgba(255,255,255,0.2); box-shadow: 0 4px 16px rgba(236,72,153,0.35);">
-              ⚡ + Create New Salon
-            </button>
-            <div style="height: 24px; width: 1px; background: var(--border-subtle); margin: 0 4px;"></div>
-            <button class="btn btn-secondary btn-sm" id="btn-super-logout" style="color: var(--text-muted);">
-              🚪 Logout
-            </button>
-          </div>
-        </div>
-      </header>
-
-      <!-- Main Workspace -->
-      <main style="max-width: 1300px; margin: 0 auto; padding: 24px 16px;">
-        
-        <!-- Platform KPI Cards -->
-        <div class="stats-grid">
-          <div class="stat-card">
-            <div class="stat-label">TOTAL REGISTERED SALONS</div>
-            <div class="stat-value" style="color: #ec4899;">${stats.totalSalons}</div>
-            <div class="stat-sub">Across all cities</div>
-          </div>
-          <div class="stat-card">
-            <div class="stat-label">ACTIVE LIVE SALONS</div>
-            <div class="stat-value" style="color: var(--success);">${stats.activeSalons}</div>
-            <div class="stat-sub">Ready & accepting bookings</div>
-          </div>
-          <div class="stat-card">
-            <div class="stat-label">LIFETIME PLATFORM BOOKINGS</div>
-            <div class="stat-value" style="color: #A855F7;">${stats.totalAppointments}</div>
-            <div class="stat-sub">Total bookings processed</div>
-          </div>
-          <div class="stat-card">
-            <div class="stat-label">SYSTEM HEALTH PROBE</div>
-            <div class="stat-value" style="color: #10b981; font-size: 1.3rem; line-height: 1.8;">🟢 OPERATIONAL</div>
-            <div class="stat-sub">PostgreSQL • Meta Cloud API</div>
-          </div>
-        </div>
-
-        <!-- Tenant Salons Grid -->
-        <div class="glass-panel">
-          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; flex-wrap: wrap; gap: 12px;">
-            <div>
-              <h3 style="font-size: 1.25rem;">Registered Salon Tenants (${salons.length})</h3>
-              <p style="color: var(--text-secondary); font-size: 0.85rem;">Manage tenant lifecycle, inspect real staff/service counts, and toggle active status.</p>
-            </div>
-            <div style="display: flex; gap: 8px;">
-              <button class="btn btn-secondary btn-sm" id="btn-manage-master-categories" style="background: rgba(139, 61, 255,0.15); border-color: rgba(139, 61, 255,0.3); color: #a5b4fc;">🏷️ Master Categories</button>
-              <button class="btn btn-secondary btn-sm" id="btn-refresh-platform">🔄 Refresh List</button>
-            </div>
-          </div>
-
-          <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 20px;">
-            ${salons.map((s) => {
-      const owner = s.admins && s.admins[0] ? s.admins[0] : (s.users && s.users[0] ? s.users[0] : { name: 'Owner', email: s.email });
-      const staffCount = s._count?.stylists ?? s._count?.staff ?? 0;
-      const serviceCount = s._count?.services ?? 0;
-      const hasMinCatalog = staffCount >= 1 && serviceCount >= 1;
-      const isOperational = s.status === 'ACTIVE' && hasMinCatalog;
-      const waId = s.whatsappAccount?.phoneNumberId;
-      const waMode = s.whatsappMode || s.whatsappAccount?.mode || (waId ? 'DEDICATED' : 'SHARED');
-      const isDedicated = waMode === 'DEDICATED' && Boolean(waId);
-
-      return `
-                <div class="staff-card" style="display: flex; flex-direction: column; justify-content: space-between;">
-                  <div>
-                    <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 10px;">
-                      <div>
-                        <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
-                          <div style="font-weight: 800; font-size: 1.15rem; color: #fff;">${s.name}</div>
-                          ${s.salonCode ? `<span style="font-size: 0.72rem; font-family: monospace; font-weight: 800; padding: 2px 7px; border-radius: 5px; background: rgba(168,85,247,0.18); border: 1px solid rgba(168,85,247,0.45); color: #e9d5ff; letter-spacing: 0.04em;">${s.salonCode}</span>` : ''}
-                        </div>
-                        <div style="font-size: 0.8rem; color: #A855F7; font-family: monospace;">/#book/${s.slug}</div>
-                      </div>
-                      <span class="badge ${isOperational ? 'badge-completed' : 'badge-cancelled'}" style="font-size: 0.65rem; ${!hasMinCatalog ? 'background: rgba(245,158,11,0.15); border-color: rgba(245,158,11,0.4); color: #f59e0b;' : ''}">
-                        ${isOperational ? '● ACTIVE' : (!hasMinCatalog ? '⚪ INACTIVE (Setup Req)' : '⚪ INACTIVE (Paused)')}
-                      </span>
-                    </div>
-
-                    <div style="font-size: 0.85rem; color: var(--text-secondary); margin-bottom: 12px; line-height: 1.6;">
-                      👤 Owner: <strong style="color: #fff;">${owner.name}</strong> (${owner.email})<br />
-                      📞 Salon Phone: <strong style="color: #fff;">${s.phone}</strong><br />
-                      📍 Location: <strong>${s.city || 'India'}</strong> ${s.address ? `• ${s.address}` : ''}
-                    </div>
-
-                    <!-- Meta WhatsApp Bot Status -->
-                    <div style="margin-bottom: 14px; padding: 8px 10px; background: rgba(0,0,0,0.3); border-radius: var(--radius-sm); border: 1px solid rgba(255,255,255,0.06); font-size: 0.78rem;">
-                      ${isDedicated ? `
-                        <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px; flex-wrap: wrap;">
-                          <span style="color: #10b981; font-weight: 700; display: flex; align-items: center; gap: 4px;">
-                            <span style="display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: #10b981;"></span>
-                            👑 Dedicated Bot Active
-                          </span>
-                          <code style="color: #cbd5e1; font-size: 0.75rem; background: rgba(255,255,255,0.06); padding: 2px 6px; border-radius: 4px;">${s.whatsappAccount?.displayPhoneNumber || waId}</code>
-                        </div>
-                      ` : `
-                        <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px; flex-wrap: wrap;">
-                          <span style="color: #34d399; font-weight: 700; display: flex; align-items: center; gap: 4px;">
-                            <span style="display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: #34d399;"></span>
-                            ⚡ Central Shared Bot
-                          </span>
-                          <button class="btn btn-xs btn-open-link-wa" data-id="${s.id}" data-name="${s.name}" style="background: rgba(168,85,247,0.15); border: 1px solid rgba(168,85,247,0.35); color: #d8b4fe; font-size: 0.72rem; padding: 3px 8px; border-radius: 4px; cursor: pointer; font-weight: 600;">
-                            👑 Upgrade to Dedicated
-                          </button>
-                        </div>
-                      `}
-                    </div>
-
-                    <div style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; background: rgba(0,0,0,0.3); padding: 12px; border-radius: var(--radius-sm); margin-bottom: 16px; text-align: center;">
-                      <div>
-                        <div style="font-size: 0.72rem; color: var(--text-muted); font-weight: 700;">STAFF</div>
-                        <div style="font-weight: 800; font-size: 1.1rem; color: ${staffCount > 0 ? '#fff' : '#f43f5e'};">${staffCount}</div>
-                      </div>
-                      <div>
-                        <div style="font-size: 0.72rem; color: var(--text-muted); font-weight: 700;">SERVICES</div>
-                        <div style="font-weight: 800; font-size: 1.1rem; color: ${serviceCount > 0 ? '#fff' : '#f43f5e'};">${serviceCount}</div>
-                      </div>
-                      <div>
-                        <div style="font-size: 0.72rem; color: var(--text-muted); font-weight: 700;">BOOKINGS</div>
-                        <div style="font-weight: 800; font-size: 1.1rem; color: #10b981;">${s._count?.appointments || 0}</div>
-                      </div>
-                    </div>
-                  </div>
-
-                  <div style="display: flex; gap: 6px; justify-content: space-between; border-top: 1px solid var(--border-subtle); padding-top: 14px; align-items: center;">
-                    <a href="#book/${s.slug}" target="_blank" class="btn btn-secondary btn-sm" style="flex: 1; text-align: center;">
-                      🌐 Public Link
-                    </a>
-                    <button class="btn btn-secondary btn-sm btn-toggle-salon-status" data-id="${s.id}" data-name="${s.name}" data-ready="${hasMinCatalog}" style="color: ${!isOperational ? 'var(--success)' : 'var(--warning)'}; font-size: 0.78rem;">
-                      ${!isOperational ? 'Activate' : 'Deactivate'}
-                    </button>
-                    <button class="btn btn-sm btn-delete-salon" data-id="${s.id}" data-name="${s.name}" style="background: rgba(244,63,94,0.12); border: 1px solid rgba(244,63,94,0.3); color: #f43f5e; padding: 6px 10px; border-radius: var(--radius-sm); font-size: 0.78rem; cursor: pointer;" title="Delete this salon permanently">
-                      🗑️ Delete
-                    </button>
-                  </div>
-                </div>
-              `;
-    }).join('')}
-          </div>
-        </div>
-      </main>
-
-      <!-- Super Admin Modals -->
-      <div id="superadmin-modal-container"></div>
-    `;
-
-    this.attachEventListeners();
-  }
+  // Shadowed duplicate block removed — handled cleanly by unified init/render/attachEventListeners above/below.
 
   showCreateSalonModal() {
     const modalContainer = document.getElementById('superadmin-modal-container');
@@ -2301,6 +2318,72 @@ export class PlatformAdminPortal {
   }
 
   attachEventListeners() {
+    document.getElementById('tab-btn-tenants')?.addEventListener('click', () => {
+      this.activeTab = 'tenants';
+      this.selectedSalonId = null;
+      window.location.hash = '#super-admin';
+      this.render();
+    });
+
+    document.getElementById('tab-btn-errors')?.addEventListener('click', () => {
+      this.activeTab = 'errors';
+      this.selectedSalonId = null;
+      window.location.hash = '#super-admin';
+      this.render();
+    });
+
+    document.getElementById('btn-jump-attention')?.addEventListener('click', () => {
+      this.activeTab = 'tenants';
+      this.selectedSalonId = null;
+      this.healthFilter = 'ATTENTION';
+      this.render();
+    });
+
+    document.getElementById('btn-jump-errors')?.addEventListener('click', () => {
+      this.activeTab = 'errors';
+      this.selectedSalonId = null;
+      window.location.hash = '#super-admin';
+      this.render();
+    });
+
+    document.getElementById('platform-salon-search')?.addEventListener('input', (e) => {
+      this.searchQuery = e.target.value;
+      const pos = e.target.selectionStart || this.searchQuery.length;
+      this.render();
+      const input = document.getElementById('platform-salon-search');
+      if (input) {
+        input.focus();
+        input.setSelectionRange(pos, pos);
+      }
+    });
+
+    this.container.querySelectorAll('.btn-platform-health-filter').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        this.healthFilter = e.currentTarget.getAttribute('data-filter') || 'ALL';
+        this.render();
+      });
+    });
+
+    this.container.querySelectorAll('.platform-salon-card').forEach((card) => {
+      card.addEventListener('click', (e) => {
+        if (e.target.closest('button, a')) return;
+        const salonId = card.getAttribute('data-salon-id');
+        if (salonId) this.openSalonDetail(salonId);
+      });
+    });
+
+    this.container.querySelectorAll('.btn-inspect-salon').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const salonId = e.currentTarget.getAttribute('data-id');
+        if (salonId) this.openSalonDetail(salonId);
+      });
+    });
+
+    this.container.querySelectorAll('.btn-card-public-link').forEach((link) => {
+      link.addEventListener('click', (e) => e.stopPropagation());
+    });
+
     document.getElementById('btn-super-logout')?.addEventListener('click', async () => {
       await PlatformAuth.logout();
       window.location.hash = '#superadmin-login';

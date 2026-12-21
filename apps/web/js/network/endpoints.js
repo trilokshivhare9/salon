@@ -43,6 +43,7 @@ export const ENDPOINTS = {
     QUICK_CODE: (salonId) => `/salons/${salonId}/quick-code`,
     QUICK_CODE_GENERATE: (salonId) => `/salons/${salonId}/quick-code/generate`,
     PLATFORM_ALL: '/salons/platform/all',
+    PLATFORM_ANALYTICS: (id, days = 14) => `/salons/platform/${id}/analytics?days=${days}`,
     PLATFORM_CREATE: '/salons/platform/create',
     PLATFORM_SUGGEST_CODE: (name) => `/salons/platform/suggest-code?name=${encodeURIComponent(name || '')}`,
     PLATFORM_CHECK_CODE: (code) => `/salons/platform/check-code?code=${encodeURIComponent(code || '')}`,

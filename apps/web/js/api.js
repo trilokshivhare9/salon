@@ -1154,6 +1154,10 @@ export class ApiClient {
     return this.request(ENDPOINTS.SALONS.PLATFORM_ALL);
   }
 
+  static async getSalonAnalyticsPlatform(salonId, days = 14) {
+    return this.request(ENDPOINTS.SALONS.PLATFORM_ANALYTICS(salonId, days));
+  }
+
   static async createSalonPlatform(payload) {
     return this.request(ENDPOINTS.SALONS.PLATFORM_CREATE, {
       method: 'POST',
@@ -1217,7 +1221,9 @@ export class ApiClient {
     if (params.search) query.append('search', params.search);
     if (params.page) query.append('page', params.page);
     if (params.limit) query.append('limit', params.limit);
-    return this.request(ENDPOINTS.PLATFORM.ERRORS(query.toString()));
+    return this.request(ENDPOINTS.PLATFORM.ERRORS(query.toString()), {
+      rawEnvelope: true,
+    });
   }
 
   static async getErrorLogById(id) {

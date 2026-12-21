@@ -172,6 +172,11 @@ export class HttpClient {
 
       NetworkHealth.recordSuccess(endpoint);
 
+      // Preserve full envelope { data, meta } when explicitly requested (e.g. paginated logs)
+      if (options.rawEnvelope) {
+        return data;
+      }
+
       // Standardize response unwrapping
       return data.data !== undefined ? data.data : data;
 

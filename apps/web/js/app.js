@@ -22,7 +22,7 @@ class App {
       authChannel.onmessage = (event) => {
         const type = event.data?.type;
         const currentHash = (window.location.hash || '').replace(/^#\/?/, '');
-        const isPlatformRoute = currentHash === 'super-admin' || currentHash === 'superadmin-login';
+        const isPlatformRoute = currentHash === 'super-admin' || currentHash.startsWith('super-admin/') || currentHash === 'superadmin-login';
 
         if (type === 'PLATFORM_LOGOUT') {
           PlatformRealm.clear();
@@ -51,7 +51,7 @@ class App {
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible') {
         const currentHash = (window.location.hash || '').replace(/^#\/?/, '');
-        if (currentHash === 'super-admin') {
+        if (currentHash === 'super-admin' || currentHash.startsWith('super-admin/')) {
           if (!PlatformAuth.isAuthenticated()) {
             this.handleRoute();
           }
@@ -69,7 +69,7 @@ class App {
 
   showInPlaceReAuthModal() {
     const rawHash = (window.location.hash || '').replace(/^#\/?/, '');
-    const isPlatform = rawHash === 'super-admin' || rawHash === 'superadmin-login';
+    const isPlatform = rawHash === 'super-admin' || rawHash.startsWith('super-admin/') || rawHash === 'superadmin-login';
 
     if (isPlatform) {
       PlatformRealm.clear();
@@ -625,7 +625,7 @@ class App {
     }
 
     // 2. PLATFORM REALM: Super Admin Platform
-    if (rawHash === 'super-admin' || rawHash === 'superadmin-login') {
+    if (rawHash === 'super-admin' || rawHash.startsWith('super-admin/') || rawHash === 'superadmin-login') {
       if (rawHash === 'superadmin-login') {
         this.renderSuperAdminLogin(appRoot);
         return;
