@@ -199,7 +199,7 @@ export function ServicesFilterBar({
                 role="listbox"
                 aria-label="Service categories"
                 data-no-ptr="true"
-                className="no-scrollbar absolute right-0 top-full z-30 mt-1.5 max-h-72 w-64 overflow-y-auto rounded-2xl border border-hairline bg-surface p-1.5 shadow-xl"
+                className="no-scrollbar absolute right-0 top-full z-30 mt-1.5 max-h-72 w-64 touch-pan-y overflow-y-auto overscroll-contain rounded-2xl border border-hairline bg-surface p-1.5 shadow-xl"
               >
                 <button
                   type="button"

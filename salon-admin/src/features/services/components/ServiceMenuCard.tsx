@@ -46,12 +46,12 @@ export function ServiceMenuCard({
   );
 
   const cardSurfaceClass = !isActive
-    ? 'border-hairline bg-surface/75 opacity-75'
+    ? 'border-rose-400/55 bg-gradient-to-br from-rose-500/[0.07] via-surface to-surface ring-1 ring-rose-400/20 shadow-[0_3px_14px_-4px_rgba(244,63,94,0.22)] hover:border-rose-500/75 hover:shadow-[0_4px_16px_-3px_rgba(244,63,94,0.28)]'
     : unassigned
-      ? 'border-amber-500/55 bg-gradient-to-br from-amber-500/[0.08] via-surface to-surface shadow-[0_2px_10px_-3px_rgba(245,158,11,0.18)] hover:border-amber-500 hover:shadow-md'
+      ? 'border-amber-500/55 bg-gradient-to-br from-amber-500/[0.08] via-surface to-surface ring-1 ring-amber-500/20 shadow-[0_3px_14px_-4px_rgba(245,158,11,0.20)] hover:border-amber-500 hover:shadow-md'
       : isTopBooked
-        ? 'border-amber-400/60 bg-gradient-to-br from-amber-500/[0.07] via-surface to-emerald-500/[0.03] ring-1 ring-amber-400/20 shadow-[0_3px_14px_-4px_rgba(245,158,11,0.2)] hover:border-amber-500 hover:shadow-md'
-        : 'border-hairline bg-gradient-to-b from-surface to-canvas/35 shadow-[0_2px_10px_-3px_rgba(15,23,42,0.06)] hover:border-mintborder hover:shadow-md';
+        ? 'border-amber-400/60 bg-gradient-to-br from-amber-500/[0.07] via-surface to-emerald-500/[0.03] ring-1 ring-amber-400/20 shadow-[0_3px_14px_-4px_rgba(245,158,11,0.22)] hover:border-amber-500 hover:shadow-md'
+        : 'border-emerald-500/50 bg-gradient-to-br from-emerald-500/[0.07] via-surface to-surface ring-1 ring-emerald-500/20 shadow-[0_3px_14px_-4px_rgba(16,150,72,0.24)] hover:border-emerald-500/80 hover:shadow-[0_4px_16px_-3px_rgba(16,150,72,0.32)]';
 
   return (
     <article

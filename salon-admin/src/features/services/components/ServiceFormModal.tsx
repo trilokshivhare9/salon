@@ -226,7 +226,7 @@ export function ServiceFormModal({
       setCategoryId(preferredCat?.id || '');
       setCustomCategoryMode(
         categories.length === 0 ||
-          (Boolean(defaultCategoryName) && !preferredCat),
+        (Boolean(defaultCategoryName) && !preferredCat),
       );
       setCustomCategoryIcon(
         preferredCat?.icon || guessCategoryIcon(defaultCategoryName || ''),
@@ -420,9 +420,9 @@ export function ServiceFormModal({
             <div className="flex items-center gap-2">
               <label className="text-xs font-bold text-ink">Category *</label>
               {!customCategoryMode &&
-              !editingService &&
-              !manualCategoryPicked &&
-              name.trim().length >= 3 ? (
+                !editingService &&
+                !manualCategoryPicked &&
+                name.trim().length >= 3 ? (
                 <span className="text-[10px] font-semibold text-ink-muted">
                   Auto-matched
                 </span>
@@ -477,20 +477,19 @@ export function ServiceFormModal({
                 </span>
                 <ChevronDown
                   size={15}
-                  className={`shrink-0 text-ink-muted transition-transform ${
-                    categoryDropdownOpen ? 'rotate-180' : ''
-                  }`}
+                  className={`shrink-0 text-ink-muted transition-transform ${categoryDropdownOpen ? 'rotate-180' : ''
+                    }`}
                 />
               </button>
 
               {categoryDropdownOpen ? (
-                <div className="absolute left-0 right-0 top-full z-30 mt-1.5 max-h-60 overflow-y-auto rounded-2xl border border-hairline bg-surface p-1.5 shadow-xl">
+                <div className="absolute left-0 right-0 top-full z-30 mt-1.5 max-h-56 touch-pan-y overflow-y-auto overscroll-contain rounded-2xl border border-hairline bg-surface p-1.5 shadow-xl">
                   <div className="space-y-0.5">
                     {categories.map((cat) => {
                       const selected =
                         cat.id === categoryId ||
                         cat.name.trim().toLowerCase() ===
-                          categoryName.trim().toLowerCase();
+                        categoryName.trim().toLowerCase();
                       return (
                         <button
                           key={cat.id}
@@ -501,11 +500,10 @@ export function ServiceFormModal({
                             setManualCategoryPicked(true);
                             setCategoryDropdownOpen(false);
                           }}
-                          className={`flex w-full items-center justify-between gap-2 rounded-xl px-2 py-1.5 text-left text-xs font-semibold transition ${
-                            selected
-                              ? 'bg-tint text-brand-text'
-                              : 'text-ink hover:bg-canvas'
-                          }`}
+                          className={`flex w-full items-center justify-between gap-2 rounded-xl px-2 py-1.5 text-left text-xs font-semibold transition ${selected
+                            ? 'bg-tint text-brand-text'
+                            : 'text-ink hover:bg-canvas'
+                            }`}
                         >
                           <span className="flex min-w-0 items-center gap-2.5">
                             <ServiceIconBadge
@@ -595,11 +593,10 @@ export function ServiceFormModal({
                             setCustomIconManuallyPicked(true);
                             setEmojiPickerOpen(false);
                           }}
-                          className={`flex h-9 items-center justify-center rounded-xl border text-base transition ${
-                            active
-                              ? 'border-brand bg-tint shadow-xs'
-                              : 'border-transparent bg-canvas hover:border-hairline'
-                          }`}
+                          className={`flex h-9 items-center justify-center rounded-xl border text-base transition ${active
+                            ? 'border-brand bg-tint shadow-xs'
+                            : 'border-transparent bg-canvas hover:border-hairline'
+                            }`}
                         >
                           {emoji}
                         </button>
