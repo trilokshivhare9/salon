@@ -1,0 +1,55 @@
+name: Deploy Landing Only (styleslot.in)
+
+on:
+  push:
+    branches:
+      - production
+    paths:
+      - 'landing/**'
+      - '.github/workflows/deploy-landing.yml'
+  workflow_dispatch:
+
+jobs:
+  deploy-landing:
+    name: Build & Upload Static Landing Site
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+          cache-dependency-path: landing/package-lock.json
+
+      - name: Install dependencies & build static export
+        working-directory: landing
+        env:
+          NEXT_PUBLIC_SITE_URL: https://styleslot.in
+          NEXT_PUBLIC_APP_BASE_URL: https://app.styleslot.in
+          NEXT_PUBLIC_APP_LOGIN_URL: https://app.styleslot.in/login
+          NEXT_PUBLIC_API_BASE_URL: https://api.styleslot.in/api/v1
+          NEXT_PUBLIC_DEMO_WHATSAPP_NUMBER: '917999817743'
+          NEXT_PUBLIC_SELF_REGISTRATION_ENABLED: 'true'
+          NEXT_PUBLIC_CONTACT_EMAIL: support@styleslot.in
+        run: |
+          npm ci --prefer-offline --no-audit --no-fund
+          npm run typecheck
+          npm run lint
+          npm run build
+
+      - name: Upload landing/out to VPS (/var/www/styleslot-landing)
+        uses: appleboy/scp-action@v0.1.7
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USERNAME }}
+          key: ${{ secrets.VPS_SSH_KEY }}
+          password: ${{ secrets.VPS_PASSWORD }}
+          port: 22
+          source: 'landing/out/*'
+          target: '/var/www/styleslot-landing'
+          strip_components: 2
+          overwrite: true
+          rm: true

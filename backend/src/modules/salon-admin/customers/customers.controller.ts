@@ -7,12 +7,21 @@ import {
   Query,
   UseGuards,
 } from '@nestjs/common';
+import { AdminRole } from '@prisma/client';
 import { CustomersService } from './customers.service';
+import {
+  GetCustomerDetailQueryDto,
+  GetCustomersQueryDto,
+  UpdateCustomerNotesDto,
+  UpdateCustomerStrikesDto,
+} from './dto/customers.dto';
 import { JwtAuthGuard } from '../../../common/guards/jwt-auth.guard';
 import { RolesGuard } from '../../../common/guards/roles.guard';
+import { Roles } from '../../../common/decorators/roles.decorator';
 import { CurrentSalonId } from '../../../common/decorators/tenant.decorator';
 
 @UseGuards(JwtAuthGuard, RolesGuard)
+@Roles(AdminRole.SALON_OWNER, AdminRole.SUPER_ADMIN)
 @Controller('customers')
 export class CustomersController {
   constructor(private readonly customersService: CustomersService) {}
@@ -20,24 +29,31 @@ export class CustomersController {
   @Get()
   async getCustomers(
     @CurrentSalonId() salonId: string,
-    @Query('search') search?: string,
-    @Query('page') page?: string,
-    @Query('limit') limit?: string,
+    @Query() query: GetCustomersQueryDto,
   ) {
-    return this.customersService.getCustomers(
-      salonId,
-      search,
-      page ? parseInt(page, 10) : 1,
-      limit ? parseInt(limit, 10) : 20,
-    );
+    return this.customersService.getCustomers(salonId, query);
   }
 
   @Get(':id')
   async getCustomerById(
     @CurrentSalonId() salonId: string,
     @Param('id') customerId: string,
+    @Query() query: GetCustomerDetailQueryDto,
   ) {
-    return this.customersService.getCustomerById(salonId, customerId);
+    return this.customersService.getCustomerById(salonId, customerId, query);
+  }
+
+  @Patch(':id/notes')
+  async updateCustomerNotes(
+    @CurrentSalonId() salonId: string,
+    @Param('id') customerId: string,
+    @Body() body: UpdateCustomerNotesDto,
+  ) {
+    return this.customersService.updateCustomerNotes(
+      salonId,
+      customerId,
+      body.notes,
+    );
   }
 
   @Patch(':id/unblock')
@@ -52,15 +68,13 @@ export class CustomersController {
   async updateCustomerStrikes(
     @CurrentSalonId() salonId: string,
     @Param('id') customerId: string,
-    @Body('yearlyNoShowCount') yearlyNoShowCount: number,
-    @Body('isBookingBlocked') isBookingBlocked?: boolean,
+    @Body() body: UpdateCustomerStrikesDto,
   ) {
     return this.customersService.updateCustomerStrikes(
       salonId,
       customerId,
-      yearlyNoShowCount,
-      isBookingBlocked,
+      body.yearlyNoShowCount,
+      body.isBookingBlocked,
     );
   }
 }
-

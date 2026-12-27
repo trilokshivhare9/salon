@@ -11,6 +11,16 @@ import { UpdateSalonWorkingHoursDto } from '../dto/update-salon-working-hours.dt
 import { WorkingHoursPropagationEngine } from './working-hours-propagation.engine';
 import { AppointmentsService } from '../../appointments/appointments.service';
 
+const DAY_LABELS: Record<DayOfWeek, string> = {
+  MONDAY: 'Monday',
+  TUESDAY: 'Tuesday',
+  WEDNESDAY: 'Wednesday',
+  THURSDAY: 'Thursday',
+  FRIDAY: 'Friday',
+  SATURDAY: 'Saturday',
+  SUNDAY: 'Sunday',
+};
+
 const DAY_ORDER: Record<DayOfWeek, number> = {
   MONDAY: 1,
   TUESDAY: 2,
@@ -129,7 +139,15 @@ export class SalonWorkingHoursService {
       hasChanged: boolean;
     }> = [];
 
+    const seenDays = new Set<DayOfWeek>();
     for (const item of dto.hours) {
+      if (seenDays.has(item.dayOfWeek)) {
+        throw new BadRequestException(
+          `Duplicate schedule entry for ${DAY_LABELS[item.dayOfWeek]}. Send each day only once.`,
+        );
+      }
+      seenDays.add(item.dayOfWeek);
+
       const current = existingMap.get(item.dayOfWeek);
 
       const isClosed =
@@ -144,7 +162,7 @@ export class SalonWorkingHoursService {
 
       if (!isClosed && startTime >= endTime) {
         throw new BadRequestException(
-          `Shift start time (${startTime}) must be earlier than shift end time (${endTime}) on ${item.dayOfWeek}.`,
+          `${DAY_LABELS[item.dayOfWeek]}: Opening time (${startTime}) must be earlier than closing time (${endTime}).`,
         );
       }
 

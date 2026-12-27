@@ -439,5 +439,41 @@ describe('AvailabilityService (Unit Tests)', () => {
         expect(slotMins).toBeGreaterThanOrEqual(thresholdMinutes);
       }
     });
+
+    it('blocks slots across multiple non-overlapping partial closures on the same date', async () => {
+      jest.spyOn(prisma.salon, 'findUnique').mockResolvedValue(mockSalon as any);
+      jest.spyOn(prisma.service, 'findMany').mockResolvedValue([mockService1] as any);
+      jest.spyOn(prisma.salonWorkingHours, 'findUnique').mockResolvedValue(mockSalonWorkingHours as any);
+      jest.spyOn(prisma.salonClosure, 'findMany').mockResolvedValueOnce([
+        {
+          id: 'pc-1',
+          salonId: mockSalonId,
+          isPartialDay: true,
+          startTime: '11:00',
+          endTime: '12:00',
+          reason: 'Morning Maintenance',
+        },
+        {
+          id: 'pc-2',
+          salonId: mockSalonId,
+          isPartialDay: true,
+          startTime: '16:00',
+          endTime: '17:00',
+          reason: 'Evening Meeting',
+        },
+      ] as any);
+      jest.spyOn(prisma.stylist, 'findMany').mockResolvedValue([mockStylists[0]] as any);
+      jest.spyOn(prisma.stylistAbsence, 'findMany').mockResolvedValue([]);
+      jest.spyOn(prisma.appointment, 'findMany').mockResolvedValue([]);
+
+      const result = await service.getAvailableSlots(mockSalonId, mockService1.id, testDateStr);
+      const starts = result.availableSlots.map((s) => s.startTime);
+
+      expect(starts).not.toContain('11:00');
+      expect(starts).not.toContain('11:30');
+      expect(starts).not.toContain('16:00');
+      expect(starts).not.toContain('16:30');
+      expect(starts.length).toBeGreaterThan(0);
+    });
   });
 });

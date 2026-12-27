@@ -1,8 +1,9 @@
-import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
+import { Injectable, Logger, OnModuleInit, Optional, Inject, forwardRef } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '../../../../database/prisma.service';
 import { WhatsAppMessageDirection, WhatsAppMode } from '@prisma/client';
 import { PhoneUtility } from '../../../../common/utils/phone.utility';
+import { AppointmentEventsService } from '../../../salon-admin/appointments/events/appointment-events.service';
 
 export enum WhatsAppButtonId {
   // Navigation
@@ -80,12 +81,33 @@ export class WhatsAppSenderService implements OnModuleInit {
   private readonly accountCache = new Map<string, { account: any; cachedAt: number }>();
   private readonly ACCOUNT_CACHE_TTL_MS = 5 * 60 * 1000;
   private readonly MAX_ACCOUNT_CACHE_SIZE = 500;
+  private readonly failureEmitCooldown = new Map<string, number>();
   private centralDisplayPhoneCache: string | null = null;
 
   constructor(
     private prisma: PrismaService,
     private configService: ConfigService,
+    @Optional()
+    @Inject(forwardRef(() => AppointmentEventsService))
+    private eventsService?: AppointmentEventsService,
   ) { }
+
+  private emitDeliveryFailureEvent(
+    salonId: string | undefined,
+    phone: string,
+    errorMessage?: string | null,
+  ): void {
+    if (!salonId || !this.eventsService) return;
+    const key = `${salonId}:${phone}`;
+    const now = Date.now();
+    const last = this.failureEmitCooldown.get(key) ?? 0;
+    if (now - last < 15_000) return;
+    this.failureEmitCooldown.set(key, now);
+    this.eventsService.emitSalonEvent(salonId, 'WHATSAPP_DELIVERY_FAILED', {
+      phone,
+      errorMessage: errorMessage || 'WhatsApp delivery failed',
+    });
+  }
 
   onModuleInit(): void {
     const { phoneNumberId, accessToken, displayPhone } = this.getCentralConfig();
@@ -270,11 +292,12 @@ export class WhatsAppSenderService implements OnModuleInit {
     toPhone: string,
     payload: {
       textBody?: string;
-      interactiveType?: 'button' | 'list';
+      interactiveType?: 'button' | 'list' | 'cta_url';
       headerText?: string;
       bodyText?: string;
       footerText?: string;
       buttonText?: string;
+      ctaUrl?: { displayText: string; url: string };
       buttons?: InteractiveButton[];
       listRows?: InteractiveListRow[];
       sections?: { title: string; rows: InteractiveListRow[] }[];
@@ -315,6 +338,11 @@ export class WhatsAppSenderService implements OnModuleInit {
           },
         })
         .catch(() => { });
+      this.emitDeliveryFailureEvent(
+        salonId,
+        cleanTo,
+        'No WhatsApp Phone ID registered for this salon or .env.',
+      );
       return false;
     }
 
@@ -336,6 +364,11 @@ export class WhatsAppSenderService implements OnModuleInit {
           },
         })
         .catch(() => { });
+      this.emitDeliveryFailureEvent(
+        salonId,
+        cleanTo,
+        'WHATSAPP_ACCESS_TOKEN is missing.',
+      );
       return false;
     }
 
@@ -425,6 +458,25 @@ export class WhatsAppSenderService implements OnModuleInit {
             sections: sectionsData,
           },
         };
+      } else if (payload.interactiveType === 'cta_url' && payload.ctaUrl?.url) {
+        bodyData.type = 'interactive';
+        bodyData.interactive = {
+          type: 'cta_url',
+          header: payload.headerText
+            ? { type: 'text', text: payload.headerText.slice(0, 60) }
+            : undefined,
+          body: { text: (payload.bodyText || 'Tap below to continue:').slice(0, 1024) },
+          footer: payload.footerText
+            ? { text: payload.footerText.slice(0, 60) }
+            : undefined,
+          action: {
+            name: 'cta_url',
+            parameters: {
+              display_text: payload.ctaUrl.displayText.slice(0, 20),
+              url: payload.ctaUrl.url,
+            },
+          },
+        };
       } else {
         bodyData.type = 'text';
         bodyData.text = {
@@ -466,6 +518,11 @@ export class WhatsAppSenderService implements OnModuleInit {
             })
             .catch(() => { });
         });
+        this.emitDeliveryFailureEvent(
+          salonId,
+          cleanTo,
+          resJson?.error?.message || JSON.stringify(resJson),
+        );
         return false;
       }
 
@@ -583,6 +640,11 @@ export class WhatsAppSenderService implements OnModuleInit {
             })
             .catch(() => { });
         });
+        this.emitDeliveryFailureEvent(
+          salonId,
+          cleanTo,
+          resJson?.error?.message || JSON.stringify(resJson),
+        );
         return false;
       }
 

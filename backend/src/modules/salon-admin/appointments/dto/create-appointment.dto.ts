@@ -104,6 +104,16 @@ export class RescheduleAppointmentDto {
   staffId?: string; // backwards compatibility
 }
 
+export class ReassignStylistDto {
+  @IsString()
+  @IsNotEmpty()
+  stylistId: string;
+
+  @IsString()
+  @IsOptional()
+  reason?: string;
+}
+
 
 // ─── Cancel Booking Types ─────────────────────────────────────────────────
 

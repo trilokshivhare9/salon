@@ -7,21 +7,33 @@ import {
   Delete,
   Body,
   Param,
+  Query,
   UseGuards,
 } from '@nestjs/common';
+import { AdminRole } from '@prisma/client';
 import { ServicesService } from './services.service';
-import { CreateServiceDto, UpdateServiceDto } from './dto/create-service.dto';
-import { CreateServiceCategoryDto, UpdateServiceCategoryDto } from './dto/create-service-category.dto';
+import { ServiceAnalyticsService } from './service-analytics.helper';
+import {
+  CreateServiceDto,
+  GetServiceInsightsQueryDto,
+  UpdateServiceDto,
+} from './dto/create-service.dto';
+import {
+  CreateServiceCategoryDto,
+  UpdateServiceCategoryDto,
+} from './dto/create-service-category.dto';
 import { JwtAuthGuard } from '../../../common/guards/jwt-auth.guard';
 import { RolesGuard } from '../../../common/guards/roles.guard';
 import { Roles } from '../../../common/decorators/roles.decorator';
 import { CurrentSalonId } from '../../../common/decorators/tenant.decorator';
-import { AdminRole } from '@prisma/client';
 
 @UseGuards(JwtAuthGuard, RolesGuard)
 @Controller('services')
 export class ServicesController {
-  constructor(private readonly servicesService: ServicesService) {}
+  constructor(
+    private readonly servicesService: ServicesService,
+    private readonly serviceAnalyticsService: ServiceAnalyticsService,
+  ) {}
 
   @Get('categories')
   async getCategories(@CurrentSalonId() salonId: string) {
@@ -34,7 +46,12 @@ export class ServicesController {
     @CurrentSalonId() salonId: string,
     @Body() dto: CreateServiceCategoryDto,
   ) {
-    return this.servicesService.createServiceCategory(salonId, dto.name, dto.icon, dto.sortOrder);
+    return this.servicesService.createServiceCategory(
+      salonId,
+      dto.name,
+      dto.icon,
+      dto.sortOrder,
+    );
   }
 
   @Roles(AdminRole.SALON_OWNER, AdminRole.SUPER_ADMIN)
@@ -44,7 +61,13 @@ export class ServicesController {
     @Param('id') categoryId: string,
     @Body() dto: UpdateServiceCategoryDto,
   ) {
-    return this.servicesService.updateServiceCategory(salonId, categoryId, dto.name, dto.icon, dto.sortOrder);
+    return this.servicesService.updateServiceCategory(
+      salonId,
+      categoryId,
+      dto.name,
+      dto.icon,
+      dto.sortOrder,
+    );
   }
 
   @Roles(AdminRole.SALON_OWNER, AdminRole.SUPER_ADMIN)
@@ -56,9 +79,27 @@ export class ServicesController {
     return this.servicesService.deleteServiceCategory(salonId, categoryId);
   }
 
+  @Get('stats/summary')
+  async getServicesSummary(@CurrentSalonId() salonId: string) {
+    return this.serviceAnalyticsService.getServicesSummary(salonId);
+  }
+
   @Get()
   async getServices(@CurrentSalonId() salonId: string) {
     return this.servicesService.getSalonServices(salonId);
+  }
+
+  @Get(':id/insights')
+  async getServiceInsights(
+    @CurrentSalonId() salonId: string,
+    @Param('id') serviceId: string,
+    @Query() query: GetServiceInsightsQueryDto,
+  ) {
+    return this.serviceAnalyticsService.getServiceInsights(
+      salonId,
+      serviceId,
+      query.months,
+    );
   }
 
   @Get(':id')

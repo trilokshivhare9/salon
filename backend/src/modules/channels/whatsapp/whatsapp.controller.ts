@@ -7,19 +7,25 @@ import {
   Res,
   HttpStatus,
   Logger,
+  UseGuards,
+  ForbiddenException,
+  BadRequestException,
 } from '@nestjs/common';
 import { Response } from 'express';
 import { ConfigService } from '@nestjs/config';
 import { WhatsAppService } from './whatsapp.service';
 import { WhatsAppWebhookQueue } from './queues/whatsapp-webhook.queue';
 import { Public } from '../../../common/decorators/public.decorator';
+import { CurrentUser, AuthenticatedUser } from '../../../common/decorators/current-user.decorator';
+import { JwtAuthGuard } from '../../../common/guards/jwt-auth.guard';
+import { RolesGuard } from '../../../common/guards/roles.guard';
 import { PrismaService } from '../../../database/prisma.service';
-import { ConversationState, WhatsAppMessageDirection, WhatsAppMode } from '@prisma/client';
+import { AdminRole, ConversationState, WhatsAppMessageDirection, WhatsAppMode } from '@prisma/client';
 import { PhoneUtility } from '../../../common/utils/phone.utility';
 import { SalonCodeUtility, RESERVED_SALON_CODES } from '../../../common/utils/salon-code.utility';
 import { ActionUtils } from './actions/shared/action-utils';
 
-@Public()
+@UseGuards(JwtAuthGuard, RolesGuard)
 @Controller('whatsapp')
 export class WhatsAppController {
   private readonly logger = new Logger(WhatsAppController.name);
@@ -427,7 +433,32 @@ export class WhatsAppController {
     );
   }
 
+  private resolveScopedSalonId(
+    user: AuthenticatedUser,
+    requestedSalonId?: string,
+    required = true,
+  ): string | undefined {
+    const cleanRequested = requestedSalonId?.trim() || undefined;
+    if (user?.role === AdminRole.SUPER_ADMIN) {
+      if (required && !cleanRequested) {
+        throw new BadRequestException('salonId is required.');
+      }
+      return cleanRequested;
+    }
+
+    if (!user?.salonId) {
+      throw new ForbiddenException('Salon account context is required.');
+    }
+
+    if (cleanRequested && cleanRequested !== user.salonId) {
+      throw new ForbiddenException('Cross-tenant access attempt rejected.');
+    }
+
+    return user.salonId;
+  }
+
   // Meta Cloud API Webhook Verification
+  @Public()
   @Get('webhook')
   verifyWebhook(
     @Query('hub.mode') mode: string,
@@ -453,6 +484,7 @@ export class WhatsAppController {
   }
 
   // Meta Cloud API Incoming Webhook Message
+  @Public()
   @Post('webhook')
   async handleWebhook(@Body() payload: any, @Res() res: Response) {
     try {
@@ -786,7 +818,8 @@ export class WhatsAppController {
     }
   }
 
-  // Built-in Web Simulator Endpoint (Allows instant testing in browser!)
+  // Built-in Web Simulator Endpoint (Disabled in production unless explicitly opted in)
+  @Public()
   @Post('simulate')
   async simulateMessage(
     @Body()
@@ -799,6 +832,12 @@ export class WhatsAppController {
       interactiveId?: string;
     },
   ) {
+    if (
+      process.env.NODE_ENV === 'production' &&
+      process.env.ENABLE_WHATSAPP_SIMULATOR !== 'true'
+    ) {
+      throw new ForbiddenException('WhatsApp simulator is disabled in production.');
+    }
     const phone = body.customerPhone || '+919811122233';
     const text = body.messageText || 'Hi';
 
@@ -866,13 +905,15 @@ export class WhatsAppController {
   // -------------------------------------------------------------
   @Get('logs')
   async getLogs(
+    @CurrentUser() user: AuthenticatedUser,
     @Query('phone') phone?: string,
     @Query('salonId') salonId?: string,
     @Query('limit') limit?: string,
   ) {
+    const scopedSalonId = this.resolveScopedSalonId(user, salonId, false);
     return this.whatsappService.getLogs({
       phone,
-      salonId,
+      salonId: scopedSalonId,
       limit: limit ? parseInt(limit, 10) : 50,
     });
   }
@@ -881,36 +922,45 @@ export class WhatsAppController {
   // REAL-WORLD META EMBEDDED SIGNUP & MANAGEMENT API
   // -------------------------------------------------------------
   @Get('status')
-  async getStatus(@Query('salonId') salonId?: string) {
-    let targetSalonId = salonId;
-    if (!targetSalonId) {
+  async getStatus(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query('salonId') salonId?: string,
+  ) {
+    let targetSalonId = this.resolveScopedSalonId(user, salonId, false);
+    if (!targetSalonId && user?.role === AdminRole.SUPER_ADMIN) {
       const firstSalon = await this.prisma.salon.findFirst({ where: { status: 'ACTIVE' } });
       targetSalonId = firstSalon?.id || '';
     }
-    return this.whatsappService.getSalonWhatsAppStatus(targetSalonId);
+    return this.whatsappService.getSalonWhatsAppStatus(targetSalonId || '');
   }
 
   @Post('embedded-signup/connect')
   async connectEmbeddedSignup(
+    @CurrentUser() user: AuthenticatedUser,
     @Body()
     body: {
-      salonId: string;
+      salonId?: string;
       phoneNumberId: string;
       wabaId?: string;
       displayPhoneNumber?: string;
       code?: string;
     },
   ) {
+    const salonId = this.resolveScopedSalonId(user, body.salonId, true)!;
     WhatsAppController.invalidateRouting(body.phoneNumberId);
-    this.whatsappService.invalidateAccountCache(body.salonId);
-    return this.whatsappService.connectSalonWhatsApp(body.salonId, body);
+    this.whatsappService.invalidateAccountCache(salonId);
+    return this.whatsappService.connectSalonWhatsApp(salonId, body);
   }
 
   @Post('disconnect')
-  async disconnect(@Body() body: { salonId: string }) {
+  async disconnect(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() body: { salonId?: string },
+  ) {
+    const salonId = this.resolveScopedSalonId(user, body?.salonId, true)!;
     WhatsAppController.invalidateRouting();
-    this.whatsappService.invalidateAccountCache(body.salonId);
-    return this.whatsappService.disconnectSalonWhatsApp(body.salonId);
+    this.whatsappService.invalidateAccountCache(salonId);
+    return this.whatsappService.disconnectSalonWhatsApp(salonId);
   }
 
   // -------------------------------------------------------------
@@ -918,15 +968,17 @@ export class WhatsAppController {
   // -------------------------------------------------------------
   @Post('chat/send-message')
   async sendChatMessage(
+    @CurrentUser() user: AuthenticatedUser,
     @Body()
     body: {
-      salonId: string;
+      salonId?: string;
       customerPhone: string;
       messageText: string;
     },
   ) {
+    const salonId = this.resolveScopedSalonId(user, body.salonId, true)!;
     return this.whatsappService.sendStaffChatMessage(
-      body.salonId,
+      salonId,
       body.customerPhone,
       body.messageText,
     );
@@ -934,21 +986,25 @@ export class WhatsAppController {
 
   @Post('chat/resume-bot')
   async resumeBot(
+    @CurrentUser() user: AuthenticatedUser,
     @Body()
     body: {
-      salonId: string;
+      salonId?: string;
       customerPhone: string;
     },
   ) {
-    return this.whatsappService.resumeBot(body.salonId, body.customerPhone);
+    const salonId = this.resolveScopedSalonId(user, body.salonId, true)!;
+    return this.whatsappService.resumeBot(salonId, body.customerPhone);
   }
 
   @Get('chat/history')
   async getChatHistory(
+    @CurrentUser() user: AuthenticatedUser,
     @Query('salonId') salonId: string,
     @Query('customerPhone') customerPhone: string,
   ) {
-    return this.whatsappService.getChatHistory(salonId, customerPhone);
+    const scopedSalonId = this.resolveScopedSalonId(user, salonId, true)!;
+    return this.whatsappService.getChatHistory(scopedSalonId, customerPhone);
   }
 }
 

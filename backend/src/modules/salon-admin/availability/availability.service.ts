@@ -231,8 +231,8 @@ export class AvailabilityService {
 
     const targetDateObj = TimeUtility.toDbDate(dateStr);
 
-    // Check if the store is closed via a SalonClosure record on target date
-    const activeClosure = await this.prisma.salonClosure.findFirst({
+    // Check if the store has closures (full-day or one/more partial windows) on target date
+    const activeClosures = await this.prisma.salonClosure.findMany({
       where: {
         salonId,
         startDate: { lte: targetDateObj },
@@ -240,16 +240,21 @@ export class AvailabilityService {
       },
     });
 
-    if (activeClosure && !activeClosure.isPartialDay) {
+    const fullDayClosure = activeClosures.find((c) => !c.isPartialDay);
+    if (fullDayClosure) {
       return {
         date: dateStr,
         salonTimezone: timezone,
         serviceDurationMinutes: totalServiceDuration,
         availableSlots: [],
         status: 'STORE_CLOSED' as any,
-        statusReason: `Salon Store Closure: ${activeClosure.reason || 'Store Closed'}`,
+        statusReason: `Salon Store Closure: ${fullDayClosure.reason || 'Store Closed'}`,
       };
     }
+
+    const partialClosures = activeClosures.filter(
+      (c) => c.isPartialDay && c.startTime && c.endTime,
+    );
 
     const isSalonClosed = !salonWorkingHours || salonWorkingHours.isClosed;
 
@@ -426,10 +431,10 @@ export class AvailabilityService {
       const effectiveClose = shiftWindow.effectiveCloseMinutes;
       const busyIntervals: MinuteInterval[] = [...shiftWindow.effectiveBreaks];
 
-      // Add store-wide partial closure interval if active today
-      if (activeClosure && activeClosure.isPartialDay && activeClosure.startTime && activeClosure.endTime) {
-        const cOpen = this.parseTimeStringToMinutes(activeClosure.startTime);
-        const cClose = this.parseTimeStringToMinutes(activeClosure.endTime);
+      // Add all store-wide partial closure intervals active on target date
+      for (const closure of partialClosures) {
+        const cOpen = this.parseTimeStringToMinutes(closure.startTime!);
+        const cClose = this.parseTimeStringToMinutes(closure.endTime!);
         const clampedStart = Math.max(effectiveOpen, cOpen);
         const clampedEnd = Math.min(effectiveClose, cClose);
         if (clampedStart < clampedEnd) {
@@ -791,12 +796,13 @@ export class AvailabilityService {
     const activeClosure = await this.prisma.salonClosure.findFirst({
       where: {
         salonId,
+        isPartialDay: false,
         startDate: { lte: targetDateObj },
         endDate: { gte: targetDateObj },
       },
     });
 
-    if (activeClosure && !activeClosure.isPartialDay) {
+    if (activeClosure) {
       return {
         isOpen: false,
         reason: 'SALON_CLOSED_TODAY',

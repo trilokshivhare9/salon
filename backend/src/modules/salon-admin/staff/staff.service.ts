@@ -182,6 +182,7 @@ export class StaffService {
           name: dto.name.trim(),
           phone: dto.phone?.trim() || null,
           email: dto.email?.trim() || null,
+          bio: dto.bio?.trim() || null,
           profileImageUrl: dto.profileImageUrl || null,
           status: StylistStatus.ACTIVE,
           followsSalonSchedule: dto.followsSalonSchedule !== undefined ? dto.followsSalonSchedule : true,
@@ -341,10 +342,14 @@ export class StaffService {
     const updated = await this.prisma.stylist.update({
       where: { id: staffId },
       data: {
-        name: dto.name?.trim(),
-        phone: dto.phone?.trim(),
-        email: dto.email?.trim(),
-        profileImageUrl: dto.profileImageUrl,
+        name: dto.name !== undefined ? dto.name.trim() : undefined,
+        phone: dto.phone !== undefined ? dto.phone?.trim() || null : undefined,
+        email: dto.email !== undefined ? dto.email?.trim() || null : undefined,
+        bio: dto.bio !== undefined ? dto.bio?.trim() || null : undefined,
+        profileImageUrl:
+          dto.profileImageUrl !== undefined
+            ? dto.profileImageUrl.trim() || null
+            : undefined,
         followsSalonSchedule: dto.followsSalonSchedule,
       },
       include: {
@@ -754,7 +759,7 @@ export class StaffService {
 
         if (futureBlocking) {
           throw new ConflictException(
-            `Cannot deactivate ${stylist.name || 'stylist'}: specialist has upcoming booking #${futureBlocking.appointmentNumber}. Please reassign or cancel this booking first.`,
+            `Booking #${futureBlocking.appointmentNumber} is scheduled with ${stylist.name || 'this stylist'}. Please complete, cancel, or assign another stylist first.`,
           );
         }
       }
@@ -787,6 +792,7 @@ export class StaffService {
         stylistId: staffId,
         status: {
           in: [
+            AppointmentStatus.PENDING_ACCEPTANCE,
             AppointmentStatus.BOOKED,
             AppointmentStatus.CONFIRMED,
             AppointmentStatus.ON_THE_WAY,
@@ -801,6 +807,15 @@ export class StaffService {
     if (activeAppointmentsCount > 0) {
       throw new BadRequestException(
         `Cannot delete stylist: There are ${activeAppointmentsCount} active booking(s) assigned to this specialist. Please reschedule or cancel these active bookings first before deleting the stylist.`,
+      );
+    }
+
+    const historicalCount = await this.prisma.appointment.count({
+      where: { salonId, stylistId: staffId },
+    });
+    if (historicalCount > 0) {
+      throw new BadRequestException(
+        `Cannot delete stylist: ${historicalCount} past appointment record(s) exist in salon history. Mark this stylist as Inactive instead to preserve revenue records.`,
       );
     }
 
@@ -858,6 +873,130 @@ export class StaffService {
     return {
       ...result.deleted,
       salonStatus: result.salonStatus,
+    };
+  }
+
+  async getStaffInsights(salonId: string, staffId: string) {
+    const stylist = await this.prisma.stylist.findFirst({
+      where: { id: staffId, salonId },
+      select: { id: true, name: true },
+    });
+    if (!stylist) {
+      throw new NotFoundException('Stylist not found.');
+    }
+
+    const appointments = await this.prisma.appointment.findMany({
+      where: { salonId, stylistId: staffId },
+      include: {
+        salonUser: {
+          include: { user: { select: { name: true } } },
+        },
+        service: { select: { id: true, name: true } },
+        services: {
+          orderBy: { orderIndex: 'asc' },
+          include: { service: { select: { id: true, name: true } } },
+        },
+      },
+      orderBy: { startAt: 'asc' },
+    });
+
+    let completedBookings = 0;
+    let upcomingBookings = 0;
+    let revenue = 0;
+    const svcMap = new Map<
+      string,
+      { name: string; bookings: number; revenue: number }
+    >();
+    const nextBookings: Array<{
+      id: string;
+      appointmentNumber: string;
+      clientName: string;
+      serviceName: string;
+      startAt: string;
+      status: string;
+      price: number;
+    }> = [];
+
+    for (const appt of appointments) {
+      const status = String(appt.status || '').toUpperCase();
+      if (status === 'CANCELLED' || status === 'REJECTED') continue;
+
+      const isCompleted = status === 'COMPLETED';
+      const apptPrice = Math.round(Number(appt.price ?? 0) || 0);
+      const lines =
+        Array.isArray(appt.services) && appt.services.length > 0
+          ? appt.services.map((l) => ({
+              name: (
+                l.serviceNameSnapshot ||
+                l.service?.name ||
+                'Salon Service'
+              ).trim(),
+              price: Math.round(Number(l.price ?? 0) || 0),
+            }))
+          : [
+              {
+                name: (
+                  appt.serviceNameSnapshot ||
+                  appt.service?.name ||
+                  'Salon Service'
+                ).trim(),
+                price: apptPrice,
+              },
+            ];
+
+      const nameCounts = new Map<string, number>();
+      for (const line of lines) {
+        if (!line.name) continue;
+        nameCounts.set(line.name, (nameCounts.get(line.name) ?? 0) + 1);
+      }
+      const cleanServiceSummary =
+        Array.from(nameCounts.entries())
+          .map(([nm, cnt]) => (cnt > 1 ? `${cnt}× ${nm}` : nm))
+          .join(', ') || 'Salon Service';
+
+      if (isCompleted) {
+        completedBookings += 1;
+        revenue += apptPrice;
+      } else {
+        upcomingBookings += 1;
+        nextBookings.push({
+          id: appt.id,
+          appointmentNumber: appt.appointmentNumber,
+          clientName: appt.salonUser?.user?.name || 'Client',
+          serviceName: cleanServiceSummary,
+          startAt: appt.startAt.toISOString(),
+          status,
+          price: apptPrice,
+        });
+      }
+
+      for (const [svcName] of nameCounts.entries()) {
+        const cur = svcMap.get(svcName) || {
+          name: svcName,
+          bookings: 0,
+          revenue: 0,
+        };
+        cur.bookings += 1;
+        if (isCompleted) {
+          const svcLineRevenue = lines
+            .filter((l) => l.name === svcName)
+            .reduce((sum, l) => sum + l.price, 0);
+          cur.revenue += svcLineRevenue;
+        }
+        svcMap.set(svcName, cur);
+      }
+    }
+
+    const topServices = Array.from(svcMap.values())
+      .sort((a, b) => b.bookings - a.bookings || b.revenue - a.revenue)
+      .slice(0, 5);
+
+    return {
+      completedBookings,
+      upcomingBookings,
+      revenue,
+      topServices,
+      nextBookings: nextBookings.slice(0, 5),
     };
   }
 

@@ -10,12 +10,21 @@ import {
   UseGuards,
   Sse,
   MessageEvent,
+  Req,
+  UnauthorizedException,
+  ForbiddenException,
+  BadRequestException,
+  HttpCode,
+  HttpStatus,
 } from '@nestjs/common';
 import { AppointmentsService } from './appointments.service';
+import { AppointmentEventsService } from './events/appointment-events.service';
+import { SseTicketGuard } from './guards/sse-ticket.guard';
 import {
   CreateAppointmentDto,
   UpdateAppointmentStatusDto,
   RescheduleAppointmentDto,
+  ReassignStylistDto,
   CancelBookingContext,
 } from './dto/create-appointment.dto';
 import { JwtAuthGuard } from '../../../common/guards/jwt-auth.guard';
@@ -37,6 +46,7 @@ export class AppointmentsController {
     private readonly appointmentsService: AppointmentsService,
     private readonly remindersService: RemindersService,
     private readonly queueService: AppointmentQueueService,
+    private readonly eventsService: AppointmentEventsService,
   ) { }
 
   @Public()
@@ -45,7 +55,36 @@ export class AppointmentsController {
     return this.remindersService.processReminders();
   }
 
+  @HttpCode(HttpStatus.OK)
+  @Post('stream-ticket')
+  issueStreamTicket(
+    @Req() req: any,
+    @CurrentUser() user: AuthenticatedUser,
+    @Body('salonId') requestedSalonId?: string,
+  ) {
+    const cleanRequested = requestedSalonId?.trim();
+    let targetSalonId: string | undefined;
+
+    if (user?.role === AdminRole.SUPER_ADMIN) {
+      targetSalonId = cleanRequested || req?.tenantSalonId || user?.salonId || undefined;
+      if (!targetSalonId) {
+        throw new BadRequestException('salonId is required for platform SSE tickets.');
+      }
+    } else {
+      targetSalonId = req?.tenantSalonId || user?.salonId || undefined;
+      if (!targetSalonId) {
+        throw new ForbiddenException('Salon account context is required.');
+      }
+      if (cleanRequested && cleanRequested !== targetSalonId) {
+        throw new ForbiddenException('Cross-tenant SSE ticket request rejected.');
+      }
+    }
+
+    return this.eventsService.issueStreamTicket(targetSalonId, user.id);
+  }
+
   @Public()
+  @UseGuards(SseTicketGuard)
   @Sse('stream/:salonId')
   stream(
     @Param('salonId') salonId: string,
@@ -187,6 +226,21 @@ export class AppointmentsController {
     );
   }
 
+  @Patch(':id/stylist')
+  async reassignStylist(
+    @CurrentSalonId() salonId: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id') appointmentId: string,
+    @Body() dto: ReassignStylistDto,
+  ) {
+    return this.appointmentsService.reassignStylist(
+      salonId,
+      appointmentId,
+      dto,
+      user.id,
+    );
+  }
+
   @Patch(':id/propose-reschedule')
   async proposeAdminReschedule(
     @CurrentSalonId() salonId: string,
@@ -220,6 +274,8 @@ export class AppointmentsController {
     @Param('id') appointmentId: string,
     @Body('serviceId') serviceId: string,
   ) {
-    return this.appointmentsService.addServiceToAppointment(salonId, appointmentId, serviceId);
+    return this.appointmentsService.addServiceToAppointment(salonId, appointmentId, serviceId, {
+      throwOnConflict: true,
+    });
   }
 }

@@ -1,7 +1,8 @@
-import { Transform } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 import {
   IsNotEmpty,
   IsNumber,
+  IsInt,
   IsOptional,
   IsString,
   Min,
@@ -56,7 +57,7 @@ export class CreateServiceDto {
   price: number;
 
   @IsNumber()
-  @Min(15, { message: 'Service duration must be at least 15 minutes' })
+  @Min(30, { message: 'Service duration must be at least 30 minutes' })
   @Max(480, { message: 'Service duration cannot exceed 480 minutes (8 hours)' })
   @IsMultipleOf15()
   durationMinutes: number;
@@ -103,7 +104,7 @@ export class UpdateServiceDto {
   price?: number;
 
   @IsNumber()
-  @Min(15, { message: 'Service duration must be at least 15 minutes' })
+  @Min(30, { message: 'Service duration must be at least 30 minutes' })
   @Max(480, { message: 'Service duration cannot exceed 480 minutes (8 hours)' })
   @IsMultipleOf15()
   @IsOptional()
@@ -127,5 +128,14 @@ export class UpdateServiceDto {
   @IsUUID('4', { each: true, message: 'Each stylistId must be a valid UUID' })
   @IsOptional()
   stylistIds?: string[];
+}
+
+export class GetServiceInsightsQueryDto {
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(24)
+  months?: number;
 }
 

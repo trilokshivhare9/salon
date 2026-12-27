@@ -1,5 +1,7 @@
 // Realtime Event Stream, Audio Chimes & Professional PWA Notification Dispatcher
 import { API_BASE, formatTime12h, getClientId } from './api.js';
+import { HttpClient } from './network/http-client.js';
+import { SalonSession, PlatformSession } from './network/session-manager.js';
 import { SoundManager } from './sound.js';
 import { AppSnackbar } from './modules/shared/app-snackbar.js';
 
@@ -19,6 +21,9 @@ export class RealtimeNotifier {
     this.dedupCache = new Map(); // key -> expiry timestamp
     this.lastPacketAt = Date.now();
     this.watchdogTimer = null;
+    this.ticketIssuedAt = 0;
+    this.connectInFlight = false;
+    this.disposed = false;
 
     this.handleVisibilityChange = () => {
       if (document.visibilityState === 'visible') {
@@ -205,11 +210,34 @@ export class RealtimeNotifier {
     return RealtimeNotifier.showLuxuryBanner(options);
   }
 
-  connect() {
-    if (!this.salonId) return;
+  async connect() {
+    if (!this.salonId || this.disposed || this.connectInFlight) return;
+    this.connectInFlight = true;
+
+    let ticket = '';
+    try {
+      const realm = SalonSession.getAccessToken() ? SalonSession : PlatformSession;
+      const ticketRes = await HttpClient.request(
+        '/appointments/stream-ticket',
+        { method: 'POST', body: { salonId: this.salonId } },
+        realm,
+      );
+      ticket = ticketRes?.ticket || '';
+      this.ticketIssuedAt = Date.now();
+    } catch (err) {
+      this.connectInFlight = false;
+      console.warn('[Realtime] Unable to fetch SSE ticket:', err);
+      return;
+    }
+
+    this.connectInFlight = false;
+    if (this.disposed || !ticket) return;
 
     const clientId = typeof getClientId === 'function' ? getClientId() : '';
-    const streamUrl = `${API_BASE}/appointments/stream/${this.salonId}${clientId ? `?clientId=${encodeURIComponent(clientId)}` : ''}`;
+    const qs = new URLSearchParams();
+    if (clientId) qs.set('clientId', clientId);
+    qs.set('ticket', ticket);
+    const streamUrl = `${API_BASE}/appointments/stream/${this.salonId}?${qs.toString()}`;
     console.log('[Realtime] ⚡ Connecting to Live Event Stream:', streamUrl);
 
     if (this.eventSource) {
@@ -412,10 +440,13 @@ export class RealtimeNotifier {
 
     this.eventSource.onerror = (err) => {
       console.warn('[Realtime] EventSource error or disconnect:', err);
-      if (this.eventSource && this.eventSource.readyState === EventSource.CLOSED) {
+      const staleTicket = Date.now() - this.ticketIssuedAt > 45000;
+      if (this.eventSource && (this.eventSource.readyState === EventSource.CLOSED || staleTicket)) {
+        this.eventSource.close();
+        this.eventSource = null;
         setTimeout(() => {
-          if (this.eventSource && this.eventSource.readyState === EventSource.CLOSED) {
-            console.log('[Realtime] 🔄 Auto-reconnecting closed EventSource stream...');
+          if (!this.disposed) {
+            console.log('[Realtime] 🔄 Auto-reconnecting EventSource stream...');
             this.connect();
           }
         }, 2500);
@@ -424,6 +455,7 @@ export class RealtimeNotifier {
   }
 
   destroy() {
+    this.disposed = true;
     if (this.watchdogTimer) {
       clearInterval(this.watchdogTimer);
       this.watchdogTimer = null;

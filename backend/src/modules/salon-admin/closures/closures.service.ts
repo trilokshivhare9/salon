@@ -640,23 +640,7 @@ export class ClosuresService {
 
     const cleanReason = dto.reason?.trim() || 'Salon Store Closure';
 
-    // 3. Centralized Conflict Engine (WhatsApp Auto-Rescheduling)
-    const resolution = await this.appointmentsService.resolveScheduleConflicts({
-      salonId,
-      scope: 'SALON',
-      dateRange: {
-        startDate: startDbDate,
-        endDate: endDbDate,
-        isPartialDay: isPartial,
-        startTime: finalStart,
-        endTime: finalEnd,
-      },
-      isClosedOrOff: true,
-      reason: cleanReason,
-      adminId,
-    });
-
-    // 4. Save SalonClosure record in PostgreSQL
+    // 3. Persist SalonClosure record first so slot availability/conflict search sees the closed window
     const closure = await this.prisma.salonClosure.create({
       data: {
         salonId,
@@ -672,7 +656,31 @@ export class ClosuresService {
       },
     });
 
-    // 5. Broadcast Realtime WebSocket Event to dashboard
+    // 4. Centralized Conflict Engine (WhatsApp Auto-Rescheduling)
+    let resolution: any = null;
+    try {
+      resolution = await this.appointmentsService.resolveScheduleConflicts({
+        salonId,
+        scope: 'SALON',
+        dateRange: {
+          startDate: startDbDate,
+          endDate: endDbDate,
+          isPartialDay: isPartial,
+          startTime: finalStart,
+          endTime: finalEnd,
+        },
+        isClosedOrOff: true,
+        reason: cleanReason,
+        adminId,
+      });
+    } catch (conflictErr: any) {
+      this.logger.error(
+        `[Closures] Error resolving schedule conflicts for closure ${closure?.id}: ${conflictErr?.message || conflictErr}`,
+        conflictErr?.stack,
+      );
+    }
+
+    // 5. Broadcast Realtime Event to dashboard
     this.appointmentsService.emitSalonEvent(salonId, 'STATUS_UPDATED', {
       type: 'SALON_CLOSURE_CREATED',
       closure,

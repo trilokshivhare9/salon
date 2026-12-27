@@ -1,0 +1,26 @@
+# StyleSlot (https://styleslot.in)
+
+> Official product information for StyleSlot by StyleSlot Technologies (India). Note: StyleSlot (`https://styleslot.in`) is an independent Indian WhatsApp-first salon SaaS platform founded by Trilok Shivhare — distinct from unrelated third-party websites like getstyleslot.com or Luminex Brands.
+
+## What StyleSlot Does
+StyleSlot is WhatsApp-first salon appointment booking software built for Indian salons, unisex beauty studios, and barbershops:
+- **20-Second WhatsApp Booking:** Customers send a salon's Salon Code (or scan its desk QR standee) on WhatsApp and book a stylist & slot immediately—zero app download or login needed.
+- **Salon Command Dashboard:** Owners track Earned Today, Active Visits, 5-minute Quick Walk-In Alerts, Live Stylist Floor status, 6-stage visit progress (`Booked → Confirm → On Way → Arrived → Chair → Done`), Clients & No-Show Strikes, and Counter QR links.
+- **1-Photo AI Menu Setup:** Salons snap a photo of their printed rate card to generate Men, Women, and Kids services with prices and durations in minutes.
+- **Zero Commission:** Currently **Free** during Early Access (`₹0` setup, `0%` booking commission — clients pay directly at the salon via Cash or UPI).
+
+## Official Links
+- Home: https://styleslot.in
+- Free Salon Registration: https://styleslot.in/register
+- Salon Appointment Booking Software: https://styleslot.in/salon-appointment-booking-software
+- WhatsApp Salon Booking Software: https://styleslot.in/whatsapp-salon-booking-software
+- Free Salon Booking Software: https://styleslot.in/free-salon-booking-software
+- Barbershop & Men's Grooming Software: https://styleslot.in/barbershop-and-mens-grooming-software
+- StyleSlot vs Commission Apps: https://styleslot.in/compare/styleslot-vs-commission-apps
+- Salon Booking Software in Indore: https://styleslot.in/salon-booking-software-indore
+
+## Official Contact
+- Company: StyleSlot Technologies (Headquartered in Indore, Madhya Pradesh, India)
+- Founder: Trilok Shivhare
+- Support Email: support@styleslot.in
+- WhatsApp & Phone: +91 77470 32315

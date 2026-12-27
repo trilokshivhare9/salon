@@ -16,19 +16,47 @@ async function bootstrap() {
   const logger = new Logger('Bootstrap');
   const app = await NestFactory.create(AppModule);
 
+  // Respect X-Forwarded-* headers behind Nginx / Cloudflare / load balancers
+  const expressInstance = app.getHttpAdapter().getInstance();
+  if (typeof expressInstance?.set === 'function') {
+    expressInstance.set('trust proxy', 1);
+  }
+
   // Configure body limit for menu card scanning and photo uploads (15MB)
   app.use(json({ limit: '15mb' }));
   app.use(urlencoded({ extended: true, limit: '15mb' }));
 
-  // Enable Gzip/Deflate compression for fast JSON payloads
-  app.use(compression());
+  // Enable Gzip/Deflate compression for JSON payloads while skipping SSE streams
+  app.use(
+    compression({
+      filter: (req, res) => {
+        if (
+          req.path.includes('/appointments/stream') ||
+          String(req.headers.accept || '').includes('text/event-stream')
+        ) {
+          return false;
+        }
+        return compression.filter(req, res);
+      },
+    }),
+  );
 
   // Global API Prefix
   app.setGlobalPrefix('api/v1');
 
-  // CORS Configuration
+  // CORS Configuration (strict allowlist in production when CORS_ORIGINS is configured)
+  const rawCorsOrigins = (process.env.CORS_ORIGINS || '').trim();
+  const isProd = process.env.NODE_ENV === 'production';
+  const corsOriginOption: boolean | string[] =
+    isProd && rawCorsOrigins && rawCorsOrigins !== '*'
+      ? rawCorsOrigins
+          .split(',')
+          .map((o) => o.trim().replace(/\/+$/, ''))
+          .filter(Boolean)
+      : true;
+
   app.enableCors({
-    origin: true,
+    origin: corsOriginOption,
     methods: 'GET,HEAD,PUT,PATCH,POST,DELETE,OPTIONS',
     credentials: true,
   });

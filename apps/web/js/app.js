@@ -1,11 +1,25 @@
 import { ApiClient, PlatformAuth, SalonAuth, PlatformRealm, SalonRealm } from './api.js';
 import { StartupOrchestrator } from './network/startup-orchestrator.js';
-import { SalonDashboard } from './dashboard.js';
 import { PwaManager } from './pwa.js';
 import { Icons } from './icons.js';
 
+function resolvePortalMode() {
+  const configured =
+    typeof import.meta !== 'undefined' && import.meta.env?.VITE_PORTAL_MODE
+      ? String(import.meta.env.VITE_PORTAL_MODE).trim().toLowerCase()
+      : '';
+  if (configured === 'superadmin' || configured === 'booking' || configured === 'all') {
+    return configured;
+  }
+  const host = (window.location.hostname || '').toLowerCase();
+  if (host.startsWith('super.')) return 'superadmin';
+  if (host.startsWith('book.')) return 'booking';
+  return 'all';
+}
+
 class App {
   constructor() {
+    this.portalMode = resolvePortalMode();
     this.init();
   }
 
@@ -29,11 +43,11 @@ class App {
           if (isPlatformRoute) this.handleRoute();
         } else if (type === 'SALON_LOGOUT') {
           SalonRealm.clear();
-          if (!isPlatformRoute && !currentHash.startsWith('book')) this.handleRoute();
+          if (!isPlatformRoute && !currentHash.startsWith('book') && !currentHash.startsWith('wa-book/')) this.handleRoute();
         } else if (type === 'PLATFORM_LOGIN') {
           if (isPlatformRoute) this.handleRoute();
         } else if (type === 'SALON_LOGIN') {
-          if (!isPlatformRoute && !currentHash.startsWith('book')) this.handleRoute();
+          if (!isPlatformRoute && !currentHash.startsWith('book') && !currentHash.startsWith('wa-book/')) this.handleRoute();
         }
       };
     }
@@ -611,8 +625,30 @@ class App {
   }
 
   async handleRoute() {
-    const rawHash = (window.location.hash || '').replace(/^#\/?/, '') || 'admin';
+    const portalMode = this.portalMode || resolvePortalMode();
+    const defaultHash = portalMode === 'superadmin' ? 'superadmin-login' : 'admin';
+    const rawHash = (window.location.hash || '').replace(/^#\/?/, '') || defaultHash;
     const appRoot = document.getElementById('app-root');
+
+    // Enforce clean domain isolation when deployed separately:
+    // - super.styleslot.in handles only Super Admin (#superadmin-login / #super-admin)
+    // - book.styleslot.in handles Customer Booking + Legacy Salon Admin (#book, #wa-book, #login, #admin)
+    const isSuperAdminRoute =
+      rawHash === 'super-admin' || rawHash.startsWith('super-admin/') || rawHash === 'superadmin-login';
+
+    if (portalMode === 'superadmin' && !isSuperAdminRoute) {
+      const platformUser = PlatformAuth.getUser();
+      window.location.hash =
+        platformUser && (platformUser.role === 'SUPER_ADMIN' || platformUser.role === 'PLATFORM_ADMIN')
+          ? '#super-admin'
+          : '#superadmin-login';
+      return;
+    }
+
+    if (portalMode === 'booking' && isSuperAdminRoute) {
+      window.location.replace('https://super.styleslot.in/#superadmin-login');
+      return;
+    }
 
     // 1. PUBLIC REALM: Client Booking Route (e.g. #book/:slug, #booking/:slug or fallback #book)
     if (rawHash === 'book' || rawHash === 'booking' || rawHash.startsWith('book/') || rawHash.startsWith('booking/')) {
@@ -621,6 +657,22 @@ class App {
       const { BookingWizard } = await import('./booking.js');
       const wizard = new BookingWizard('app-root', slug);
       wizard.init();
+      return;
+    }
+
+    // 1A. PUBLIC REALM: WhatsApp Web-Flow Booking Route (#wa-book/:token)
+    if (rawHash.startsWith('wa-book/')) {
+      const hashSegs = rawHash.slice('wa-book/'.length).split('?')[0].split('/').filter(Boolean);
+      const token = hashSegs.length >= 2 ? decodeURIComponent(hashSegs[1]) : decodeURIComponent(hashSegs[0] || '');
+      const salonSlug = hashSegs.length >= 2 ? decodeURIComponent(hashSegs[0]) : null;
+      document.querySelectorAll('link[rel="stylesheet"]').forEach((lnk) => {
+        const href = lnk.getAttribute('href') || '';
+        if (href.includes('theme.css') || href.includes('styles.css') || href.includes('assets/index-')) {
+          lnk.disabled = true;
+        }
+      });
+      const { mountWhatsAppBookingFlow } = await import('./modules/whatsapp-web-flow/booking-flow.entry.jsx');
+      mountWhatsAppBookingFlow('app-root', token, { salonSlug });
       return;
     }
 
@@ -691,6 +743,7 @@ class App {
           }
           return;
         }
+        const { SalonDashboard } = await import('./dashboard.js');
         const dashboard = new SalonDashboard('app-root', salonUser);
         dashboard.init(requestedTab);
       } else {

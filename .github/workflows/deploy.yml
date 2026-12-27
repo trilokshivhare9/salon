@@ -1,17 +1,20 @@
-name: Deploy to Mumbai VPS
+name: Deploy Backend API Only (api.styleslot.in)
 
 on:
   push:
     branches:
       - production
+    paths:
+      - 'backend/**'
+      - '.github/workflows/deploy.yml'
   workflow_dispatch:
 
 jobs:
-  deploy:
-    name: Auto Deploy to Production VPS
+  deploy-backend:
+    name: Build & Reload NestJS Backend on VPS
     runs-on: ubuntu-latest
     steps:
-      - name: Deploy via SSH
+      - name: Deploy Backend via SSH
         uses: appleboy/ssh-action@v1.0.3
         with:
           host: ${{ secrets.VPS_HOST }}
@@ -21,58 +24,50 @@ jobs:
           port: 22
           script_stop: true
           script: |
-            echo "🚀 [1/5] Pulling latest production code..."
+            echo "🚀 [1/4] Syncing latest backend code from production..."
             cd /var/www/styleslot
-            git reset --hard
-            git clean -fd
-            git pull origin production
+            git fetch origin production
+            git reset --hard origin/production
 
             export NODE_OPTIONS="--max-old-space-size=512"
 
-            echo "🔑 [2/5] Updating Production Environment Variables (WhatsApp, SMTP Email, Gemini AI)..."
-            cat << 'ENVEOF' > /var/www/styleslot/backend/.env
-            PORT=3000
-            NODE_ENV=production
-            APP_ENV=production
-            FRONTEND_URL="https://129.121.133.105.sslip.io"
-            DATABASE_URL="postgresql://styleslot_user:StyleSlotProd2026Pass@localhost:5432/styleslot_prod?schema=public"
-            JWT_SECRET="styleslot-super-secure-production-jwt-key-2026-mumbai-32chars"
-            JWT_EXPIRES_IN="60d"
-            CORS_ORIGINS="*"
-            REDIS_HOST="localhost"
-            REDIS_PORT=6379
-            WHATSAPP_PHONE_NUMBER_ID="1344691785393273"
-            WHATSAPP_DISPLAY_PHONE="+917999817743"
-            WHATSAPP_ACCESS_TOKEN="EAA7FciyDOmYBS0ZCe07F4daN0JXf0x1Bt1Trkc4QajShyo6A0nVklAbgeY5ZCcpgMZBSZCzc8QJYkCSKwziDDbtSS8kw0caeu915pphPOnwtZAxuyZBeFy1ZAvzwsHjLLZCZBqSbuIv6qswxUz2DoR5EXdLsB7s85MldvufAJfFns00IEne8V36NYZAtxkfFIhOAZDZD"
-            WHATSAPP_VERIFY_TOKEN="salon_webhook_verify_token_prod"
-            SMTP_HOST="smtp.gmail.com"
-            SMTP_PORT=465
-            SMTP_SECURE=true
-            SMTP_USER="trilokshivhare9@gmail.com"
-            SMTP_PASS="wkvgtandbiquexet"
-            SMTP_FROM="Styleslot Security <trilokshivhare9@gmail.com>"
-            GEMINI_API_KEY="${{ secrets.GEMINI_API_KEY }}"
-            ENVEOF
-            sed -i 's/^[ \t]*//' /var/www/styleslot/backend/.env
+            echo "🔑 [2/4] Updating URL & CORS settings cleanly (preserving existing .env secrets)..."
+            ENV_FILE="/var/www/styleslot/backend/.env"
+            touch "$ENV_FILE"
+            upsert_env() {
+              local key="$1"
+              local val="$2"
+              if [ -z "$val" ]; then return 0; fi
+              grep -v "^${key}=" "$ENV_FILE" > "${ENV_FILE}.tmp" || true
+              echo "${key}=\"${val}\"" >> "${ENV_FILE}.tmp"
+              mv "${ENV_FILE}.tmp" "$ENV_FILE"
+            }
 
-            echo "📦 [3/5] Building NestJS Backend & Syncing Database..."
+            upsert_env "PORT" "3000"
+            upsert_env "NODE_ENV" "production"
+            upsert_env "APP_ENV" "production"
+            upsert_env "SALON_ADMIN_URL" "https://app.styleslot.in"
+            upsert_env "PUBLIC_BOOKING_URL" "https://book.styleslot.in"
+            upsert_env "FRONTEND_URL" "https://book.styleslot.in"
+            upsert_env "CORS_ORIGINS" "https://styleslot.in,https://www.styleslot.in,https://app.styleslot.in,https://book.styleslot.in,https://super.styleslot.in"
+            upsert_env "WHATSAPP_WEB_FLOW_ENABLED" "true"
+            upsert_env "WHATSAPP_WEB_FLOW_BASE_URL" "https://book.styleslot.in"
+            upsert_env "SUPPORT_EMAIL" "support@styleslot.in"
+
+            # Optional GitHub Secrets overrides (only applied if configured in repo Secrets)
+            upsert_env "GEMINI_API_KEY" "${{ secrets.GEMINI_API_KEY }}"
+            upsert_env "WHATSAPP_ACCESS_TOKEN" "${{ secrets.WHATSAPP_ACCESS_TOKEN }}"
+            upsert_env "SMTP_USER" "${{ secrets.SMTP_USER }}"
+            upsert_env "SMTP_PASS" "${{ secrets.SMTP_PASS }}"
+            upsert_env "SMTP_FROM" "${{ secrets.SMTP_FROM }}"
+
+            echo "📦 [3/4] Installing dependencies, syncing Prisma DB & building NestJS..."
             cd /var/www/styleslot/backend
-            npm install --prefer-offline --no-audit --no-fund
-            npx prisma db push --accept-data-loss
+            npm ci --prefer-offline --no-audit --no-fund
+            npx prisma db push
             npx prisma generate
-            node scripts/ensure-central-whatsapp-backfill.js
             npm run build
+
+            echo "♻️ [4/4] Reloading styleslot-api via PM2..."
             pm2 reload styleslot-api || pm2 restart styleslot-api || pm2 start dist/main.js --name "styleslot-api"
-
-            echo "🌐 [4/5] Building Vite Frontend Bundle..."
-            cd /var/www/styleslot/apps/web
-            npm install --prefer-offline --no-audit --no-fund
-            npm run build
-
-            echo "🔒 [5/5] Configuring Nginx Reverse Proxy (HTTP & HTTPS)..."
-            cp /var/www/styleslot/nginx.conf /etc/nginx/sites-available/default
-            nginx -t && (sudo systemctl reload nginx 2>/dev/null || systemctl reload nginx 2>/dev/null || sudo nginx -s reload 2>/dev/null || nginx -s reload 2>/dev/null || true)
-
-            echo "=================================================="
-            echo "🎉 DEPLOYMENT COMPLETE! Meta Token & Nginx active."
-            echo "=================================================="
+            echo "✅ Backend deployed cleanly on https://api.styleslot.in/api/v1"

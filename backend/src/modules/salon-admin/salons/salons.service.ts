@@ -17,6 +17,7 @@ import * as bcrypt from 'bcrypt';
 import * as crypto from 'crypto';
 import { DateTime } from 'luxon';
 import { TimeUtility } from '../../../common/utils/time.utility';
+import { seedDefaultSalonCategories } from '../../../common/constants/default-salon-categories';
 import { SalonCodeUtility } from '../../../common/utils/salon-code.utility';
 import { AdminRole, SalonStatus, StylistStatus, ServiceStatus, DayOfWeek, AppointmentStatus, WhatsAppMode } from '@prisma/client';
 import { WhatsAppService } from '../../channels/whatsapp/whatsapp.service';
@@ -568,21 +569,8 @@ export class SalonsService {
         });
       }
 
-      // 5. Inherit Master Categories from Super Admin into newly provisioned Salon
-      const masterCategories = await tx.masterCategory.findMany({
-        orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
-      });
-
-      if (masterCategories.length > 0) {
-        await tx.serviceCategory.createMany({
-          data: masterCategories.map((mc) => ({
-            salonId: salon.id,
-            name: mc.name,
-            icon: mc.icon || 'scissors',
-            sortOrder: mc.sortOrder,
-          })),
-        });
-      }
+      // 5. Inherit Master Categories (or built-in salon starter categories)
+      await seedDefaultSalonCategories(tx, salon.id);
 
       return {
         id: salon.id,
@@ -626,13 +614,15 @@ export class SalonsService {
     };
 
     // 5. Dispatch Owner Login Credentials via Email only (never transmit passwords on customer-facing WhatsApp bot)
-    const rawFrontendUrl =
+    const rawAdminUrl =
+      this.configService.get<string>('salonAdminUrl') ||
+      this.configService.get<string>('SALON_ADMIN_URL') ||
+      process.env.SALON_ADMIN_URL ||
       this.configService.get<string>('frontendUrl') ||
-      this.configService.get<string>('FRONTEND_URL') ||
       process.env.FRONTEND_URL ||
-      'http://localhost:8080';
-    const frontendUrl = String(rawFrontendUrl).replace(/\/+$/, '');
-    const portalUrl = `${frontendUrl}/#login`;
+      'http://localhost:8082';
+    const adminBaseUrl = String(rawAdminUrl).replace(/\/+$/, '');
+    const portalUrl = `${adminBaseUrl}/login`;
 
     let onboardingEmail: { sent: boolean; recipient: string; reason?: string } = {
       sent: false,
@@ -952,8 +942,8 @@ export class SalonsService {
         },
         _count: {
           select: {
-            stylists: true,
-            services: true,
+            stylists: { where: { status: StylistStatus.ACTIVE } },
+            services: { where: { status: ServiceStatus.ACTIVE } },
             salonUsers: true,
             appointments: true,
           },
@@ -975,9 +965,33 @@ export class SalonsService {
   }
 
   async updateSalonProfile(salonId: string, dto: UpdateSalonDto) {
+    const safeData: Record<string, unknown> = {};
+    if (dto.name !== undefined && dto.name.trim()) safeData.name = dto.name.trim();
+    if (dto.description !== undefined) safeData.description = dto.description.trim() || null;
+    if (dto.address !== undefined) safeData.address = dto.address.trim();
+    if (dto.city !== undefined) safeData.city = dto.city.trim();
+    if (dto.state !== undefined) safeData.state = dto.state.trim();
+    if (dto.country !== undefined) safeData.country = dto.country.trim();
+    if (typeof dto.latitude === 'number' && !Number.isNaN(dto.latitude)) safeData.latitude = dto.latitude;
+    if (typeof dto.longitude === 'number' && !Number.isNaN(dto.longitude)) safeData.longitude = dto.longitude;
+    if (dto.googleMapsUrl !== undefined) {
+      const cleanMap = dto.googleMapsUrl.trim();
+      if (cleanMap && !/^https?:\/\//i.test(cleanMap)) {
+        throw new BadRequestException('Google Maps link must start with http:// or https://.');
+      }
+      safeData.googleMapsUrl = cleanMap || null;
+    }
+    if (dto.locationType !== undefined) safeData.locationType = dto.locationType.trim();
+    if (dto.logoUrl !== undefined) safeData.logoUrl = dto.logoUrl.trim() || null;
+    if (dto.slotIntervalMinutes !== undefined) safeData.slotIntervalMinutes = dto.slotIntervalMinutes;
+    if (dto.minAdvanceNoticeMins !== undefined) safeData.minAdvanceNoticeMins = dto.minAdvanceNoticeMins;
+    if (dto.maxAdvanceDays !== undefined) safeData.maxAdvanceDays = dto.maxAdvanceDays;
+    if (dto.cancelWindowHours !== undefined) safeData.cancelWindowHours = dto.cancelWindowHours;
+    if (dto.allowSpecificStaff !== undefined) safeData.allowSpecificStaff = dto.allowSpecificStaff;
+
     return this.prisma.salon.update({
       where: { id: salonId },
-      data: dto,
+      data: safeData,
     });
   }
 

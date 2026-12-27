@@ -6,6 +6,7 @@ export const VALID_STATUS_TRANSITIONS: Record<AppointmentStatus, AppointmentStat
     AppointmentStatus.BOOKED,
     AppointmentStatus.CONFIRMED,
     AppointmentStatus.CHECKED_IN,
+    AppointmentStatus.SEATED_IN_CHAIR,
     AppointmentStatus.CANCELLED,
     AppointmentStatus.PENDING_RESCHEDULE,
   ],

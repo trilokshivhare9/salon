@@ -1,0 +1,75 @@
+name: Deploy Customer Booking & Super Admin (apps/web)
+
+on:
+  push:
+    branches:
+      - production
+    paths:
+      - 'apps/web/**'
+      - '.github/workflows/deploy-web-and-super.yml'
+  workflow_dispatch:
+
+jobs:
+  deploy-web-and-super:
+    name: Build & Upload Booking (book.) and Super Admin (super.)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+          cache-dependency-path: apps/web/package-lock.json
+
+      - name: Install dependencies
+        working-directory: apps/web
+        run: npm ci --prefer-offline --no-audit --no-fund
+
+      - name: Build Customer Booking & Legacy Portal (book.styleslot.in)
+        working-directory: apps/web
+        env:
+          VITE_API_BASE_URL: https://api.styleslot.in/api/v1
+          VITE_PORTAL_MODE: booking
+        run: |
+          npm run build
+          rm -rf dist-book && mv dist dist-book
+
+      - name: Build Isolated Super Admin Portal (super.styleslot.in)
+        working-directory: apps/web
+        env:
+          VITE_API_BASE_URL: https://api.styleslot.in/api/v1
+          VITE_PORTAL_MODE: superadmin
+        run: |
+          npm run build
+          rm -rf dist-super && mv dist dist-super
+
+      - name: Upload Booking bundle to VPS (/var/www/styleslot-book)
+        uses: appleboy/scp-action@v0.1.7
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USERNAME }}
+          key: ${{ secrets.VPS_SSH_KEY }}
+          password: ${{ secrets.VPS_PASSWORD }}
+          port: 22
+          source: 'apps/web/dist-book/*'
+          target: '/var/www/styleslot-book'
+          strip_components: 3
+          overwrite: true
+          rm: true
+
+      - name: Upload Super Admin bundle to VPS (/var/www/styleslot-super)
+        uses: appleboy/scp-action@v0.1.7
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USERNAME }}
+          key: ${{ secrets.VPS_SSH_KEY }}
+          password: ${{ secrets.VPS_PASSWORD }}
+          port: 22
+          source: 'apps/web/dist-super/*'
+          target: '/var/www/styleslot-super'
+          strip_components: 3
+          overwrite: true
+          rm: true

@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException, ConflictException, Inject, forwardRef, Optional } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException, Inject, forwardRef, Optional } from '@nestjs/common';
 import { PrismaService } from '../../../database/prisma.service';
 import { WhatsAppService } from '../../channels/whatsapp/whatsapp.service';
 import { UpdatePersonalProfileDto } from './dto/update-personal-profile.dto';
@@ -109,29 +109,30 @@ export class PersonalProfileService {
     const googleMapsUrl = dto.salon?.googleMapsUrl !== undefined ? dto.salon.googleMapsUrl : dto.googleMapsUrl;
     const locationType = dto.salon?.locationType !== undefined ? dto.salon.locationType : dto.locationType;
 
-    // 3. Email uniqueness guard
-    if (ownerEmail) {
-      const normalizedEmail = ownerEmail.trim().toLowerCase();
-      const duplicate = await this.prisma.admin.findFirst({
-        where: {
-          email: normalizedEmail,
-          id: { not: adminId },
-        },
-      });
-
-      if (duplicate) {
-        throw new ConflictException('This recovery email address is already in use by another user.');
-      }
+    // 3. Immutable Verified Login Email Guard
+    const existingAdmin = await this.prisma.admin.findUnique({
+      where: { id: adminId },
+      select: { id: true, email: true },
+    });
+    if (!existingAdmin) {
+      throw new NotFoundException('Admin user not found.');
     }
 
-    // 4. Atomic transaction update
+    if (
+      ownerEmail !== undefined &&
+      ownerEmail.trim() &&
+      ownerEmail.trim().toLowerCase() !== existingAdmin.email.toLowerCase()
+    ) {
+      throw new BadRequestException(
+        'Verified login email is locked and cannot be changed from store settings.',
+      );
+    }
+
+    // 4. Atomic transaction update (verified login email preserved)
     const [updatedAdmin, updatedSalon] = await this.prisma.$transaction(async (tx) => {
       const adminUpdateData: any = {};
       if (ownerName !== undefined && ownerName.trim()) {
         adminUpdateData.name = ownerName.trim();
-      }
-      if (ownerEmail !== undefined && ownerEmail.trim()) {
-        adminUpdateData.email = ownerEmail.trim().toLowerCase();
       }
 
       const adminUpdate = Object.keys(adminUpdateData).length > 0
@@ -154,7 +155,13 @@ export class PersonalProfileService {
       if (typeof longitude === 'number' && !isNaN(longitude)) {
         salonUpdateData.longitude = longitude;
       }
-      if (googleMapsUrl !== undefined) salonUpdateData.googleMapsUrl = googleMapsUrl.trim();
+      if (googleMapsUrl !== undefined) {
+        const cleanMap = googleMapsUrl.trim();
+        if (cleanMap && !/^https?:\/\//i.test(cleanMap)) {
+          throw new BadRequestException('Google Maps link must start with http:// or https://.');
+        }
+        salonUpdateData.googleMapsUrl = cleanMap || null;
+      }
       if (locationType !== undefined) salonUpdateData.locationType = locationType.trim();
 
       const salonUpdate = Object.keys(salonUpdateData).length > 0

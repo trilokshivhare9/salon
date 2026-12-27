@@ -527,6 +527,10 @@ export class WhatsAppActionHandlerService {
       tz,
     };
 
+    const isQuickKeyword =
+      !isFreeTextInputState &&
+      (normalizedInput === 'quick' || normalizedInput === 'quick book');
+
     // 7. Cross-Salon Active-Booking Front-Door Guard (protects DEDICATED numbers & stale funnel buttons)
     const isNewBookingAttempt =
       [
@@ -543,6 +547,7 @@ export class WhatsAppActionHandlerService {
         'btn_confirm_quick',
         'btn_resume_booking',
       ].includes(input) ||
+      isQuickKeyword ||
       input.startsWith('cat_') ||
       input.startsWith('svc_') ||
       input.startsWith('staff_') ||
@@ -766,7 +771,7 @@ export class WhatsAppActionHandlerService {
     }
 
     // E. Quick Booking Entry & Confirmation
-    if (input === WhatsAppButtonId.QUICK_BOOK) {
+    if (input === WhatsAppButtonId.QUICK_BOOK || isQuickKeyword) {
       return this.quickBookingAction.startQuickBook(ctx);
     }
 

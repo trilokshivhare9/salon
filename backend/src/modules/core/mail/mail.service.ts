@@ -8,6 +8,7 @@ export class MailService {
   private transporter: nodemailer.Transporter | null = null;
   private isConfigured = false;
   private readonly fromAddress: string;
+  private readonly supportEmail: string;
 
   constructor(private configService: ConfigService) {
     const host = this.configService.get<string>('SMTP_HOST') || process.env.SMTP_HOST;
@@ -15,10 +16,14 @@ export class MailService {
     const secure = (this.configService.get<string>('SMTP_SECURE') || process.env.SMTP_SECURE) !== 'false';
     const user = this.configService.get<string>('SMTP_USER') || process.env.SMTP_USER;
     const pass = this.configService.get<string>('SMTP_PASS') || process.env.SMTP_PASS;
+    this.supportEmail =
+      this.configService.get<string>('SUPPORT_EMAIL') ||
+      process.env.SUPPORT_EMAIL ||
+      'support@styleslot.in';
     this.fromAddress =
       this.configService.get<string>('SMTP_FROM') ||
       process.env.SMTP_FROM ||
-      '"Salon Command Security" <security@saloncommand.com>';
+      `"StyleSlot" <${this.supportEmail}>`;
 
     if (user && pass) {
       try {
@@ -43,69 +48,342 @@ export class MailService {
     }
   }
 
-  /**
-   * Dispatches a branded 6-digit OTP email for password reset
-   */
-  async sendPasswordResetOtp(toEmail: string, otp: string, recipientName = 'Salon Owner'): Promise<boolean> {
-    const subject = '🔐 Salon Command - Your Password Reset Code';
-    const html = `
-<!DOCTYPE html>
-<html>
+  private escapeHtml(value: string): string {
+    return String(value ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  private buildStyleSlotEmailShell(params: {
+    subject: string;
+    badge: string;
+    headline: string;
+    subtitle: string;
+    bodyHtml: string;
+    footerRecipient: string;
+  }): string {
+    const { subject, badge, headline, subtitle, bodyHtml, footerRecipient } = params;
+    const safeSubject = this.escapeHtml(subject);
+    const safeBadge = this.escapeHtml(badge);
+    const safeHeadline = this.escapeHtml(headline);
+    const safeSubtitle = this.escapeHtml(subtitle);
+    const safeRecipient = this.escapeHtml(footerRecipient);
+    const safeSupportEmail = this.escapeHtml(this.supportEmail);
+
+    return `<!DOCTYPE html>
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>${subject}</title>
-  <style>
-    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; background-color: #0b0f19; color: #f8fafc; margin: 0; padding: 0; }
-    .wrapper { max-width: 540px; margin: 40px auto; background: #111827; border: 1px solid rgba(255,255,255,0.1); border-radius: 16px; overflow: hidden; box-shadow: 0 20px 40px rgba(0,0,0,0.6); }
-    .header { padding: 32px 32px 24px; text-align: center; background: linear-gradient(180deg, rgba(99,102,241,0.15) 0%, rgba(17,24,39,0) 100%); border-bottom: 1px solid rgba(255,255,255,0.06); }
-    .brand-icon { display: inline-flex; align-items: center; justify-content: center; width: 56px; height: 56px; border-radius: 16px; background: rgba(99,102,241,0.2); border: 1px solid rgba(99,102,241,0.3); font-size: 28px; line-height: 1; margin-bottom: 12px; }
-    .brand-title { font-size: 22px; font-weight: 800; color: #ffffff; letter-spacing: -0.02em; margin: 0; }
-    .brand-subtitle { font-size: 13px; color: #94a3b8; margin: 4px 0 0; }
-    .content { padding: 32px; }
-    .greeting { font-size: 15px; color: #e2e8f0; margin-bottom: 16px; }
-    .otp-card { background: #0b0f19; border: 1px solid rgba(99,102,241,0.35); border-radius: 12px; padding: 24px; text-align: center; margin: 24px 0; }
-    .otp-label { font-size: 12px; text-transform: uppercase; letter-spacing: 0.1em; color: #818cf8; font-weight: 700; margin-bottom: 8px; }
-    .otp-digits { font-family: 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, Courier, monospace; font-size: 36px; font-weight: 900; letter-spacing: 0.25em; color: #ffffff; text-shadow: 0 0 20px rgba(99,102,241,0.5); }
-    .info-list { font-size: 13px; color: #94a3b8; line-height: 1.6; margin: 20px 0; }
-    .info-list li { margin-bottom: 6px; }
-    .footer { padding: 24px 32px; text-align: center; font-size: 12px; color: #64748b; border-top: 1px solid rgba(255,255,255,0.06); background: rgba(0,0,0,0.2); }
-  </style>
+  <title>${safeSubject}</title>
 </head>
-<body>
-  <div class="wrapper">
-    <div class="header">
-      <div class="brand-icon">✂️</div>
-      <h1 class="brand-title">Salon Command</h1>
-      <p class="brand-subtitle">Store Operations & Platform Security</p>
-    </div>
-    <div class="content">
-      <div class="greeting">Hi <strong>${recipientName}</strong>,</div>
-      <p style="font-size: 14px; color: #cbd5e1; line-height: 1.6; margin: 0;">
-        We received a request to reset your password for your Salon Command Operations account. Use the verification code below to complete your reset:
-      </p>
-
-      <div class="otp-card">
-        <div class="otp-label">One-Time Verification Code</div>
-        <div class="otp-digits">${otp}</div>
-      </div>
-
-      <ul class="info-list">
-        <li>⏱️ <strong>Valid for 10 minutes:</strong> For security, this code expires in 10 minutes.</li>
-        <li>🔒 <strong>Keep it private:</strong> Salon Command staff will never ask you for this code.</li>
-        <li>🛡️ <strong>Didn't request this?</strong> If you didn't request a password reset, you can safely ignore this email. Your existing password remains secure.</li>
-      </ul>
-    </div>
-    <div class="footer">
-      This is an automated security notification sent to ${toEmail}.<br>
-      © ${new Date().getFullYear()} Salon Command Operations. All rights reserved.
-    </div>
-  </div>
+<body style="margin:0;padding:0;background-color:#F8FAFC;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#0F172A;">
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color:#F8FAFC;padding:28px 14px;">
+    <tr>
+      <td align="center">
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:560px;background-color:#FFFFFF;border:1px solid #E2E8F0;border-radius:18px;overflow:hidden;box-shadow:0 10px 30px rgba(15,23,42,0.06);">
+          <tr>
+            <td style="background:linear-gradient(135deg,#109648 0%,#0B7A3B 100%);padding:26px 28px 22px;text-align:center;">
+              <div style="display:inline-block;padding:5px 14px;border-radius:999px;background-color:rgba(255,255,255,0.16);border:1px solid rgba(255,255,255,0.28);color:#FFFFFF;font-size:11px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;margin-bottom:12px;">
+                ${safeBadge}
+              </div>
+              <div style="font-size:24px;font-weight:900;letter-spacing:-0.02em;color:#FFFFFF;margin:0;">
+                StyleSlot
+              </div>
+              <h1 style="margin:8px 0 4px;font-size:19px;font-weight:800;color:#FFFFFF;line-height:1.3;">
+                ${safeHeadline}
+              </h1>
+              <p style="margin:0;font-size:13px;color:rgba(255,255,255,0.88);">
+                ${safeSubtitle}
+              </p>
+            </td>
+          </tr>
+          <tr>
+            <td style="padding:26px 28px 24px;">
+              ${bodyHtml}
+            </td>
+          </tr>
+          <tr>
+            <td style="background-color:#F8FAFC;border-top:1px solid #E2E8F0;padding:18px 28px;text-align:center;font-size:12px;line-height:1.6;color:#64748B;">
+              Need setup help? WhatsApp or Call <strong style="color:#0F172A;">+91 77470 32315</strong> &bull;
+              <a href="mailto:${safeSupportEmail}" style="color:#109648;text-decoration:none;font-weight:600;">${safeSupportEmail}</a><br>
+              Sent privately to ${safeRecipient} &bull; &copy; ${new Date().getFullYear()} StyleSlot Technologies (<a href="https://styleslot.in" style="color:#109648;text-decoration:none;">styleslot.in</a>)
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
 </body>
-</html>
+</html>`;
+  }
+
+  private buildOtpCardHtml(otp: string, label: string): string {
+    const safeOtp = this.escapeHtml(otp);
+    const safeLabel = this.escapeHtml(label);
+    return `
+      <div style="background-color:#ECFDF5;border:1.5px solid #109648;border-radius:14px;padding:22px 16px;text-align:center;margin:20px 0;">
+        <div style="font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:0.1em;color:#0B7A3B;margin-bottom:8px;">
+          ${safeLabel}
+        </div>
+        <div style="font-family:'SFMono-Regular',Consolas,'Liberation Mono',Menlo,monospace;font-size:34px;font-weight:900;letter-spacing:0.26em;color:#0F172A;">
+          ${safeOtp}
+        </div>
+      </div>
+    `;
+  }
+
+  /**
+   * Dispatches a 6-digit OTP email to verify salon owner's email during public registration.
+   */
+  async sendRegistrationEmailOtp(
+    toEmail: string,
+    otp: string,
+    recipientName = 'Salon Owner',
+  ): Promise<boolean> {
+    const subject = `Verify your email for StyleSlot — OTP: ${otp}`;
+    const safeOwner = this.escapeHtml(recipientName || 'Salon Owner');
+    const bodyHtml = `
+      <p style="margin:0 0 14px;font-size:15px;color:#0F172A;">Hi <strong>${safeOwner}</strong>,</p>
+      <p style="margin:0;font-size:14px;line-height:1.6;color:#334155;">
+        Enter this 6-digit verification code on the StyleSlot registration page to confirm your owner email address:
+      </p>
+      ${this.buildOtpCardHtml(otp, 'Email Verification Code')}
+      <ul style="margin:16px 0 0;padding-left:18px;font-size:13px;line-height:1.7;color:#475569;">
+        <li><strong>Valid for 10 minutes:</strong> Use this code right away to unlock registration.</li>
+        <li><strong>Your verified login ID:</strong> You will use this email to sign in and reset passwords.</li>
+        <li><strong>Didn&apos;t try to register?</strong> You can safely ignore this email.</li>
+      </ul>
     `;
 
-    // Console dispatch log for developer visibility & testing
+    const html = this.buildStyleSlotEmailShell({
+      subject,
+      badge: 'Email Verification',
+      headline: 'Confirm your email address',
+      subtitle: 'One quick step before creating your salon workspace',
+      bodyHtml,
+      footerRecipient: toEmail,
+    });
+
+    this.logger.log(`
+================================================================================
+📧 [MailService] DISPATCHING REGISTRATION VERIFICATION OTP
+To: ${toEmail} (${recipientName})
+OTP CODE: [ ${otp} ]
+Expires In: 10 minutes
+================================================================================
+    `);
+
+    const isProduction =
+      this.configService.get<string>('NODE_ENV') === 'production' ||
+      process.env.NODE_ENV === 'production';
+
+    if (!this.isConfigured || !this.transporter) {
+      if (isProduction) {
+        throw new ServiceUnavailableException(
+          'Email verification service is not configured on the server.',
+        );
+      }
+      return true;
+    }
+
+    try {
+      await this.transporter.sendMail({
+        from: this.fromAddress,
+        to: toEmail,
+        subject,
+        html,
+        text: `Your StyleSlot registration email verification code is: ${otp}. Valid for 10 minutes. Do not share it with anyone.`,
+      });
+      this.logger.log(`[MailService] Sent registration verification OTP to: ${toEmail}`);
+      return true;
+    } catch (err: any) {
+      this.logger.error(`[MailService] Failed to send registration OTP to ${toEmail}: ${err.message}`);
+      if (isProduction) {
+        throw new ServiceUnavailableException(
+          `Failed to send verification email: ${err.message}`,
+        );
+      }
+      return true;
+    }
+  }
+
+  /**
+   * Sends a branded StyleSlot welcome email after successful self-registration.
+   */
+  async sendSalonWelcomeEmail(params: {
+    toEmail: string;
+    ownerName: string;
+    salonName: string;
+    salonCode: string;
+    slug: string;
+    phone: string;
+    whatsappMode?: string;
+    portalLoginUrl?: string;
+    bookingUrl?: string;
+  }): Promise<{ sent: boolean; recipient: string; reason?: string }> {
+    const isProduction =
+      this.configService.get<string>('NODE_ENV') === 'production' ||
+      process.env.NODE_ENV === 'production';
+
+    const portalBase =
+      this.configService.get<string>('SALON_ADMIN_URL') ||
+      this.configService.get<string>('salonAdminUrl') ||
+      this.configService.get<string>('FRONTEND_URL') ||
+      (isProduction ? 'https://app.styleslot.in' : 'http://localhost:8082');
+    const bookingBase =
+      this.configService.get<string>('PUBLIC_BOOKING_URL') ||
+      this.configService.get<string>('publicBookingUrl') ||
+      this.configService.get<string>('FRONTEND_URL') ||
+      (isProduction ? 'https://book.styleslot.in' : 'http://localhost:8085');
+    const cleanBase = portalBase.replace(/\/+$/, '');
+    const cleanBookingBase = bookingBase.replace(/\/+$/, '');
+    const loginUrl = params.portalLoginUrl || `${cleanBase}/login`;
+    const bookingUrl = params.bookingUrl || `${cleanBookingBase}/#book/${params.slug}`;
+
+    const subject = `Welcome to StyleSlot — ${params.salonName} is ready!`;
+    const safeOwner = this.escapeHtml(params.ownerName || 'Salon Owner');
+    const safeSalon = this.escapeHtml(params.salonName);
+    const safeCode = this.escapeHtml(params.salonCode);
+    const safeEmail = this.escapeHtml(params.toEmail);
+    const safePhone = this.escapeHtml(params.phone);
+    const safeLoginUrl = this.escapeHtml(loginUrl);
+    const safeBookingUrl = this.escapeHtml(bookingUrl);
+
+    const bodyHtml = `
+      <p style="margin:0 0 14px;font-size:15px;color:#0F172A;">Hi <strong>${safeOwner}</strong>,</p>
+      <p style="margin:0 0 18px;font-size:14px;line-height:1.6;color:#334155;">
+        Congratulations! Your workspace for <strong>${safeSalon}</strong> has been created on StyleSlot. Here are your workspace details:
+      </p>
+
+      <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color:#F8FAFC;border:1px solid #E2E8F0;border-radius:14px;margin-bottom:20px;">
+        <tr>
+          <td style="padding:12px 16px;border-bottom:1px solid #E2E8F0;font-size:13px;color:#64748B;">Salon Name</td>
+          <td align="right" style="padding:12px 16px;border-bottom:1px solid #E2E8F0;font-size:13px;font-weight:700;color:#0F172A;">${safeSalon}</td>
+        </tr>
+        <tr>
+          <td style="padding:12px 16px;border-bottom:1px solid #E2E8F0;font-size:13px;color:#64748B;">WhatsApp Salon Code</td>
+          <td align="right" style="padding:12px 16px;border-bottom:1px solid #E2E8F0;">
+            <span style="display:inline-block;padding:3px 10px;border-radius:8px;background-color:#ECFDF5;border:1px solid #A7F3D0;font-family:monospace;font-size:13px;font-weight:800;color:#0B7A3B;">#${safeCode}</span>
+          </td>
+        </tr>
+        <tr>
+          <td style="padding:12px 16px;border-bottom:1px solid #E2E8F0;font-size:13px;color:#64748B;">Verified Login Email</td>
+          <td align="right" style="padding:12px 16px;border-bottom:1px solid #E2E8F0;font-size:13px;font-weight:700;color:#0F172A;">${safeEmail}</td>
+        </tr>
+        <tr>
+          <td style="padding:12px 16px;border-bottom:1px solid #E2E8F0;font-size:13px;color:#64748B;">Salon Mobile</td>
+          <td align="right" style="padding:12px 16px;border-bottom:1px solid #E2E8F0;font-size:13px;font-weight:600;color:#334155;">${safePhone}</td>
+        </tr>
+        <tr>
+          <td style="padding:12px 16px;font-size:13px;color:#64748B;">Booking Page</td>
+          <td align="right" style="padding:12px 16px;font-size:12px;font-weight:600;">
+            <a href="${safeBookingUrl}" style="color:#109648;text-decoration:none;word-break:break-all;">${safeBookingUrl}</a>
+          </td>
+        </tr>
+      </table>
+
+      <div style="text-align:center;margin:22px 0;">
+        <a href="${safeLoginUrl}" style="display:inline-block;padding:13px 28px;background-color:#109648;color:#FFFFFF;text-decoration:none;border-radius:12px;font-size:14px;font-weight:800;">
+          Open Salon Admin Portal &rarr;
+        </a>
+      </div>
+
+      <div style="background-color:#ECFDF5;border:1px solid #A7F3D0;border-radius:12px;padding:14px 16px;font-size:13px;line-height:1.6;color:#065F46;">
+        <strong>2 quick steps to go LIVE on WhatsApp:</strong><br>
+        1. Add your services (or upload a rate-card photo with <strong>AI Menu Scanner</strong>).<br>
+        2. Add at least 1 active stylist &mdash; your salon switches <strong>LIVE</strong> automatically.
+      </div>
+    `;
+
+    const html = this.buildStyleSlotEmailShell({
+      subject,
+      badge: 'Workspace Created',
+      headline: `Welcome to StyleSlot, ${params.salonName}`,
+      subtitle: 'Zero-commission WhatsApp booking & live chair desk',
+      bodyHtml,
+      footerRecipient: params.toEmail,
+    });
+
+    const text = [
+      `Welcome to StyleSlot, ${params.ownerName}!`,
+      ``,
+      `Your salon "${params.salonName}" is registered.`,
+      `WhatsApp Salon Code: #${params.salonCode}`,
+      `Verified Login Email: ${params.toEmail}`,
+      `Salon Mobile: ${params.phone}`,
+      `Salon Admin Login: ${loginUrl}`,
+      `Customer Booking Page: ${bookingUrl}`,
+      ``,
+      `Next 2 steps to go LIVE:`,
+      `1. Add your services (or scan a rate-card photo).`,
+      `2. Add at least 1 active stylist.`,
+    ].join('\n');
+
+    this.logger.log(`
+================================================================================
+🎉 [MailService] DISPATCHING WELCOME EMAIL
+To: ${params.toEmail} | Salon: ${params.salonName} (#${params.salonCode})
+Login: ${loginUrl}
+================================================================================
+    `);
+
+    if (!this.isConfigured || !this.transporter) {
+      return { sent: false, recipient: params.toEmail, reason: 'SMTP not configured' };
+    }
+
+    try {
+      await this.transporter.sendMail({
+        from: this.fromAddress,
+        to: params.toEmail,
+        subject,
+        html,
+        text,
+      });
+      this.logger.log(`[MailService] Sent welcome email for "${params.salonName}" to ${params.toEmail}`);
+      return { sent: true, recipient: params.toEmail };
+    } catch (err: any) {
+      this.logger.warn(`[MailService] Failed to send welcome email to ${params.toEmail}: ${err.message}`);
+      return { sent: false, recipient: params.toEmail, reason: err?.message || 'SMTP send failed' };
+    }
+  }
+
+  /**
+   * Dispatches a branded 6-digit StyleSlot OTP email for password reset.
+   */
+  async sendPasswordResetOtp(
+    toEmail: string,
+    otp: string,
+    recipientName = 'Salon Owner',
+  ): Promise<boolean> {
+    const subject = `Reset your StyleSlot password — Code: ${otp}`;
+    const safeOwner = this.escapeHtml(recipientName || 'Salon Owner');
+
+    const bodyHtml = `
+      <p style="margin:0 0 14px;font-size:15px;color:#0F172A;">Hi <strong>${safeOwner}</strong>,</p>
+      <p style="margin:0;font-size:14px;line-height:1.6;color:#334155;">
+        We received a request to reset the password for your StyleSlot salon account. Enter this 6-digit code to set a new password:
+      </p>
+      ${this.buildOtpCardHtml(otp, 'Password Reset Code')}
+      <ul style="margin:16px 0 0;padding-left:18px;font-size:13px;line-height:1.7;color:#475569;">
+        <li><strong>Valid for 10 minutes:</strong> For security, this code expires automatically.</li>
+        <li><strong>Keep it private:</strong> StyleSlot support will never ask you for this code.</li>
+        <li><strong>Didn&apos;t request this?</strong> Ignore this email — your existing password stays safe.</li>
+      </ul>
+    `;
+
+    const html = this.buildStyleSlotEmailShell({
+      subject,
+      badge: 'Account Security',
+      headline: 'Reset your password',
+      subtitle: 'Use the 6-digit verification code below',
+      bodyHtml,
+      footerRecipient: toEmail,
+    });
+
     this.logger.log(`
 ================================================================================
 📧 [MailService] DISPATCHING PASSWORD RESET CODE
@@ -125,7 +403,6 @@ Expires In: 10 minutes
           'Email delivery service is not configured on the production server. Please configure SMTP credentials (SMTP_USER and SMTP_PASS) in production server environment (.env).',
         );
       }
-      // In local dev fallback mode, return true after logging
       return true;
     }
 
@@ -135,7 +412,7 @@ Expires In: 10 minutes
         to: toEmail,
         subject,
         html,
-        text: `Your Salon Command password reset code is: ${otp}. This code is valid for 10 minutes. Do not share it with anyone.`,
+        text: `Your StyleSlot password reset code is: ${otp}. This code is valid for 10 minutes. Do not share it with anyone.`,
       });
       this.logger.log(`[MailService] Successfully sent password reset email to: ${toEmail}`);
       return true;
@@ -146,22 +423,12 @@ Expires In: 10 minutes
           `Failed to dispatch verification email: ${err.message}. Please check your SMTP settings on the production server (.env).`,
         );
       }
-      // In local dev fallback, don't crash the request
       return true;
     }
   }
 
-  private escapeHtml(value: string): string {
-    return String(value ?? '')
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;')
-      .replace(/'/g, '&#39;');
-  }
-
   /**
-   * Sends new salon owner credentials securely by email (never via customer WhatsApp bot).
+   * Sends new salon owner credentials securely by email (Super Admin provisioned salons).
    */
   async sendSalonOnboardingCredentials(params: {
     toEmail: string;
@@ -186,7 +453,7 @@ Expires In: 10 minutes
       whatsappBookingUrl,
     } = params;
 
-    const subject = `🎉 Welcome to StyleSlot - Owner Credentials for ${salonName}`;
+    const subject = `Welcome to StyleSlot — Owner Credentials for ${salonName}`;
     const safeOwner = this.escapeHtml(ownerName || 'Salon Owner');
     const safeSalon = this.escapeHtml(salonName);
     const safeCode = this.escapeHtml(salonCode);
@@ -197,80 +464,59 @@ Expires In: 10 minutes
     const safePortalUrl = this.escapeHtml(portalUrl);
     const safeBookingUrl = whatsappBookingUrl ? this.escapeHtml(whatsappBookingUrl) : '';
 
-    const html = `
-<!DOCTYPE html>
-<html>
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>${this.escapeHtml(subject)}</title>
-  <style>
-    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; background-color: #0b0f19; color: #f8fafc; margin: 0; padding: 0; }
-    .wrapper { max-width: 560px; margin: 32px auto; background: #111827; border: 1px solid rgba(255,255,255,0.1); border-radius: 16px; overflow: hidden; box-shadow: 0 20px 40px rgba(0,0,0,0.6); }
-    .header { padding: 28px 28px 20px; text-align: center; background: linear-gradient(180deg, rgba(236,72,153,0.16) 0%, rgba(17,24,39,0) 100%); border-bottom: 1px solid rgba(255,255,255,0.06); }
-    .brand-title { font-size: 22px; font-weight: 800; color: #ffffff; margin: 0; }
-    .brand-subtitle { font-size: 13px; color: #94a3b8; margin: 6px 0 0; }
-    .content { padding: 26px 28px; }
-    .cred-card { background: #0b0f19; border: 1px solid rgba(168,85,247,0.35); border-radius: 12px; padding: 18px 20px; margin: 18px 0; }
-    .cred-row { padding: 8px 0; border-bottom: 1px solid rgba(255,255,255,0.06); font-size: 14px; }
-    .cred-row:last-child { border-bottom: none; }
-    .cred-label { color: #94a3b8; font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; display: block; margin-bottom: 2px; }
-    .cred-val { color: #ffffff; font-weight: 700; font-family: 'SFMono-Regular', Consolas, monospace; word-break: break-all; }
-    .cta-btn { display: inline-block; padding: 12px 22px; background: #ec4899; color: #ffffff !important; text-decoration: none; border-radius: 10px; font-weight: 700; font-size: 14px; margin-top: 8px; }
-    .footer { padding: 18px 28px; text-align: center; font-size: 12px; color: #64748b; border-top: 1px solid rgba(255,255,255,0.06); background: rgba(0,0,0,0.2); }
-  </style>
-</head>
-<body>
-  <div class="wrapper">
-    <div class="header">
-      <h1 class="brand-title">Welcome to StyleSlot</h1>
-      <p class="brand-subtitle">Partner Portal Credentials for ${safeSalon}</p>
-    </div>
-    <div class="content">
-      <p style="font-size: 15px; color: #e2e8f0; margin-top: 0;">Hi <strong>${safeOwner}</strong>,</p>
-      <p style="font-size: 14px; color: #cbd5e1; line-height: 1.6;">
-        Your salon <strong>${safeSalon}</strong> has been registered in Setup Mode. Sign in to the Salon Admin Portal using the credentials below to add your stylists, services, and activate live bookings.
+    const bodyHtml = `
+      <p style="margin:0 0 14px;font-size:15px;color:#0F172A;">Hi <strong>${safeOwner}</strong>,</p>
+      <p style="margin:0 0 18px;font-size:14px;line-height:1.6;color:#334155;">
+        Your salon <strong>${safeSalon}</strong> has been created on StyleSlot. Sign in with your verified login email and temporary password below:
       </p>
 
-      <div class="cred-card">
-        <div class="cred-row">
-          <span class="cred-label">Salon Code (${safeMode})</span>
-          <span class="cred-val" style="color: #e9d5ff;">${safeCode}</span>
-        </div>
-        <div class="cred-row">
-          <span class="cred-label">Login Email / Mobile</span>
-          <span class="cred-val">${safeEmail} &bull; ${safeMobile}</span>
-        </div>
-        <div class="cred-row">
-          <span class="cred-label">Temporary Password</span>
-          <span class="cred-val" style="color: #34d399;">${safePassword}</span>
-        </div>
-        <div class="cred-row">
-          <span class="cred-label">Salon Admin Portal</span>
-          <a href="${safePortalUrl}" style="color: #a78bfa; word-break: break-all;">${safePortalUrl}</a>
-        </div>
+      <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color:#F8FAFC;border:1px solid #E2E8F0;border-radius:14px;margin-bottom:20px;">
+        <tr>
+          <td style="padding:12px 16px;border-bottom:1px solid #E2E8F0;font-size:13px;color:#64748B;">Salon Code (${safeMode})</td>
+          <td align="right" style="padding:12px 16px;border-bottom:1px solid #E2E8F0;">
+            <span style="display:inline-block;padding:3px 10px;border-radius:8px;background-color:#ECFDF5;border:1px solid #A7F3D0;font-family:monospace;font-size:13px;font-weight:800;color:#0B7A3B;">#${safeCode}</span>
+          </td>
+        </tr>
+        <tr>
+          <td style="padding:12px 16px;border-bottom:1px solid #E2E8F0;font-size:13px;color:#64748B;">Login Email</td>
+          <td align="right" style="padding:12px 16px;border-bottom:1px solid #E2E8F0;font-size:13px;font-weight:700;color:#0F172A;">${safeEmail}</td>
+        </tr>
+        <tr>
+          <td style="padding:12px 16px;border-bottom:1px solid #E2E8F0;font-size:13px;color:#64748B;">Salon Mobile</td>
+          <td align="right" style="padding:12px 16px;border-bottom:1px solid #E2E8F0;font-size:13px;font-weight:600;color:#334155;">${safeMobile}</td>
+        </tr>
+        <tr>
+          <td style="padding:12px 16px;${safeBookingUrl ? 'border-bottom:1px solid #E2E8F0;' : ''}font-size:13px;color:#64748B;">Temporary Password</td>
+          <td align="right" style="padding:12px 16px;${safeBookingUrl ? 'border-bottom:1px solid #E2E8F0;' : ''}font-family:monospace;font-size:13px;font-weight:800;color:#109648;">${safePassword}</td>
+        </tr>
         ${safeBookingUrl ? `
-        <div class="cred-row">
-          <span class="cred-label">Customer WhatsApp Booking Link</span>
-          <a href="${safeBookingUrl}" style="color: #34d399; word-break: break-all;">${safeBookingUrl}</a>
-        </div>` : ''}
+        <tr>
+          <td style="padding:12px 16px;font-size:13px;color:#64748B;">Customer Booking Link</td>
+          <td align="right" style="padding:12px 16px;font-size:12px;font-weight:600;">
+            <a href="${safeBookingUrl}" style="color:#109648;text-decoration:none;word-break:break-all;">${safeBookingUrl}</a>
+          </td>
+        </tr>` : ''}
+      </table>
+
+      <div style="text-align:center;margin:20px 0;">
+        <a href="${safePortalUrl}" style="display:inline-block;padding:13px 28px;background-color:#109648;color:#FFFFFF;text-decoration:none;border-radius:12px;font-size:14px;font-weight:800;">
+          Open Salon Admin Portal &rarr;
+        </a>
       </div>
 
-      <div style="text-align: center;">
-        <a href="${safePortalUrl}" class="cta-btn">Open Salon Admin Portal</a>
-      </div>
-
-      <p style="font-size: 12px; color: #94a3b8; margin-top: 20px; line-height: 1.5;">
-        For security, please change your password after signing in. Your customers book via WhatsApp using your Salon Code or Booking QR link — owner credentials are never sent on the customer booking bot.
+      <p style="margin:0;font-size:12px;line-height:1.6;color:#64748B;">
+        For security, please update your password after signing in via <strong>Store &amp; Settings &rarr; Security</strong>.
       </p>
-    </div>
-    <div class="footer">
-      Sent privately to ${safeEmail} &bull; &copy; ${new Date().getFullYear()} StyleSlot
-    </div>
-  </div>
-</body>
-</html>
     `;
+
+    const html = this.buildStyleSlotEmailShell({
+      subject,
+      badge: 'Partner Workspace',
+      headline: `Welcome to StyleSlot`,
+      subtitle: `Partner credentials for ${salonName}`,
+      bodyHtml,
+      footerRecipient: toEmail,
+    });
 
     const text = [
       `Welcome to StyleSlot!`,
@@ -278,12 +524,12 @@ Expires In: 10 minutes
       `Your salon "${salonName}" has been registered.`,
       `Salon Code (${whatsappMode || 'SHARED'}): ${salonCode}`,
       `Login Email: ${toEmail}`,
-      `Login Mobile: ${loginMobile}`,
+      `Salon Mobile: ${loginMobile}`,
       `Temporary Password: ${password}`,
       `Portal URL: ${portalUrl}`,
       whatsappBookingUrl ? `Customer Booking Link: ${whatsappBookingUrl}` : '',
       ``,
-      `Please sign in to add stylists and services, then change your password.`,
+      `Please sign in with your email to add stylists and services, then change your password.`,
     ]
       .filter(Boolean)
       .join('\n');

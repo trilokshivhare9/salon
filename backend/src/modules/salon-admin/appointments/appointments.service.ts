@@ -22,6 +22,7 @@ import {
   CreateAppointmentDto,
   UpdateAppointmentStatusDto,
   RescheduleAppointmentDto,
+  ReassignStylistDto,
   CancelBookingContext,
   CancelBookingResult,
 } from './dto/create-appointment.dto';
@@ -46,6 +47,7 @@ export { VALID_STATUS_TRANSITIONS };
 
 export interface InternalCreateAppointmentOptions {
   initialStatus?: AppointmentStatus;
+  candidateStepMinutes?: number;
 }
 
 @Injectable()
@@ -130,7 +132,12 @@ export class AppointmentsService {
 
   private getAddonService(): AppointmentAddonService {
     if (!this.addonService) {
-      this.addonService = new AppointmentAddonService(this.prisma);
+      this.ensureInitializedServices();
+      this.addonService = new AppointmentAddonService(
+        this.prisma,
+        this.getModifierService(),
+        this.eventsService,
+      );
     }
     return this.addonService;
   }
@@ -299,8 +306,18 @@ export class AppointmentsService {
     return this.getStatusService().proposeAdminReschedule(salonId, appointmentId, newStartAt, newEndAt, adminId, proposedStylistId);
   }
 
-  async addServiceToAppointment(salonId: string, appointmentId: string, serviceId: string) {
-    return this.getAddonService().addServiceToAppointment(salonId, appointmentId, serviceId);
+  async addServiceToAppointment(
+    salonId: string,
+    appointmentId: string,
+    serviceId: string,
+    options?: { throwOnConflict?: boolean },
+  ) {
+    return this.getAddonService().addServiceToAppointment(
+      salonId,
+      appointmentId,
+      serviceId,
+      options,
+    );
   }
 
   async getEligibleAddons(salonId: string, appointmentId: string) {
@@ -328,6 +345,21 @@ export class AppointmentsService {
     adminId?: string,
   ) {
     return this.getRescheduleService().rescheduleAppointment(salonId, appointmentId, dto, adminId, this);
+  }
+
+  async reassignStylist(
+    salonId: string,
+    appointmentId: string,
+    dto: ReassignStylistDto,
+    adminId?: string,
+  ) {
+    return this.getRescheduleService().reassignStylist(
+      salonId,
+      appointmentId,
+      dto.stylistId,
+      adminId,
+      dto.reason,
+    );
   }
 
   async autoDeclineExpiredQuickBookings(salonId: string) {

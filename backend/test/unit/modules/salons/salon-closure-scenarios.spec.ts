@@ -198,6 +198,10 @@ describe('Human-like Scenario Test Suite: Salon Closures & Emergency Holiday Man
           createdByAdminId: mockAdminId,
         }),
       });
+      const createOrder = mockPrismaService.salonClosure.create.mock.invocationCallOrder[0];
+      const conflictOrder =
+        mockAppointmentsService.resolveScheduleConflicts.mock.invocationCallOrder[0];
+      expect(createOrder).toBeLessThan(conflictOrder);
       expect(mockAppointmentsService.emitSalonEvent).toHaveBeenCalledWith(
         mockSalonId,
         'STATUS_UPDATED',
@@ -208,15 +212,17 @@ describe('Human-like Scenario Test Suite: Salon Closures & Emergency Holiday Man
     it('S1.2: AvailabilityService should intercept holiday date and return STORE_CLOSED with zero slots', async () => {
       const holidayDateStr = DateTime.now().setZone('Asia/Kolkata').plus({ days: 10 }).toISODate()!;
 
-      mockPrismaService.salonClosure.findFirst.mockResolvedValue({
-        id: 'closure-diwali-101',
-        salonId: mockSalonId,
-        closureType: SalonClosureType.FESTIVAL,
-        startDate: new Date(holidayDateStr + 'T00:00:00.000Z'),
-        endDate: new Date(holidayDateStr + 'T23:59:59.999Z'),
-        isPartialDay: false,
-        reason: 'Diwali Festival Holidays',
-      });
+      mockPrismaService.salonClosure.findMany.mockResolvedValueOnce([
+        {
+          id: 'closure-diwali-101',
+          salonId: mockSalonId,
+          closureType: SalonClosureType.FESTIVAL,
+          startDate: new Date(holidayDateStr + 'T00:00:00.000Z'),
+          endDate: new Date(holidayDateStr + 'T23:59:59.999Z'),
+          isPartialDay: false,
+          reason: 'Diwali Festival Holidays',
+        },
+      ]);
 
       const availability = await availabilityService.getAvailableSlots(
         mockSalonId,

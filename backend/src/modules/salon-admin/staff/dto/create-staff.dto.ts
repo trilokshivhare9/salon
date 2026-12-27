@@ -8,7 +8,7 @@ import {
   IsString,
   ValidateNested,
 } from 'class-validator';
-import { Type } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 import { DayOfWeek } from '@prisma/client';
 
 export class CreateStaffDto {
@@ -28,6 +28,10 @@ export class CreateStaffDto {
   @IsOptional()
   profileImageUrl?: string;
 
+  @IsString()
+  @IsOptional()
+  bio?: string;
+
   @IsArray()
   @IsString({ each: true })
   @IsOptional()
@@ -39,21 +43,32 @@ export class CreateStaffDto {
 }
 
 export class UpdateStaffDto {
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
   @IsString()
   @IsOptional()
   name?: string;
 
+  @Transform(({ value }) =>
+    typeof value === 'string' && value.trim() === '' ? null : typeof value === 'string' ? value.trim() : value,
+  )
   @IsString()
   @IsOptional()
-  phone?: string;
+  phone?: string | null;
 
+  @Transform(({ value }) =>
+    typeof value === 'string' && value.trim() === '' ? null : typeof value === 'string' ? value.trim() : value,
+  )
   @IsEmail()
   @IsOptional()
-  email?: string;
+  email?: string | null;
 
   @IsString()
   @IsOptional()
   profileImageUrl?: string;
+
+  @IsString()
+  @IsOptional()
+  bio?: string;
 
   @IsBoolean()
   @IsOptional()

@@ -575,6 +575,80 @@ export class RescheduleService {
     return false;
   }
 
+  async reassignStylist(
+    salonId: string,
+    appointmentId: string,
+    stylistId: string,
+    adminId?: string,
+    reason?: string,
+  ) {
+    const appointment = await this.getAppointmentById(salonId, appointmentId);
+
+    if (
+      ([
+        AppointmentStatus.COMPLETED,
+        AppointmentStatus.CANCELLED,
+        AppointmentStatus.REJECTED,
+      ] as AppointmentStatus[]).includes(appointment.status)
+    ) {
+      throw new BadRequestException(
+        `Cannot reassign specialist on a ${appointment.status} booking.`,
+      );
+    }
+
+    const targetStylist = await this.prisma.stylist.findFirst({
+      where: { id: stylistId, salonId, status: StylistStatus.ACTIVE },
+    });
+    if (!targetStylist) {
+      throw new NotFoundException('Selected specialist not found or inactive.');
+    }
+
+    if (appointment.stylistId === targetStylist.id) {
+      return formatAppointment(appointment);
+    }
+
+    const conflict = await this.prisma.appointment.findFirst({
+      where: {
+        salonId,
+        stylistId: targetStylist.id,
+        id: { not: appointmentId },
+        status: {
+          in: [
+            AppointmentStatus.BOOKED,
+            AppointmentStatus.CONFIRMED,
+            AppointmentStatus.ON_THE_WAY,
+            AppointmentStatus.CHECKED_IN,
+            AppointmentStatus.SEATED_IN_CHAIR,
+          ],
+        },
+        AND: [
+          { startAt: { lt: appointment.endAt } },
+          { endAt: { gt: appointment.startAt } },
+        ],
+      },
+      include: { salonUser: { include: { user: true } } },
+    });
+
+    if (conflict) {
+      const clientName = conflict.salonUser?.user?.name || 'another client';
+      throw new ConflictException(
+        `${targetStylist.name} already has a booking with ${clientName} during this time slot.`,
+      );
+    }
+
+    const noteSuffix = reason ? ` [Specialist changed to ${targetStylist.name}: ${reason}]` : '';
+    return this.modifierService.modifyStatus(salonId, appointmentId, {
+      status: appointment.status,
+      stylistId: targetStylist.id,
+      skipTransitionValidation: true,
+      adminId,
+      existingAppointment: appointment,
+      notes: noteSuffix
+        ? `${appointment.notes || ''}${noteSuffix}`.trim()
+        : appointment.notes ?? undefined,
+    });
+  }
+
   async getAppointmentById(salonId: string, id: string) {
     const appointment = await this.prisma.appointment.findFirst({
       where: { id, salonId },

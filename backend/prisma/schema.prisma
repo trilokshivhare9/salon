@@ -309,7 +309,9 @@ model Salon {
   conversations        Conversation[]
   whatsappAccount      WhatsAppAccount?
   whatsappLogs         WhatsAppLog[]
+  webSessions          WhatsAppWebSession[]
   notifications        Notification[]
+  notificationState    SalonNotificationState?
   auditLogs            AuditLog[]
   errorLogs            ErrorLog[]
   stylistAbsences      StylistAbsence[]
@@ -391,6 +393,7 @@ model Stylist {
   name                 String
   phone                String?
   email                String?
+  bio                  String?
   profileImageUrl      String?       @map("profile_image_url")
   status               StylistStatus @default(ACTIVE)
   
@@ -762,6 +765,20 @@ model Notification {
   @@map("notifications")
 }
 
+model SalonNotificationState {
+  id                String    @id @default(uuid())
+  salonId           String    @unique @map("salon_id")
+  lastReadAt        DateTime? @map("last_read_at") @db.Timestamptz
+  clearedBeforeAt   DateTime? @map("cleared_before_at") @db.Timestamptz
+  readAlertKeys     Json      @default("[]") @map("read_alert_keys")
+  dismissedWaLogIds Json      @default("[]") @map("dismissed_wa_log_ids")
+  updatedAt         DateTime  @updatedAt @map("updated_at")
+
+  salon Salon @relation(fields: [salonId], references: [id], onDelete: Cascade)
+
+  @@map("salon_notification_states")
+}
+
 // -----------------------------------------------------------------------------
 // 9. AUDIT LOGGING
 // -----------------------------------------------------------------------------
@@ -914,6 +931,43 @@ model SalonClosure {
 
   @@index([salonId, startDate, endDate])
   @@map("salon_closures")
+}
+
+// -----------------------------------------------------------------------------
+// WHATSAPP WEB-FLOW BOOKING SESSIONS (Hardened Short-Token Store)
+// -----------------------------------------------------------------------------
+enum WhatsAppWebSessionStatus {
+  ACTIVE
+  CONSUMED
+  REVOKED
+  EXPIRED
+}
+
+model WhatsAppWebSession {
+  id             String                   @id @default(uuid())
+  tokenHash      String                   @unique @map("token_hash")
+  salonId        String                   @map("salon_id")
+  salonSlug      String                   @map("salon_slug")
+  customerPhone  String                   @map("customer_phone")
+  phoneNumberId  String?                  @map("phone_number_id")
+  conversationId String                   @map("conversation_id")
+  intent         String                   @default("BOOK")
+  metadataJson   Json?                    @map("metadata_json")
+  status         WhatsAppWebSessionStatus @default(ACTIVE)
+  appointmentId  String?                  @map("appointment_id")
+  receiptJson    Json?                    @map("receipt_json")
+  expiresAt      DateTime                 @map("expires_at")
+  consumedAt     DateTime?                @map("consumed_at")
+  revokedAt      DateTime?                @map("revoked_at")
+  lastAccessedAt DateTime?                @map("last_accessed_at")
+  createdAt      DateTime                 @default(now()) @map("created_at")
+  updatedAt      DateTime                 @updatedAt @map("updated_at")
+
+  salon          Salon                    @relation(fields: [salonId], references: [id], onDelete: Cascade)
+
+  @@index([salonId, customerPhone, status])
+  @@index([expiresAt])
+  @@map("whatsapp_web_sessions")
 }
 
 

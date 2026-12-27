@@ -10,6 +10,7 @@ import { PasswordService } from './services/password.service';
 import { TokenService } from './services/token.service';
 import { SessionService } from './services/session.service';
 import { TenantContextGuard } from './guards/tenant-context.guard';
+import { AuthRateLimitGuard } from './guards/auth-rate-limit.guard';
 import { PlatformBootstrapService } from './services/platform-bootstrap.service';
 
 @Module({
@@ -22,14 +23,33 @@ import { PlatformBootstrapService } from './services/platform-bootstrap.service'
       useFactory: (config: ConfigService) => ({
         secret: config.get<string>('jwt.secret') || 'default-secret-key-min32chars',
         signOptions: {
-          expiresIn: config.get<string>('jwt.expiresIn') || '60d',
+          expiresIn: config.get<string>('jwt.expiresIn') || '15m',
         },
       }),
     }),
   ],
   controllers: [AuthController],
-  providers: [AuthService, JwtStrategy, PasswordService, TokenService, SessionService, TenantContextGuard, PlatformBootstrapService],
-  exports: [AuthService, JwtStrategy, PasswordService, TokenService, SessionService, TenantContextGuard, PlatformBootstrapService, PassportModule],
+  providers: [
+    AuthService,
+    JwtStrategy,
+    PasswordService,
+    TokenService,
+    SessionService,
+    TenantContextGuard,
+    AuthRateLimitGuard,
+    PlatformBootstrapService,
+  ],
+  exports: [
+    AuthService,
+    JwtStrategy,
+    PasswordService,
+    TokenService,
+    SessionService,
+    TenantContextGuard,
+    AuthRateLimitGuard,
+    PlatformBootstrapService,
+    PassportModule,
+  ],
 })
 export class AuthModule {}
 

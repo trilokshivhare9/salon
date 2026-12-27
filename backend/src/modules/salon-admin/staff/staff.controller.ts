@@ -49,12 +49,22 @@ export class StaffController {
     return this.staffService.getSalonStaff(salonId, dateStr);
   }
 
+  @Roles(AdminRole.SALON_OWNER, AdminRole.SUPER_ADMIN)
   @Post()
   async createStaff(
     @CurrentSalonId() salonId: string,
     @Body() dto: CreateStaffDto,
   ) {
     return this.staffService.createStaff(salonId, dto);
+  }
+
+  @Roles(AdminRole.SALON_OWNER, AdminRole.SUPER_ADMIN)
+  @Get(':id/insights')
+  async getStaffInsights(
+    @CurrentSalonId() salonId: string,
+    @Param('id') staffId: string,
+  ) {
+    return this.staffService.getStaffInsights(salonId, staffId);
   }
 
   @Get(':id')
@@ -65,6 +75,7 @@ export class StaffController {
     return this.staffService.getStaffById(salonId, staffId);
   }
 
+  @Roles(AdminRole.SALON_OWNER, AdminRole.SUPER_ADMIN)
   @Put(':id')
   async updateStaff(
     @CurrentSalonId() salonId: string,
@@ -74,6 +85,7 @@ export class StaffController {
     return this.staffService.updateStaff(salonId, staffId, dto);
   }
 
+  @Roles(AdminRole.SALON_OWNER, AdminRole.SUPER_ADMIN)
   @Patch(':id/toggle-status')
   async toggleStaffStatus(
     @CurrentSalonId() salonId: string,
@@ -82,6 +94,7 @@ export class StaffController {
     return this.staffService.toggleStaffStatus(salonId, staffId);
   }
 
+  @Roles(AdminRole.SALON_OWNER, AdminRole.SUPER_ADMIN)
   @Put(':id/services')
   async assignServices(
     @CurrentSalonId() salonId: string,

@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException, BadRequestException, Inject, Optional, forwardRef } from '@nestjs/common';
+import { Injectable, NotFoundException, BadRequestException, ConflictException, Inject, Optional, forwardRef } from '@nestjs/common';
 import { PrismaService } from '../../../database/prisma.service';
 import { CreateServiceDto, UpdateServiceDto } from './dto/create-service.dto';
 import { BulkImportItemDto } from './ai-scanner/dto/bulk-import-services.dto';
@@ -96,7 +96,7 @@ export class ServicesService {
       throw new BadRequestException(`Category "${trimmedName}" already exists in this salon.`);
     }
 
-    return this.prisma.serviceCategory.create({
+    const created = await this.prisma.serviceCategory.create({
       data: {
         salonId,
         name: trimmedName,
@@ -104,6 +104,12 @@ export class ServicesService {
         sortOrder: sortOrder || 0,
       },
     });
+    this.whatsAppService?.invalidateSalonCatalog(salonId);
+    this.appointmentsService.emitSalonEvent(salonId, 'SERVICE_UPDATED', {
+      action: 'CATEGORY_CREATE',
+      categoryId: created.id,
+    });
+    return created;
   }
 
   async updateServiceCategory(salonId: string, categoryId: string, name?: string, icon?: string, sortOrder?: number) {
@@ -133,6 +139,11 @@ export class ServicesService {
       });
     }
 
+    this.whatsAppService?.invalidateSalonCatalog(salonId);
+    this.appointmentsService.emitSalonEvent(salonId, 'SERVICE_UPDATED', {
+      action: 'CATEGORY_UPDATE',
+      categoryId: updated.id,
+    });
     return updated;
   }
 
@@ -143,9 +154,15 @@ export class ServicesService {
     if (!existing) throw new NotFoundException('Service category not found');
 
     // onDelete: SetNull on Prisma will unbind services safely
-    return this.prisma.serviceCategory.delete({
+    const deleted = await this.prisma.serviceCategory.delete({
       where: { id: categoryId },
     });
+    this.whatsAppService?.invalidateSalonCatalog(salonId);
+    this.appointmentsService.emitSalonEvent(salonId, 'SERVICE_UPDATED', {
+      action: 'CATEGORY_DELETE',
+      categoryId,
+    });
+    return deleted;
   }
 
   async getServiceById(salonId: string, serviceId: string) {
@@ -174,6 +191,23 @@ export class ServicesService {
   async createService(salonId: string, dto: CreateServiceDto) {
     if (!dto.name || dto.name.trim().length === 0) {
       throw new BadRequestException('Service name cannot be empty or blank.');
+    }
+    const trimmedServiceName = dto.name.trim();
+    const duplicateService = await this.prisma.service.findFirst({
+      where: {
+        salonId,
+        name: { equals: trimmedServiceName, mode: 'insensitive' },
+      },
+      select: { id: true, name: true },
+    });
+    if (
+      duplicateService &&
+      (duplicateService.name || '').trim().toLowerCase() ===
+        trimmedServiceName.toLowerCase()
+    ) {
+      throw new ConflictException(
+        `A service named "${duplicateService.name}" already exists in your menu.`,
+      );
     }
     if (dto.price !== undefined && (dto.price < 1 || !Number.isFinite(dto.price))) {
       throw new BadRequestException('Service price must be at least ₹1. Free or ₹0 services are not allowed.');
@@ -234,7 +268,7 @@ export class ServicesService {
           data: {
             salonId,
             name: finalCategoryName,
-            icon: '✂️',
+            icon: 'scissors',
             sortOrder: 0,
           },
         });
@@ -345,7 +379,7 @@ export class ServicesService {
           data: {
             salonId,
             name: catName,
-            icon: '✂️',
+            icon: 'scissors',
             sortOrder: 0,
           },
         });
@@ -426,10 +460,30 @@ export class ServicesService {
       if (trimmedName.length === 0) {
         throw new BadRequestException('Service name cannot be empty or blank.');
       }
+      const duplicateService = await this.prisma.service.findFirst({
+        where: {
+          salonId,
+          id: { not: serviceId },
+          name: { equals: trimmedName, mode: 'insensitive' },
+        },
+        select: { id: true, name: true },
+      });
+      if (
+        duplicateService &&
+        duplicateService.id !== serviceId &&
+        (duplicateService.name || '').trim().toLowerCase() ===
+          trimmedName.toLowerCase()
+      ) {
+        throw new ConflictException(
+          `Another service named "${duplicateService.name}" already exists in your menu.`,
+        );
+      }
       dto.name = trimmedName;
     }
+    const cleanDescription =
+      dto.description !== undefined ? dto.description.trim() || null : undefined;
     if (dto.description !== undefined) {
-      dto.description = dto.description?.trim();
+      dto.description = cleanDescription ?? '';
     }
     if (dto.category !== undefined) {
       dto.category = dto.category?.trim();
@@ -463,7 +517,7 @@ export class ServicesService {
           data: {
             salonId,
             name: finalCategoryName,
-            icon: '✂️',
+            icon: 'scissors',
             sortOrder: 0,
           },
         });
@@ -497,6 +551,8 @@ export class ServicesService {
         where: { id: serviceId },
         data: {
           ...serviceData,
+          ...(cleanDescription !== undefined ? { description: cleanDescription } : {}),
+          ...(finalCategoryName !== undefined ? { category: finalCategoryName } : {}),
           ...(resolvedCategoryId !== undefined ? { categoryId: resolvedCategoryId } : {}),
         },
       });
@@ -577,13 +633,17 @@ export class ServicesService {
   async deleteService(salonId: string, serviceId: string) {
     await this.getServiceById(salonId, serviceId);
 
-    // Guard: Prevent deletion ONLY if there are ACTIVE / UPCOMING / IN-PROGRESS appointments
+    // Guard: Prevent deletion if there are ACTIVE / UPCOMING / IN-PROGRESS appointments (including add-ons)
     const activeAppointmentsCount = await this.prisma.appointment.count({
       where: {
         salonId,
-        serviceId,
+        OR: [
+          { serviceId },
+          { services: { some: { serviceId } } },
+        ],
         status: {
           in: [
+            AppointmentStatus.PENDING_ACCEPTANCE,
             AppointmentStatus.BOOKED,
             AppointmentStatus.CONFIRMED,
             AppointmentStatus.ON_THE_WAY,

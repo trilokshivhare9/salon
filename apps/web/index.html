@@ -3,6 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, shrink-to-fit=no, viewport-fit=cover">
+  <meta name="referrer" content="no-referrer">
   <title>StyleSlot — Luxury Multi-Tenant Salon Operations & WhatsApp Platform</title>
   <meta name="description" content="State-of-the-art salon management platform with real-time chair queue, stylist capacity monitor, client CRM, and WhatsApp automation.">
   
@@ -25,16 +26,115 @@
 <body>
   <!-- Main Application Root (Dynamically mounts dedicated portals) -->
   <div id="app-root">
-    <div style="min-height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; background: #0c0f17; color: #fff; font-family: -apple-system, BlinkMacSystemFont, sans-serif; gap: 16px;">
-      <div style="width: 44px; height: 44px; border: 3px solid rgba(168, 85, 247, 0.2); border-top-color: #a855f7; border-radius: 50%; animation: initial-spin 0.8s linear infinite;"></div>
-      <div style="font-size: 0.95rem; font-weight: 700; color: #e2e8f0; letter-spacing: -0.01em;">StyleSlot Operations</div>
-      <div style="font-size: 0.78rem; color: #94a3b8;">Loading workspace...</div>
+    <div id="initial-boot-loader" style="min-height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; background: #0b141a; color: #fff; font-family: -apple-system, BlinkMacSystemFont, sans-serif; gap: 16px;">
+      <div id="initial-boot-spinner" style="width: 40px; height: 40px; border: 3px solid rgba(40, 150, 90, 0.22); border-top-color: #28965a; border-radius: 50%; animation: initial-spin 0.8s linear infinite;"></div>
+      <div id="initial-boot-title" style="font-size: 0.95rem; font-weight: 700; color: #e9edef; letter-spacing: -0.01em;">StyleSlot Booking</div>
+      <div id="initial-boot-sub" style="font-size: 0.78rem; color: #9aa9b2;">Loading...</div>
     </div>
     <style>@keyframes initial-spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }</style>
+    <script>
+      if (window.location.pathname.startsWith('/book/') || window.location.hash.startsWith('#wa-book')) {
+        document.documentElement.style.background = '#f6f7f9';
+        document.body.style.margin = '0';
+        document.body.style.background = '#f6f7f9';
+        var bl = document.getElementById('initial-boot-loader');
+        var bt = document.getElementById('initial-boot-title');
+        if (bl) { bl.style.background = '#f6f7f9'; bl.style.color = '#101828'; }
+        if (bt) { bt.style.color = '#101828'; }
+      }
+    </script>
   </div>
 
-  <!-- Meta Facebook JavaScript SDK for WhatsApp Embedded Signup -->
-  <script async defer crossorigin="anonymous" src="https://connect.facebook.net/en_US/sdk.js"></script>
-  <script type="module" src="/js/app.js"></script>
+  <!-- Fast Boot Router: WhatsApp Web-Flow loads standalone without admin bundles -->
+  <script type="module">
+    const host = window.location.hostname || '';
+    const isTunnelOrLocal =
+      host === 'localhost' ||
+      host === '127.0.0.1' ||
+      host.endsWith('.ngrok-free.dev') ||
+      host.endsWith('.ngrok.io') ||
+      host.endsWith('.trycloudflare.com');
+
+    if (isTunnelOrLocal && 'serviceWorker' in navigator && !window.location.search.includes('enable_sw=1')) {
+      navigator.serviceWorker.getRegistrations().then((regs) => {
+        regs.forEach((r) => r.unregister().catch(() => {}));
+      }).catch(() => {});
+    }
+
+    const parseWebFlowBookingRoute = () => {
+      const pathParts = (window.location.pathname || '')
+        .replace(/^\/+|\/+$/g, '')
+        .split('/')
+        .filter(Boolean);
+      if (pathParts[0] === 'book' && pathParts.length >= 3) {
+        return {
+          salonSlug: decodeURIComponent(pathParts[1]),
+          token: decodeURIComponent(pathParts[2]),
+          isPathRoute: true,
+        };
+      }
+      if (pathParts[0] === 'book' && pathParts.length === 2) {
+        return {
+          salonSlug: null,
+          token: decodeURIComponent(pathParts[1]),
+          isPathRoute: true,
+        };
+      }
+
+      const rawHash = (window.location.hash || '').replace(/^#\/?/, '');
+      if (rawHash.startsWith('wa-book/')) {
+        const hashPath = rawHash.slice('wa-book/'.length).split('?')[0].trim();
+        const segs = hashPath.split('/').filter(Boolean);
+        if (segs.length >= 2) {
+          return {
+            salonSlug: decodeURIComponent(segs[0]),
+            token: decodeURIComponent(segs[1]),
+            isPathRoute: false,
+          };
+        }
+        return {
+          salonSlug: null,
+          token: decodeURIComponent(segs[0] || ''),
+          isPathRoute: false,
+        };
+      }
+      return null;
+    };
+
+    const webFlowRoute = parseWebFlowBookingRoute();
+    if (webFlowRoute && webFlowRoute.token) {
+      // Isolate React light-mode portal from dark Admin CSS rules
+      document.querySelectorAll('link[rel="stylesheet"]').forEach((lnk) => {
+        const href = lnk.getAttribute('href') || '';
+        if (href.includes('theme.css') || href.includes('styles.css') || href.includes('assets/index-')) {
+          lnk.disabled = true;
+        }
+      });
+      import('/js/modules/whatsapp-web-flow/booking-flow.entry.jsx').then(({ mountWhatsAppBookingFlow }) => {
+        mountWhatsAppBookingFlow('app-root', webFlowRoute.token, {
+          salonSlug: webFlowRoute.salonSlug,
+        });
+      });
+      if (!webFlowRoute.isPathRoute) {
+        window.addEventListener('hashchange', () => {
+          const nextRoute = parseWebFlowBookingRoute();
+          if (!nextRoute) {
+            document.querySelectorAll('link[rel="stylesheet"]').forEach((lnk) => {
+              lnk.disabled = false;
+            });
+            import('/js/app.js');
+          }
+        }, { once: true });
+      }
+    } else {
+      const sdk = document.createElement('script');
+      sdk.async = true;
+      sdk.defer = true;
+      sdk.crossOrigin = 'anonymous';
+      sdk.src = 'https://connect.facebook.net/en_US/sdk.js';
+      document.body.appendChild(sdk);
+      import('/js/app.js');
+    }
+  </script>
 </body>
 </html>

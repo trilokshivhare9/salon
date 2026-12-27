@@ -13,12 +13,14 @@ import {
 import { Public } from '../../../common/decorators/public.decorator';
 import { CurrentUser, AuthenticatedUser } from '../../../common/decorators/current-user.decorator';
 import { JwtAuthGuard } from '../../../common/guards/jwt-auth.guard';
+import { AuthRateLimitGuard } from './guards/auth-rate-limit.guard';
 
 @Controller('auth')
 export class AuthController {
   constructor(private readonly authService: AuthService) {}
 
   @Public()
+  @UseGuards(AuthRateLimitGuard)
   @HttpCode(HttpStatus.OK)
   @Post('login')
   async login(@Body() loginDto: LoginDto, @Req() req: any) {
@@ -28,6 +30,7 @@ export class AuthController {
   }
 
   @Public()
+  @UseGuards(AuthRateLimitGuard)
   @HttpCode(HttpStatus.OK)
   @Post('refresh')
   async refresh(@Body('refreshToken') refreshToken: string, @Req() req: any) {
@@ -63,6 +66,7 @@ export class AuthController {
   }
 
   @Public()
+  @UseGuards(AuthRateLimitGuard)
   @HttpCode(HttpStatus.OK)
   @Post('forgot-password-lookup')
   async lookupSalonByMobile(@Body() dto: LookupSalonByMobileDto) {
@@ -70,6 +74,7 @@ export class AuthController {
   }
 
   @Public()
+  @UseGuards(AuthRateLimitGuard)
   @HttpCode(HttpStatus.OK)
   @Post('forgot-password')
   async forgotPassword(@Body() dto: ForgotPasswordDto, @Req() req: any) {
@@ -79,6 +84,7 @@ export class AuthController {
   }
 
   @Public()
+  @UseGuards(AuthRateLimitGuard)
   @HttpCode(HttpStatus.OK)
   @Post('verify-reset-otp')
   async verifyResetOtp(@Body() dto: VerifyResetOtpDto) {
@@ -86,6 +92,7 @@ export class AuthController {
   }
 
   @Public()
+  @UseGuards(AuthRateLimitGuard)
   @HttpCode(HttpStatus.OK)
   @Post('reset-password-otp')
   async resetPasswordWithOtp(@Body() dto: ResetPasswordWithOtpDto, @Req() req: any) {
@@ -98,7 +105,7 @@ export class AuthController {
   @HttpCode(HttpStatus.OK)
   @Patch('change-password')
   async changePassword(@CurrentUser() user: AuthenticatedUser, @Body() dto: ChangePasswordDto) {
-    return this.authService.changePassword(user.id, dto);
+    return this.authService.changePassword(user.id, dto, (user as any).sessionId);
   }
 
   @UseGuards(JwtAuthGuard)

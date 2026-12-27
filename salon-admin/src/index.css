@@ -1,0 +1,56 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --bg-canvas: #F8FAFC;
+  --bg-surface: #FFFFFF;
+  --text-primary: #0F172A;
+  --text-secondary: #475569;
+  --text-muted: #64748B;
+  --accent: #109648;
+  --accent-hover: #0C7C3B;
+  --accent-text: #0C7C3B;
+  --accent-tint: #E9F7EF;
+  --accent-border: #C4EBCD;
+  --border: #E2E8F0;
+}
+
+.dark {
+  --bg-canvas: #0B141A;
+  --bg-surface: #111B21;
+  --text-primary: #E9EDEF;
+  --text-secondary: #AEBAC1;
+  --text-muted: #8696A0;
+  --accent: #00A884;
+  --accent-hover: #06CF9C;
+  --accent-text: #25D366;
+  --accent-tint: #103529;
+  --accent-border: #1C4D3D;
+  --border: #233138;
+}
+
+html,
+body {
+  min-height: 100%;
+  -webkit-tap-highlight-color: transparent;
+  overscroll-behavior-y: none;
+}
+
+.no-scrollbar {
+  -webkit-overflow-scrolling: touch;
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.safe-pb {
+  padding-bottom: max(0.65rem, env(safe-area-inset-bottom));
+}
+
+.safe-pt {
+  padding-top: max(0.75rem, env(safe-area-inset-top));
+}

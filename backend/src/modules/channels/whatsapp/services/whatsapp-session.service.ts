@@ -84,7 +84,7 @@ export class WhatsAppSessionService {
     const normalizedInput = (input || '').trim().toLowerCase();
     if (
       ['btn_menu', 'btn_start', 'btn_services', 'btn_quick_book', 'btn_book', 'btn_info', 'btn_resume_booking', 'btn_last_booking', 'btn_new_booking'].includes(input) ||
-      ['hi', 'hello', 'start', 'menu', 'restart', 'reset'].includes(normalizedInput)
+      ['hi', 'hello', 'start', 'menu', 'restart', 'reset', 'quick', 'quick book'].includes(normalizedInput)
     ) {
       return true;
     }

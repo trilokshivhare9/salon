@@ -5,6 +5,8 @@ import { DatabaseModule } from './database/database.module';
 // Core & Infrastructure
 import { AuthModule } from './modules/core/auth/auth.module';
 import { HealthModule } from './modules/core/health/health.module';
+import { PublicStatsModule } from './modules/core/public-stats/public-stats.module';
+import { PublicOnboardingModule } from './modules/core/public-onboarding/public-onboarding.module';
 
 // Super Admin Domain
 import { MasterCategoriesModule } from './modules/super-admin/master-categories/master-categories.module';
@@ -17,7 +19,9 @@ import { ServicesModule } from './modules/salon-admin/services/services.module';
 import { AvailabilityModule } from './modules/salon-admin/availability/availability.module';
 import { AppointmentsModule } from './modules/salon-admin/appointments/appointments.module';
 import { CustomersModule } from './modules/salon-admin/customers/customers.module';
+import { NotificationsModule } from './modules/salon-admin/notifications/notifications.module';
 import { ReportsModule } from './modules/salon-admin/reports/reports.module';
+import { AnalyticsModule } from './modules/salon-admin/analytics/analytics.module';
 import { QuickBookingModule } from './modules/salon-admin/quick-booking/quick-booking.module';
 import { BreaksModule } from './modules/salon-admin/breaks/breaks.module';
 import { WorkingHoursModule } from './modules/salon-admin/working-hours/working-hours.module';
@@ -47,6 +51,8 @@ import { CorrelationIdMiddleware } from './common/middleware/correlation-id.midd
     // Core & Infrastructure
     AuthModule,
     HealthModule,
+    PublicStatsModule,
+    PublicOnboardingModule,
 
     // Super Admin Domain
     MasterCategoriesModule,
@@ -59,7 +65,9 @@ import { CorrelationIdMiddleware } from './common/middleware/correlation-id.midd
     AvailabilityModule,
     AppointmentsModule,
     CustomersModule,
+    NotificationsModule,
     ReportsModule,
+    AnalyticsModule,
     QuickBookingModule,
     BreaksModule,
     WorkingHoursModule,

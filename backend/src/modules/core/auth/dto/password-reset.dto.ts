@@ -1,4 +1,4 @@
-import { IsString, IsNotEmpty, MinLength, Matches, IsOptional, IsEmail } from 'class-validator';
+import { IsString, IsNotEmpty, MinLength, MaxLength, Matches, IsOptional, IsEmail } from 'class-validator';
 
 export class LookupSalonByMobileDto {
   @IsString()
@@ -49,6 +49,10 @@ export class ChangePasswordDto {
 
   @IsString()
   @MinLength(8, { message: 'New password must be at least 8 characters long' })
+  @MaxLength(72, { message: 'New password must not exceed 72 characters' })
+  @Matches(/^(?=.*[A-Za-z])(?=.*\d).{8,72}$/, {
+    message: 'New password must include at least one letter and one number',
+  })
   newPassword: string;
 }
 

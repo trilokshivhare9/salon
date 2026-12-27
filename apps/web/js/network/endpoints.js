@@ -156,6 +156,21 @@ export const ENDPOINTS = {
     CREATE: (slug) => `/booking/${slug}/appointments`,
   },
 
+  // WhatsApp Web-Flow Session Booking (Public session-token endpoints)
+  WHATSAPP_WEB_FLOW: {
+    SESSION: (token, slug = null) => {
+      const base = `/whatsapp/web-flow/session/${encodeURIComponent(token)}`;
+      return slug ? `${base}?slug=${encodeURIComponent(slug)}` : base;
+    },
+    AVAILABILITY: (token, serviceIds, date, stylistId = null, slug = null) => {
+      const params = new URLSearchParams({ token, serviceIds: serviceIds.join(','), date });
+      if (stylistId) params.set('stylistId', stylistId);
+      if (slug) params.set('slug', slug);
+      return `/whatsapp/web-flow/availability?${params.toString()}`;
+    },
+    CONFIRM: '/whatsapp/web-flow/confirm',
+  },
+
   // Super Admin Platform Realm
   PLATFORM: {
     CATEGORIES: (query = '') => `/super-admin/categories${query ? (query.startsWith('?') ? query : `?${query}`) : ''}`,

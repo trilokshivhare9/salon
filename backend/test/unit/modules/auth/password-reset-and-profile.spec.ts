@@ -5,7 +5,8 @@ import { PasswordService } from '../../../../src/modules/core/auth/services/pass
 import { TokenService } from '../../../../src/modules/core/auth/services/token.service';
 import { SessionService } from '../../../../src/modules/core/auth/services/session.service';
 import { MailService } from '../../../../src/modules/core/mail/mail.service';
-import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
+import { BadRequestException, NotFoundException, ValidationPipe } from '@nestjs/common';
+import { ChangePasswordDto } from '../../../../src/modules/core/auth/dto/password-reset.dto';
 import * as crypto from 'crypto';
 
 describe('AuthService: Password Reset, Email OTP & Profile Management', () => {
@@ -114,7 +115,7 @@ describe('AuthService: Password Reset, Email OTP & Profile Management', () => {
       expect(mailService.sendPasswordResetOtp).not.toHaveBeenCalled();
     });
 
-    it.skip('should enforce rate limit if more than 3 requests were made in 15 minutes (disabled for zero wait)', async () => {
+    it('should enforce rate limit if more than 3 requests were made in 15 minutes', async () => {
       prismaService.adminPasswordReset.count.mockResolvedValue(4);
 
       await expect(
@@ -131,7 +132,7 @@ describe('AuthService: Password Reset, Email OTP & Profile Management', () => {
         adminId: mockAdminId,
       });
 
-      const result = await authService.forgotPassword({ identifier: mockPhone });
+      const result = await authService.forgotPassword({ identifier: mockEmail });
 
       expect(result.success).toBe(true);
       expect(result.maskedEmail).toContain('@royalsalon.com');
@@ -319,50 +320,82 @@ describe('AuthService: Password Reset, Email OTP & Profile Management', () => {
   });
 
   describe('updateProfile', () => {
-    it('should reject email update if another admin account already uses it', async () => {
-      prismaService.admin.findUnique
-        .mockResolvedValueOnce({ id: mockAdminId, email: 'original@salon.com', name: 'John' })
-        .mockResolvedValueOnce({ id: 'different-admin-999', email: 'taken@salon.com' });
+    it('should reject changing locked login email from profile settings', async () => {
+      prismaService.admin.findUnique.mockResolvedValueOnce({
+        id: mockAdminId,
+        email: 'original@salon.com',
+        name: 'John',
+        phone: mockPhone,
+      });
 
       await expect(
         authService.updateProfile(mockAdminId, {
           email: 'taken@salon.com',
         }),
-      ).rejects.toThrow(ConflictException);
+      ).rejects.toThrow(BadRequestException);
     });
 
-    it('should successfully update name, email, and phone', async () => {
-      prismaService.admin.findUnique
-        .mockResolvedValueOnce({ id: mockAdminId, email: 'old@salon.com', name: 'John', phone: '911111111111' })
-        .mockResolvedValueOnce(null); // No collision on new email
+    it('should update owner name while keeping verified email and phone immutable', async () => {
+      prismaService.admin.findUnique.mockResolvedValueOnce({
+        id: mockAdminId,
+        email: mockEmail,
+        name: 'John',
+        phone: mockPhone,
+      });
 
       prismaService.admin.update.mockResolvedValue({
         id: mockAdminId,
         name: 'New Name',
-        email: 'new@salon.com',
-        phone: '912222222222',
-        role: 'SALON_ADMIN',
+        email: mockEmail,
+        phone: mockPhone,
+        role: 'SALON_OWNER',
         salonId: mockSalonId,
+        salon: { id: mockSalonId, name: 'Royal Hair Studio' },
       });
 
       const result = await authService.updateProfile(mockAdminId, {
         name: 'New Name',
-        email: 'new@salon.com',
-        phone: '912222222222',
+        email: mockEmail,
+        phone: mockPhone,
       });
 
       expect(result.success).toBe(true);
-      expect(result.admin.email).toBe('new@salon.com');
+      expect(result.admin.name).toBe('New Name');
+      expect(result.admin.email).toBe(mockEmail);
       expect(prismaService.admin.update).toHaveBeenCalledWith(
         expect.objectContaining({
           where: { id: mockAdminId },
           data: expect.objectContaining({
             name: 'New Name',
-            email: 'new@salon.com',
-            phone: '912222222222',
+            email: mockEmail,
+            phone: mockPhone,
           }),
         }),
       );
+    });
+
+    it('rejects weak new passwords in ChangePasswordDto ValidationPipe', async () => {
+      const pipe = new ValidationPipe({ whitelist: true, transform: true });
+
+      await expect(
+        pipe.transform(
+          { currentPassword: 'OldPassword1!', newPassword: '12345678' },
+          { type: 'body', metatype: ChangePasswordDto },
+        ),
+      ).rejects.toThrow(BadRequestException);
+
+      await expect(
+        pipe.transform(
+          { currentPassword: 'OldPassword1!', newPassword: 'onlyletters' },
+          { type: 'body', metatype: ChangePasswordDto },
+        ),
+      ).rejects.toThrow(BadRequestException);
+
+      const valid = await pipe.transform(
+        { currentPassword: 'OldPassword1!', newPassword: 'Salon2026' },
+        { type: 'body', metatype: ChangePasswordDto },
+      );
+      expect(valid.newPassword).toBe('Salon2026');
     });
   });
 });

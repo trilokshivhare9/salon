@@ -131,8 +131,16 @@ class NetworkHealthManager {
       return 'https://salon-api-tuwo.onrender.com/api/v1';
     }
 
-    // 4. Production Mumbai VPS (129.121.133.105 or custom domain):
-    // Nginx directly reverse-proxies /api/ to the local NestJS backend on port 3000!
+    // 4. Configured production API base URL (e.g. https://api.styleslot.in/api/v1)
+    const configuredApiBase =
+      typeof import.meta !== 'undefined' && import.meta.env?.VITE_API_BASE_URL
+        ? String(import.meta.env.VITE_API_BASE_URL).trim().replace(/\/+$/, '')
+        : '';
+    if (configuredApiBase) {
+      return configuredApiBase;
+    }
+
+    // 5. Same-origin reverse-proxy fallback
     return `${window.location.origin}/api/v1`;
   }
 

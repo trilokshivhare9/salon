@@ -2,6 +2,7 @@ import { Module, forwardRef } from '@nestjs/common';
 import { AppointmentsService } from './appointments.service';
 import { RemindersService } from './reminders/reminders.service';
 import { AppointmentEventsService } from './events/appointment-events.service';
+import { SseTicketGuard } from './guards/sse-ticket.guard';
 import { CancellationService } from './cancellation/cancellation.service';
 import { RescheduleService } from './reschedule/reschedule.service';
 import { AppointmentCreationService } from './creation/appointment-creation.service';
@@ -30,6 +31,7 @@ import { ScheduleConflictResolutionEngine } from './conflicts/schedule-conflict-
     AppointmentQueueService,
     RemindersService,
     AppointmentEventsService,
+    SseTicketGuard,
     CancellationService,
     RescheduleService,
     ScheduleConflictResolutionEngine,
@@ -43,6 +45,7 @@ import { ScheduleConflictResolutionEngine } from './conflicts/schedule-conflict-
     AppointmentQueueService,
     RemindersService,
     AppointmentEventsService,
+    SseTicketGuard,
     CancellationService,
     RescheduleService,
     ScheduleConflictResolutionEngine,

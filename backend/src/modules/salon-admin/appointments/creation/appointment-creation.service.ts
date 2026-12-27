@@ -125,7 +125,7 @@ export class AppointmentCreationService {
     salonId: string,
     dto: CreateAppointmentDto,
     createdByAdminId?: string,
-    options?: { initialStatus?: AppointmentStatus },
+    options?: { initialStatus?: AppointmentStatus; candidateStepMinutes?: number },
   ) {
     const salon = await this.prisma.salon.findUnique({
       where: { id: salonId },
@@ -223,6 +223,8 @@ export class AppointmentCreationService {
       serviceIds,
       dto.date,
       requestedStylistId,
+      undefined,
+      options?.candidateStepMinutes,
     );
 
     const matchingSlot = availability.availableSlots.find(

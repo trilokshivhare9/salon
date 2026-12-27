@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 import * as crypto from 'crypto';
 import { PrismaService } from '../../../database/prisma.service';
+import { seedDefaultSalonCategories } from '../../../common/constants/default-salon-categories';
 import { PasswordService } from './services/password.service';
 import { TokenService } from './services/token.service';
 import { SessionService } from './services/session.service';
@@ -32,59 +33,41 @@ export class AuthService {
     private mailService: MailService,
   ) {}
 
+  private formatSalonSummary(salon: any) {
+    if (!salon) return null;
+    return {
+      id: salon.id,
+      name: salon.name,
+      slug: salon.slug,
+      timezone: salon.timezone,
+      status: salon.status,
+      city: salon.city ?? null,
+      salonCode: salon.salonCode ?? null,
+    };
+  }
+
+  private getAccessTokenTtlSeconds(): number {
+    return this.tokenService.getAccessTokenExpiresInSeconds?.() ?? 900;
+  }
+
   async login(loginDto: LoginDto, userAgent?: string, ipAddress?: string) {
-    const rawInput = (loginDto.email || loginDto.identifier || '').trim();
+    const rawInput = (loginDto.email || loginDto.identifier || '').trim().toLowerCase();
     if (!rawInput) {
-      throw new BadRequestException('Please provide your registered mobile number or email.');
+      throw new BadRequestException('Please provide your registered email address.');
     }
     const isEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(rawInput);
-
-    let admin: any = null;
-
-    if (isEmail) {
-      admin = await this.prisma.admin.findUnique({
-        where: { email: rawInput.toLowerCase() },
-        include: { salon: true },
-      });
-    } else {
-      // Lookup by Mobile / WhatsApp Number with Indian formatting candidates
-      const digitsOnly = rawInput.replace(/\D/g, '');
-      const candidates = new Set<string>();
-      candidates.add(rawInput);
-      if (digitsOnly) {
-        candidates.add(digitsOnly);
-        candidates.add(`+${digitsOnly}`);
-        if (digitsOnly.length === 10) {
-          candidates.add(`+91${digitsOnly}`);
-          candidates.add(`91${digitsOnly}`);
-          candidates.add(`+91 ${digitsOnly.slice(0, 5)} ${digitsOnly.slice(5)}`);
-          candidates.add(`+91 ${digitsOnly}`);
-        } else if (digitsOnly.length === 12 && digitsOnly.startsWith('91')) {
-          const ten = digitsOnly.slice(2);
-          candidates.add(ten);
-          candidates.add(`+91${ten}`);
-          candidates.add(`+91 ${ten.slice(0, 5)} ${ten.slice(5)}`);
-          candidates.add(`+91 ${ten}`);
-        }
-      }
-      const candidateList = Array.from(candidates);
-
-      admin = await this.prisma.admin.findFirst({
-        where: {
-          OR: [
-            { phone: { in: candidateList } },
-            { salon: { phone: { in: candidateList } } },
-          ],
-        },
-        include: { salon: true },
-      });
+    if (!isEmail) {
+      throw new BadRequestException('Please sign in with your registered email address.');
     }
+
+    const admin = await this.prisma.admin.findUnique({
+      where: { email: rawInput },
+      include: { salon: true },
+    });
 
     if (!admin) {
       throw new UnauthorizedException(
-        isEmail
-          ? 'Email address is not registered. Please check your email or create an account.'
-          : 'Mobile number is not registered. Please check your mobile number or create an account.',
+        'Email address is not registered. Please check your email or register a salon.',
       );
     }
 
@@ -95,6 +78,16 @@ export class AuthService {
 
     if (admin.status !== 'ACTIVE') {
       throw new UnauthorizedException('Account has been deactivated.');
+    }
+
+    if (
+      admin.salon &&
+      (admin.salon.status === 'SUSPENDED' || admin.salon.status === 'DEACTIVATED') &&
+      admin.role !== 'SUPER_ADMIN'
+    ) {
+      throw new UnauthorizedException(
+        'Salon account has been suspended or deactivated. Please contact platform support.',
+      );
     }
 
     // Delegate Session Creation to SessionService
@@ -118,22 +111,14 @@ export class AuthService {
     return {
       accessToken,
       refreshToken: rawRefreshToken,
-      expiresIn: 5184000, // 60 days (5184000s)
+      expiresIn: this.getAccessTokenTtlSeconds(),
       user: {
         id: admin.id,
         name: admin.name,
         email: admin.email,
         role: admin.role,
         salonId: admin.salonId,
-        salon: admin.salon
-          ? {
-              id: admin.salon.id,
-              name: admin.salon.name,
-              slug: admin.salon.slug,
-              timezone: admin.salon.timezone,
-              status: admin.salon.status,
-            }
-          : null,
+        salon: this.formatSalonSummary(admin.salon),
       },
     };
   }
@@ -166,6 +151,16 @@ export class AuthService {
       throw new UnauthorizedException('User account deactivated or suspended.');
     }
 
+    if (
+      existingSession.admin.salon &&
+      (existingSession.admin.salon.status === 'SUSPENDED' ||
+        existingSession.admin.salon.status === 'DEACTIVATED') &&
+      existingSession.admin.role !== 'SUPER_ADMIN'
+    ) {
+      await this.sessionService.revokeSessionByToken(rawRefreshToken);
+      throw new UnauthorizedException('Salon account is suspended by platform administration.');
+    }
+
     // Refresh Token Rotation (RTR): Delegate rotation to SessionService
     const { session: newSession, rawRefreshToken: newRawRefreshToken } =
       await this.sessionService.rotateSession(existingSession, userAgent, ipAddress);
@@ -183,14 +178,14 @@ export class AuthService {
     return {
       accessToken: newAccessToken,
       refreshToken: newRawRefreshToken,
-      expiresIn: 5184000, // 60 days (5184000s)
+      expiresIn: this.getAccessTokenTtlSeconds(),
       user: {
         id: existingSession.admin.id,
         name: existingSession.admin.name,
         email: existingSession.admin.email,
         role: existingSession.admin.role,
         salonId: existingSession.admin.salonId,
-        salon: existingSession.admin.salon,
+        salon: this.formatSalonSummary(existingSession.admin.salon),
       },
     };
   }
@@ -282,6 +277,8 @@ export class AuthService {
         });
       }
 
+      await seedDefaultSalonCategories(tx, salon.id);
+
       // Create initial session inside transaction via SessionService
       const { session, rawRefreshToken } = await this.sessionService.createSession(
         ownerAdmin.id,
@@ -304,20 +301,14 @@ export class AuthService {
       return {
         accessToken,
         refreshToken: rawRefreshToken,
-        expiresIn: 5184000, // 60 days (5184000s)
+        expiresIn: this.getAccessTokenTtlSeconds(),
         user: {
           id: ownerAdmin.id,
           name: ownerAdmin.name,
           email: ownerAdmin.email,
           role: ownerAdmin.role,
           salonId: salon.id,
-          salon: {
-            id: salon.id,
-            name: salon.name,
-            slug: salon.slug,
-            timezone: salon.timezone,
-            status: salon.status,
-          },
+          salon: this.formatSalonSummary(salon),
         },
       };
     });
@@ -428,11 +419,18 @@ export class AuthService {
   }
 
   /**
-   * Step 1: Request Password Reset OTP via Email
+   * Step 1: Request Password Reset OTP via Registered Email Only
    */
   async forgotPassword(dto: ForgotPasswordDto, ipAddress?: string, userAgent?: string) {
-    const rawIdentifier = (dto.mobile || dto.identifier || '').trim();
-    const admin = await this.findAdminByIdentifier(rawIdentifier);
+    const rawIdentifier = (dto.identifier || dto.mobile || '').trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(rawIdentifier)) {
+      throw new BadRequestException('Please enter a valid registered email address.');
+    }
+
+    const admin = await this.prisma.admin.findUnique({
+      where: { email: rawIdentifier },
+      include: { salon: true },
+    });
 
     // Anti-user-enumeration guard: If admin not found, return generic success message
     if (!admin || !admin.email) {
@@ -444,20 +442,24 @@ export class AuthService {
       };
     }
 
-    // Rate-limiting check: 15-minute waiting time removed (set to 0 for instant testing)
-    // const fifteenMinutesAgo = new Date(Date.now() - 15 * 60 * 1000);
-    // const recentRequests = await this.prisma.adminPasswordReset.count({
-    //   where: {
-    //     adminId: admin.id,
-    //     createdAt: { gte: fifteenMinutesAgo },
-    //   },
-    // });
-    // if (recentRequests >= 4) {
-    //   throw new BadRequestException('Too many password reset requests. Please wait 15 minutes before trying again.');
-    // }
+    // Rate-limiting check in non-development environments (prevents email/OTP spam)
+    if (process.env.NODE_ENV !== 'development') {
+      const fifteenMinutesAgo = new Date(Date.now() - 15 * 60 * 1000);
+      const recentRequests = await this.prisma.adminPasswordReset.count({
+        where: {
+          adminId: admin.id,
+          createdAt: { gte: fifteenMinutesAgo },
+        },
+      });
+      if (recentRequests >= 4) {
+        throw new BadRequestException(
+          'Too many password reset requests. Please wait 15 minutes before trying again.',
+        );
+      }
+    }
 
-    // Generate cryptographically random 6-digit code (e.g. '582910')
-    const rawOtp = Math.floor(100000 + Math.random() * 900000).toString();
+    // Generate cryptographically random 6-digit code
+    const rawOtp = crypto.randomInt(100000, 1000000).toString();
     const otpHash = crypto.createHash('sha256').update(rawOtp).digest('hex');
     const expiresAt = new Date(Date.now() + 10 * 60 * 1000); // 10 minutes TTL
 
@@ -490,10 +492,17 @@ export class AuthService {
   }
 
   /**
-   * Step 1.5: Pre-verify OTP before unlocking password fields
+   * Shared OTP validation logic for pre-verify and final password reset steps.
    */
-  async verifyResetOtp(dto: VerifyResetOtpDto) {
-    const admin = await this.findAdminByIdentifier(dto.identifier);
+  private async validatePendingResetOtp(rawIdentifier: string, otp: string) {
+    const cleanEmail = (rawIdentifier || '').trim().toLowerCase();
+    const admin = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)
+      ? await this.prisma.admin.findUnique({
+          where: { email: cleanEmail },
+          include: { salon: true },
+        })
+      : null;
+
     if (!admin) {
       throw new BadRequestException('Invalid or expired verification code.');
     }
@@ -523,19 +532,35 @@ export class AuthService {
         where: { id: resetRecord.id },
         data: { isUsed: true },
       });
-      throw new BadRequestException('Too many failed attempts. This code has been invalidated for security. Please request a new code.');
+      throw new BadRequestException(
+        'Too many failed attempts. This code has been invalidated for security. Please request a new code.',
+      );
     }
 
-    const inputHash = crypto.createHash('sha256').update(dto.otp.trim()).digest('hex');
+    const inputHash = crypto.createHash('sha256').update(otp.trim()).digest('hex');
     if (inputHash !== resetRecord.otpHash) {
+      const nextAttempts = resetRecord.attempts + 1;
+      const lockedNow = nextAttempts >= 3;
       await this.prisma.adminPasswordReset.update({
         where: { id: resetRecord.id },
-        data: { attempts: resetRecord.attempts + 1 },
+        data: lockedNow ? { attempts: nextAttempts, isUsed: true } : { attempts: nextAttempts },
       });
-      const remaining = 2 - resetRecord.attempts;
-      throw new BadRequestException(`Incorrect verification code. ${remaining > 0 ? `${remaining} attempt(s) remaining.` : 'Code locked.'}`);
+      const remaining = Math.max(0, 3 - nextAttempts);
+      throw new BadRequestException(
+        lockedNow
+          ? 'Incorrect verification code. Too many failed attempts — code locked. Please request a new code.'
+          : `Incorrect verification code. ${remaining} attempt(s) remaining.`,
+      );
     }
 
+    return { admin, resetRecord };
+  }
+
+  /**
+   * Step 1.5: Pre-verify OTP before unlocking password fields
+   */
+  async verifyResetOtp(dto: VerifyResetOtpDto) {
+    await this.validatePendingResetOtp(dto.identifier, dto.otp);
     return {
       success: true,
       verified: true,
@@ -546,55 +571,8 @@ export class AuthService {
   /**
    * Step 2: Verify OTP and Reset Password
    */
-  async resetPasswordWithOtp(dto: ResetPasswordWithOtpDto, ipAddress?: string, userAgent?: string) {
-    const admin = await this.findAdminByIdentifier(dto.identifier);
-    if (!admin) {
-      throw new BadRequestException('Invalid or expired verification code.');
-    }
-
-    // Find the latest active reset record
-    const resetRecord = await this.prisma.adminPasswordReset.findFirst({
-      where: {
-        adminId: admin.id,
-        isUsed: false,
-      },
-      orderBy: { createdAt: 'desc' },
-    });
-
-    if (!resetRecord) {
-      throw new BadRequestException('No active password reset request found. Please request a new code.');
-    }
-
-    // Check expiration
-    if (new Date() > resetRecord.expiresAt) {
-      await this.prisma.adminPasswordReset.update({
-        where: { id: resetRecord.id },
-        data: { isUsed: true },
-      });
-      throw new BadRequestException('Verification code has expired. Please request a new code.');
-    }
-
-    // Check max attempts
-    if (resetRecord.attempts >= 3) {
-      await this.prisma.adminPasswordReset.update({
-        where: { id: resetRecord.id },
-        data: { isUsed: true },
-      });
-      throw new BadRequestException('Too many failed attempts. This code has been invalidated for security. Please request a new code.');
-    }
-
-    // Compute input OTP hash
-    const inputHash = crypto.createHash('sha256').update(dto.otp.trim()).digest('hex');
-
-    if (inputHash !== resetRecord.otpHash) {
-      // Increment failed attempt counter
-      await this.prisma.adminPasswordReset.update({
-        where: { id: resetRecord.id },
-        data: { attempts: resetRecord.attempts + 1 },
-      });
-      const remaining = 2 - resetRecord.attempts;
-      throw new BadRequestException(`Incorrect verification code. ${remaining > 0 ? `${remaining} attempt(s) remaining.` : 'Code will be locked on next failure.'}`);
-    }
+  async resetPasswordWithOtp(dto: ResetPasswordWithOtpDto, _ipAddress?: string, _userAgent?: string) {
+    const { admin, resetRecord } = await this.validatePendingResetOtp(dto.identifier, dto.otp);
 
     // OTP is valid! Mark as used
     await this.prisma.adminPasswordReset.update({
@@ -621,7 +599,7 @@ export class AuthService {
   /**
    * Authenticated: Change Password from Profile
    */
-  async changePassword(adminId: string, dto: ChangePasswordDto) {
+  async changePassword(adminId: string, dto: ChangePasswordDto, currentSessionId?: string) {
     const admin = await this.prisma.admin.findUnique({
       where: { id: adminId },
     });
@@ -645,6 +623,12 @@ export class AuthService {
       data: { passwordHash: newHash },
     });
 
+    if (typeof this.sessionService.revokeOtherUserSessions === 'function') {
+      await this.sessionService.revokeOtherUserSessions(adminId, currentSessionId);
+    } else if (!currentSessionId) {
+      await this.sessionService.revokeAllUserSessions(adminId);
+    }
+
     return {
       success: true,
       message: 'Password updated successfully.',
@@ -663,17 +647,13 @@ export class AuthService {
       throw new NotFoundException('Admin account not found.');
     }
 
-    // If email is changing, ensure uniqueness
-    if (dto.email && dto.email.toLowerCase() !== admin.email.toLowerCase()) {
-      const existing = await this.prisma.admin.findUnique({
-        where: { email: dto.email.toLowerCase().trim() },
-      });
-      if (existing && existing.id !== adminId) {
-        throw new ConflictException('This email address is already in use by another account.');
-      }
+    // Guard: Verified login email & mobile number are immutable from profile settings
+    if (dto.email && dto.email.trim().toLowerCase() !== admin.email.toLowerCase()) {
+      throw new BadRequestException(
+        'Verified login email is locked and cannot be changed from profile settings.',
+      );
     }
 
-    // Guard: Admin mobile number is immutable
     if (dto.phone && admin.phone && dto.phone.trim() !== admin.phone) {
       throw new BadRequestException('Mobile number is immutable and cannot be modified from profile settings.');
     }
@@ -682,11 +662,13 @@ export class AuthService {
       where: { id: adminId },
       data: {
         name: dto.name !== undefined ? dto.name.trim() : admin.name,
-        email: dto.email !== undefined ? dto.email.toLowerCase().trim() : admin.email,
+        email: admin.email, // Preserves verified email without allowing mutation
         phone: admin.phone, // Preserves original phone without allowing mutation
       },
       include: { salon: true },
     });
+
+    await this.sessionService.invalidateAdminAuthCache?.(adminId);
 
     return {
       success: true,

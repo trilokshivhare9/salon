@@ -150,13 +150,15 @@ export class WhatsAppService {
     toPhone: string,
     payload: {
       textBody?: string;
-      interactiveType?: 'button' | 'list';
+      interactiveType?: 'button' | 'list' | 'cta_url';
       headerText?: string;
       bodyText?: string;
       footerText?: string;
       buttonText?: string;
+      ctaUrl?: { displayText: string; url: string };
       buttons?: InteractiveButton[];
       listRows?: InteractiveListRow[];
+      sections?: { title: string; rows: InteractiveListRow[] }[];
     },
     phoneNumberId?: string,
     salonId?: string,

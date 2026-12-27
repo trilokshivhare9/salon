@@ -13,6 +13,7 @@ import { ActionContext, ActionResult } from './shared/action-context';
 import { ActionUtils } from './shared/action-utils';
 import { QuickBookingAction } from './quick-booking.action';
 import { SlotWindowType } from '../services/time-slot-window.engine';
+import { WhatsAppWebFlowService } from '../web-flow/whatsapp-web-flow.service';
 
 @Injectable()
 export class BookingAction {
@@ -29,6 +30,7 @@ export class BookingAction {
     private readonly appointmentsService: AppointmentsService,
     @Inject(forwardRef(() => WhatsAppService))
     @Optional() private readonly whatsAppService?: WhatsAppService,
+    @Optional() private readonly webFlowService?: WhatsAppWebFlowService,
   ) {}
 
   private async sendMessage(
@@ -421,6 +423,9 @@ export class BookingAction {
    * Start Booking: Auto-detects single-gender salons and avoids repetitive gender selection
    */
   private async handleStartBooking(ctx: ActionContext): Promise<ActionResult> {
+    if (this.webFlowService?.isEnabled()) {
+      return this.webFlowService.sendWebFlowBookingPrompt(ctx);
+    }
     const { cleanNumber, phoneNumberId, salonId, salon, conversation } = ctx;
 
     const activeServices = salon?.services || [];

@@ -13,10 +13,16 @@ export class PwaManager {
   static registerServiceWorker() {
     if (!('serviceWorker' in navigator)) return;
 
-    const isLocalhost = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
+    const host = window.location.hostname || '';
+    const isLocalOrTunnel =
+      host === 'localhost' ||
+      host === '127.0.0.1' ||
+      host.endsWith('.ngrok-free.dev') ||
+      host.endsWith('.ngrok.io') ||
+      host.endsWith('.trycloudflare.com');
 
-    // In local development (Vite dev server), actively unregister SW to prevent 3G request duplication and HMR blocking
-    if (isLocalhost && !window.location.search.includes('enable_sw=1')) {
+    // In local development / dev tunnels, actively unregister SW to prevent stale unbundled Vite module caching
+    if (isLocalOrTunnel && !window.location.search.includes('enable_sw=1')) {
       navigator.serviceWorker.getRegistrations().then((registrations) => {
         for (const reg of registrations) {
           reg.unregister().then(() => {
