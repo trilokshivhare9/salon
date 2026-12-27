@@ -14,7 +14,24 @@ jobs:
     name: Build & Reload NestJS Backend on VPS
     runs-on: ubuntu-latest
     steps:
-      - name: Deploy Backend via SSH
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+          cache-dependency-path: backend/package-lock.json
+
+      - name: Build NestJS backend on CI runner
+        working-directory: backend
+        run: |
+          npm ci --prefer-offline --no-audit --no-fund
+          npx prisma generate
+          npm run build
+
+      - name: Sync git & runtime dependencies on VPS
         uses: appleboy/ssh-action@v1.0.3
         with:
           host: ${{ secrets.VPS_HOST }}
@@ -28,6 +45,7 @@ jobs:
             cd /var/www/styleslot
             git fetch origin production
             git reset --hard origin/production
+            mkdir -p /var/www/styleslot/backend/dist
 
             export NODE_OPTIONS="--max-old-space-size=512"
 
@@ -61,13 +79,37 @@ jobs:
             upsert_env "SMTP_PASS" "${{ secrets.SMTP_PASS }}"
             upsert_env "SMTP_FROM" "${{ secrets.SMTP_FROM }}"
 
-            echo "📦 [3/4] Installing dependencies, syncing Prisma DB & building NestJS..."
+            echo "📦 [3/4] Installing runtime deps & syncing Prisma DB..."
             cd /var/www/styleslot/backend
-            npm ci --prefer-offline --no-audit --no-fund
+            npm ci --omit=dev --prefer-offline --no-audit --no-fund
             npx prisma db push
             npx prisma generate
-            npm run build
 
+      - name: Upload compiled backend/dist to VPS
+        uses: appleboy/scp-action@v0.1.7
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USERNAME }}
+          key: ${{ secrets.VPS_SSH_KEY }}
+          password: ${{ secrets.VPS_PASSWORD }}
+          port: 22
+          source: 'backend/dist/*'
+          target: '/var/www/styleslot/backend/dist'
+          strip_components: 2
+          overwrite: true
+          rm: true
+
+      - name: Reload styleslot-api via PM2
+        uses: appleboy/ssh-action@v1.0.3
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USERNAME }}
+          key: ${{ secrets.VPS_SSH_KEY }}
+          password: ${{ secrets.VPS_PASSWORD }}
+          port: 22
+          script_stop: true
+          script: |
             echo "♻️ [4/4] Reloading styleslot-api via PM2..."
+            cd /var/www/styleslot/backend
             pm2 reload styleslot-api || pm2 restart styleslot-api || pm2 start dist/main.js --name "styleslot-api"
             echo "✅ Backend deployed cleanly on https://api.styleslot.in/api/v1"
