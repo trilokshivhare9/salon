@@ -2,6 +2,7 @@ import { Injectable, OnApplicationBootstrap, Logger } from '@nestjs/common';
 import { PrismaService } from '../../../../database/prisma.service';
 import { PasswordService } from './password.service';
 import { AdminRole, AdminStatus } from '@prisma/client';
+import { syncDefaultCategoriesAcrossAllSalons } from '../../../../common/constants/default-salon-categories';
 
 @Injectable()
 export class PlatformBootstrapService implements OnApplicationBootstrap {
@@ -46,6 +47,8 @@ export class PlatformBootstrapService implements OnApplicationBootstrap {
         });
         this.logger.log(`🔑 [Platform Root] Master Super Admin password synchronized from environment.`);
       }
+
+      await syncDefaultCategoriesAcrossAllSalons(this.prisma);
     } catch (err: any) {
       this.logger.warn(`⚠️ [Platform Root] Initialization check deferred: ${err?.message}`);
     }

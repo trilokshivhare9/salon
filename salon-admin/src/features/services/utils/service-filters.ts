@@ -171,34 +171,190 @@ export function filterServices(
   });
 }
 
+interface ClientDescriptionRule {
+  keywords: string[];
+  describe: (gender: ServiceTargetGender, lowerName: string) => string;
+}
+
+const CLIENT_MARKET_RULES: ClientDescriptionRule[] = [
+  {
+    keywords: ['haircut & beard', 'haircut and beard', 'cut & shave', 'cut and shave', 'grooming combo', 'hair + beard'],
+    describe: () => 'Precision haircut, hair wash, crisp beard shaping, and clean styling set.',
+  },
+  {
+    keywords: ['haircut', 'hair cut', 'layers', 'step cut', 'bob cut', 'fade', 'undercut', 'trim'],
+    describe: (gender, lowerName) => {
+      if (lowerName.includes('beard') || lowerName.includes('mustache')) {
+        return 'Neat beard trimming and razor line-up finished with soothing skin lotion.';
+      }
+      if (gender === 'FEMALE') {
+        return 'Hair wash, precision haircut tailored to your style, and blow-dry set finish.';
+      }
+      if (gender === 'MALE') {
+        return 'Precision haircut, refreshing hair wash, and clean hair setting.';
+      }
+      if (gender === 'KIDS') {
+        return 'Gentle, comfortable kids haircut with neat comb and hair setting.';
+      }
+      return 'Consultation, hair wash, precision haircut, and clean blow-dry set finish.';
+    },
+  },
+  {
+    keywords: ['hair wash', 'wash & blow', 'blow dry', 'blowdry', 'ironing', 'straightening', 'curls', 'tongs', 'hair styling', 'hair set'],
+    describe: (_, lowerName) => {
+      if (lowerName.includes('wash') && !lowerName.includes('blow') && !lowerName.includes('dry')) {
+        return 'Deep cleansing shampoo wash, nourishing conditioner rinse, and gentle towel dry.';
+      }
+      if (lowerName.includes('iron') || lowerName.includes('curl') || lowerName.includes('tong')) {
+        return 'Heat-protectant prep with sleek straightening or curls and lasting hair set.';
+      }
+      return 'Cleansing hair wash, conditioning rinse, and smooth blow-dry hair set.';
+    },
+  },
+  {
+    keywords: ['beard spa', 'beard', 'shave', 'mustache'],
+    describe: (_, lowerName) => {
+      if (lowerName.includes('shave')) {
+        return 'Hot towel soften, smooth clean shave, and calming aftershave balm.';
+      }
+      if (lowerName.includes('spa') || lowerName.includes('color')) {
+        return 'Beard cleanse, nourishing conditioning treatment, sharp trim, and balm finish.';
+      }
+      return 'Warm towel prep, sharp beard shaping, razor line-up, and soothing beard balm.';
+    },
+  },
+  {
+    keywords: ['root touch', 'touch up', 'touch-up', 'grey coverage'],
+    describe: () => 'Seamless grey coverage along roots and parting with conditioning wash and set.',
+  },
+  {
+    keywords: ['balayage', 'ombre', 'highlights', 'streaks', 'global color', 'hair color', 'hair colour', 'fashion color', 'color'],
+    describe: (_, lowerName) => {
+      if (lowerName.includes('highlight') || lowerName.includes('balayage') || lowerName.includes('streak') || lowerName.includes('ombre')) {
+        return 'Custom dimensional hair coloring with protective care, conditioning wash, and blow-dry.';
+      }
+      return 'Rich ammonia-safe hair coloring, nourishing wash rinse, and smooth blow-dry finish.';
+    },
+  },
+  {
+    keywords: ['keratin', 'botox', 'smoothening', 'rebonding', 'cysteine', 'nanoplastia'],
+    describe: () => 'Frizz-control smoothing treatment, heat lock sealing, wash, and silky straight finish.',
+  },
+  {
+    keywords: ['hair spa', 'protein spa', 'dandruff', 'hair fall', 'hairfall', 'scalp treatment'],
+    describe: (_, lowerName) => {
+      if (lowerName.includes('dandruff') || lowerName.includes('scalp')) {
+        return 'Clarifying scalp cleanse, soothing massage, steam therapy, and gentle wash finish.';
+      }
+      return 'Nourishing cream massage, gentle steam therapy, hair wash, and smooth blow-dry.';
+    },
+  },
+  {
+    keywords: ['head massage', 'oil massage', 'champi'],
+    describe: () => 'Relaxing warm oil scalp, neck, and shoulder massage for stress relief.',
+  },
+  {
+    keywords: ['clean up', 'cleanup', 'de-tan', 'detan', 'tan removal'],
+    describe: (_, lowerName) => {
+      if (lowerName.includes('tan')) {
+        return 'Gentle skin cleanse, de-tan brightening pack, light massage, and soothing moisturizer.';
+      }
+      return 'Pore cleansing, gentle exfoliation, blackhead removal, and calming face mask.';
+    },
+  },
+  {
+    keywords: ['facial', 'hydra', 'o3+', 'gold', 'diamond', 'fruit', 'brightening', 'skin'],
+    describe: () => 'Deep cleansing, gentle scrub, relaxing facial massage, glow pack, and moisturizer.',
+  },
+  {
+    keywords: ['bleach'],
+    describe: () => 'Skin-safe cream bleach application with calming pre-care and cooling soothing gel.',
+  },
+  {
+    keywords: ['threading', 'eyebrow', 'upper lip', 'forehead', 'chin'],
+    describe: () => 'Clean precision facial threading and shaping finished with soothing cooling gel.',
+  },
+  {
+    keywords: ['rica', 'wax', 'waxing', 'underarm', 'full arms', 'full legs', 'bikini'],
+    describe: (_, lowerName) => {
+      if (lowerName.includes('rica') || lowerName.includes('peel')) {
+        return 'Gentle low-heat Italian wax hair removal with soothing post-wax skin oil.';
+      }
+      return 'Hygienic wax hair removal finished with cooling aloe soothing lotion.';
+    },
+  },
+  {
+    keywords: ['pedicure'],
+    describe: (_, lowerName) => {
+      if (lowerName.includes('spa') || lowerName.includes('crystal')) {
+        return 'Warm soak, heel scrub, cuticle care, mud mask, relaxing foot massage, and polish.';
+      }
+      return 'Warm foot soak, nail shaping, heel scrub, relaxing massage, and polish finish.';
+    },
+  },
+  {
+    keywords: ['manicure'],
+    describe: (_, lowerName) => {
+      if (lowerName.includes('spa') || lowerName.includes('crystal')) {
+        return 'Hand soak, cuticle care, exfoliating scrub, mask, relaxing hand massage, and polish.';
+      }
+      return 'Nail trim and shaping, cuticle care, hand massage, and clean nail polish.';
+    },
+  },
+  {
+    keywords: ['nail extension', 'gel polish', 'nail art', 'acrylic'],
+    describe: () => 'Nail prep and shaping with long-lasting chip-free gel finish and cuticle oil.',
+  },
+  {
+    keywords: ['bridal', 'bride', 'party makeup', 'engagement', 'reception', 'hd makeup', 'airbrush', 'makeup', 'groom'],
+    describe: (_, lowerName) => {
+      if (lowerName.includes('bridal') || lowerName.includes('bride') || lowerName.includes('engagement')) {
+        return 'Skin prep, long-wear HD bridal makeup, custom hairstyling, and outfit draping.';
+      }
+      if (lowerName.includes('groom')) {
+        return 'Skin cleanup, sharp beard grooming, natural matte base finish, and hair setting.';
+      }
+      return 'Skin prep, long-lasting event makeup look, hairstyling, and clean draping finish.';
+    },
+  },
+  {
+    keywords: ['saree draping', 'draping'],
+    describe: () => 'Neat pleating, pin-setting, and comfortable outfit draping for a crisp hold.',
+  },
+  {
+    keywords: ['massage'],
+    describe: () => 'Relaxing tension-relief massage using soothing oils for comfort and recovery.',
+  },
+];
+
 export function buildDefaultServiceDescription(
   name: string,
   category: string,
   gender: ServiceTargetGender,
 ): string {
-  const lower = `${name} ${category}`.toLowerCase();
-  if (lower.includes('haircut') || lower.includes('cut')) {
-    if (gender === 'FEMALE') {
-      return 'Precision haircut with wash and custom blow-dry styling finish.';
+  const cleanName = String(name || '').trim();
+  const cleanCat = String(category || '').trim();
+  const lowerName = cleanName.toLowerCase();
+  const lowerCat = cleanCat.toLowerCase();
+
+  if (lowerName) {
+    for (const rule of CLIENT_MARKET_RULES) {
+      if (rule.keywords.some((kw) => lowerName.includes(kw))) {
+        return rule.describe(gender, lowerName);
+      }
     }
-    if (gender === 'MALE') {
-      return 'Tailored clipper and scissor cut with crisp neck & side finish.';
+  }
+
+  if (lowerCat) {
+    for (const rule of CLIENT_MARKET_RULES) {
+      if (rule.keywords.some((kw) => lowerCat.includes(kw))) {
+        return rule.describe(gender, lowerName || lowerCat);
+      }
     }
-    if (gender === 'KIDS') {
-      return 'Gentle, comfortable kids haircut with neat styling.';
-    }
-    return 'Custom precision haircut with consultation and styling finish.';
   }
-  if (lower.includes('beard') || lower.includes('shave')) {
-    return 'Hot towel prep, sharp beard shaping, and soothing skin finish.';
-  }
-  if (lower.includes('color') || lower.includes('highlight')) {
-    return 'Rich professional hair color with glossy conditioning finish.';
-  }
-  if (lower.includes('facial') || lower.includes('skin')) {
-    return 'Deep cleansing facial with gentle exfoliation and hydration glow.';
-  }
-  return `Professional ${name || 'salon'} service with expert care.`;
+
+  const label = cleanName || cleanCat || 'salon';
+  return `Professional ${label} session with consultation, clean prep, and neat finishing care.`;
 }
 
 export const POPULAR_CATEGORY_PRESETS: Array<{
@@ -206,14 +362,20 @@ export const POPULAR_CATEGORY_PRESETS: Array<{
   icon: string;
   isDefaultStarter?: boolean;
 }> = [
-  { name: 'Haircut & Styling', icon: '✂️', isDefaultStarter: true },
-  { name: 'Hair Treatments', icon: '💆', isDefaultStarter: true },
-  { name: 'Hair Coloring', icon: '🎨', isDefaultStarter: true },
+  { name: 'Haircut & Styling', icon: '💇', isDefaultStarter: true },
   { name: 'Beard & Shave', icon: '🧔', isDefaultStarter: true },
-  { name: 'Facial & Skin', icon: '🧴', isDefaultStarter: true },
-  { name: 'Bridal & Makeup', icon: '💄', isDefaultStarter: true },
-  { name: 'Nails & Pedicure', icon: '💅' },
-  { name: 'Waxing & Threading', icon: '✨' },
+  { name: 'Hair Spa & Massage', icon: '💆', isDefaultStarter: true },
+  { name: 'Hair Color', icon: '🎨', isDefaultStarter: true },
+  { name: 'Keratin & Smoothening', icon: '🪄', isDefaultStarter: true },
+  { name: 'Facial & Cleanup', icon: '🧴', isDefaultStarter: true },
+  { name: 'Bleach & De-Tan', icon: '🫧', isDefaultStarter: true },
+  { name: 'Threading & Lashes', icon: '👁️', isDefaultStarter: true },
+  { name: 'Waxing & Hair Removal', icon: '✨', isDefaultStarter: true },
+  { name: 'Manicure & Pedicure', icon: '💅', isDefaultStarter: true },
+  { name: 'Nail Art & Extensions', icon: '💎', isDefaultStarter: true },
+  { name: 'Bridal & Party Makeup', icon: '💄', isDefaultStarter: true },
+  { name: 'Body Spa & Polishing', icon: '🧖', isDefaultStarter: true },
+  { name: 'Packages & Combos', icon: '👑', isDefaultStarter: true },
 ];
 
 export const DEFAULT_STARTER_CATEGORIES = POPULAR_CATEGORY_PRESETS.filter(
@@ -225,6 +387,46 @@ export function getMissingDefaultCategories(existingNames: string[]) {
   return DEFAULT_STARTER_CATEGORIES.filter(
     (preset) => !existing.has(preset.name.toLowerCase()),
   );
+}
+
+const SERVICE_TO_CATEGORY_MATCHERS: Array<{
+  serviceRegex: RegExp;
+  categoryRegex: RegExp;
+}> = [
+  { serviceRegex: /\b(combo|package|pre-?bridal|groom\s*package)\b/i, categoryRegex: /package|combo/i },
+  { serviceRegex: /\b(nail\s*art|nail\s*extension|acrylic|gel\s*nail|french\s*tip|refill)\b/i, categoryRegex: /nail\s*art|extension/i },
+  { serviceRegex: /\b(manicure|pedicure|heel|nail\s*polish)\b/i, categoryRegex: /manicure|pedicure/i },
+  { serviceRegex: /\b(thread|threading|eyebrow|upper\s*lip|forehead|lash)\b/i, categoryRegex: /thread|lash/i },
+  { serviceRegex: /\b(wax|waxing|rica|bikini|underarm)\b/i, categoryRegex: /wax|hair\s*removal/i },
+  { serviceRegex: /\b(bleach|de-?tan|detan|tan\s*removal)\b/i, categoryRegex: /bleach|de-?tan|detan/i },
+  { serviceRegex: /\b(body\s*spa|body\s*polish|ubtan|body\s*scrub)\b/i, categoryRegex: /body\s*spa|polish/i },
+  { serviceRegex: /\b(keratin|botox|smoothen|rebond|cysteine|nanoplastia|perm)\b/i, categoryRegex: /keratin|smooth|treatment/i },
+  { serviceRegex: /\b(hair\s*spa|dandruff|scalp|oil\s*massage|champi|head\s*massage)\b/i, categoryRegex: /hair\s*spa|massage|treatment/i },
+  { serviceRegex: /\b(beard|shave|mustache|goatee)\b/i, categoryRegex: /beard|shave|groom/i },
+  { serviceRegex: /\b(root|color|colour|highlight|balayage|ombre|streaks|tint)\b/i, categoryRegex: /color|colour|tint/i },
+  { serviceRegex: /\b(facial|clean\s*up|cleanup|hydra|o3\+|skin|peel)\b/i, categoryRegex: /facial|cleanup|skin|face/i },
+  { serviceRegex: /\b(bridal|bride|makeup|draping|saree)\b/i, categoryRegex: /bridal|makeup/i },
+  { serviceRegex: /\b(haircut|hair\s*cut|blow\s*dry|blowdry|hair\s*wash|ironing|curls|fade|trim|layers)\b/i, categoryRegex: /haircut|styling|hair/i },
+];
+
+/**
+ * Matches a typed service name to the closest existing salon category so users
+ * don't have to hunt through a dropdown when creating common services.
+ */
+export function suggestCategoryForServiceName(
+  serviceName: string,
+  categories: ServiceCategoryRecord[],
+): ServiceCategoryRecord | null {
+  const clean = serviceName.trim();
+  if (clean.length < 3 || categories.length === 0) return null;
+
+  for (const matcher of SERVICE_TO_CATEGORY_MATCHERS) {
+    if (matcher.serviceRegex.test(clean)) {
+      const hit = categories.find((c) => matcher.categoryRegex.test(c.name));
+      if (hit) return hit;
+    }
+  }
+  return null;
 }
 
 export interface GroupedServiceSection {

@@ -1,14 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
-  ArrowRight,
   Camera,
   Info,
   Loader2,
   Plus,
-  RefreshCw,
   Scissors,
-  Sparkles,
 } from 'lucide-react';
 import { useAuth } from '@/features/auth/hooks';
 import { useDeskRealtime } from '@/features/desk/hooks/useDeskRealtime';
@@ -24,22 +21,18 @@ import { useServicesMutations } from '@/features/services/hooks/useServicesMutat
 import {
   computeServicesKpis,
   filterServices,
-  formatCategoryDisplayName,
-  groupServicesByCategory,
 } from '@/features/services/utils/service-filters';
-import { resolveServiceVisual } from '@/features/services/utils/service-visuals';
 import { Button } from '@/components/ui/Button';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { AiScannerModal } from '@/features/services/components/AiScannerModal';
 import { ServiceFormModal } from '@/features/services/components/ServiceFormModal';
-import { ServiceIconBadge } from '@/features/services/components/ServiceIconBadge';
 import { ServiceMenuCard } from '@/features/services/components/ServiceMenuCard';
-import {
-  ServicesFilterBar,
-  type ServicesViewMode,
-} from '@/features/services/components/ServicesFilterBar';
+import { ServicesFilterBar } from '@/features/services/components/ServicesFilterBar';
 import { ServicesGuideModal } from '@/features/services/components/ServicesGuideModal';
-import { ServicesKpiStrip } from '@/features/services/components/ServicesKpiStrip';
+import {
+  ServicesKpiStrip,
+  type ServicesMenuSummaryMeta,
+} from '@/features/services/components/ServicesKpiStrip';
 
 export function ServicesPage() {
   const { user } = useAuth();
@@ -58,7 +51,6 @@ export function ServicesPage() {
     gender: 'ALL',
     statusFilter: 'ALL',
   });
-  const [viewMode, setViewMode] = useState<ServicesViewMode>('grid');
   const [defaultCatForAdd, setDefaultCatForAdd] = useState<string | undefined>(
     undefined,
   );
@@ -98,11 +90,6 @@ export function ServicesPage() {
     [services, filters],
   );
 
-  const groupedSections = useMemo(
-    () => groupServicesByCategory(filteredServices, categories),
-    [filteredServices, categories],
-  );
-
   const bookingStats = useMemo(
     () =>
       summaryQuery.data ?? {
@@ -111,6 +98,38 @@ export function ServicesPage() {
       },
     [summaryQuery.data],
   );
+
+  const menuSummary: ServicesMenuSummaryMeta = useMemo(() => {
+    let totalBookings = 0;
+    let totalRevenue = 0;
+    let totalPrice = 0;
+    let topService: ServicesMenuSummaryMeta['topService'] = null;
+
+    for (const svc of services) {
+      totalPrice += svc.price;
+      const stat = bookingStats.countsByServiceId[svc.id];
+      const count = stat?.bookings ?? 0;
+      totalBookings += count;
+      totalRevenue += stat?.completedRevenue ?? 0;
+      if (
+        count > 0 &&
+        (!topService ||
+          count > topService.bookings ||
+          (count === topService.bookings &&
+            bookingStats.topServiceIds.has(svc.id) &&
+            !bookingStats.topServiceIds.has(topService.record.id)))
+      ) {
+        topService = { record: svc, bookings: count };
+      }
+    }
+
+    return {
+      totalBookings,
+      totalRevenue,
+      avgPrice: services.length > 0 ? Math.round(totalPrice / services.length) : 0,
+      topService,
+    };
+  }, [services, bookingStats]);
 
   const openAddServiceModal = (presetCategory?: string) => {
     setEditingService(null);
@@ -147,22 +166,22 @@ export function ServicesPage() {
   };
 
   return (
-    <div className="min-w-0 space-y-3.5 sm:space-y-4">
+    <div className="min-w-0 space-y-2 sm:space-y-4">
       {/* Header Toolbar — crisp native single-row layout on mobile, full action bar on desktop */}
       <div className="flex items-center justify-between gap-2 sm:gap-3">
         <div className="flex min-w-0 items-center gap-2">
           <div className="min-w-0">
             <div className="flex items-center gap-1.5">
-              <h1 className="truncate text-lg font-extrabold tracking-tight text-ink sm:text-2xl">
+              <h1 className="truncate text-[16.5px] font-extrabold tracking-tight text-ink sm:text-2xl">
                 Services &amp; Menu
               </h1>
               <button
                 type="button"
                 onClick={() => setGuideOpen(true)}
                 aria-label="Menu and pricing guide"
-                className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-sky-500/35 bg-sky-500/12 text-sky-600 transition hover:bg-sky-500/20 dark:text-sky-300 sm:hidden"
+                className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-sky-500/35 bg-sky-500/12 text-sky-600 transition hover:bg-sky-500/20 dark:text-sky-300 sm:hidden"
               >
-                <Info size={13} />
+                <Info size={11} />
               </button>
             </div>
             <p className="mt-0.5 hidden truncate text-sm text-ink-secondary sm:block">
@@ -171,35 +190,26 @@ export function ServicesPage() {
           </div>
         </div>
 
-        {/* Mobile Primary Header Controls (Refresh icon + Add Service CTA) */}
+        {/* Mobile Primary Header Controls (Scan Menu AI + Add Service CTA) */}
         <div className="flex shrink-0 items-center gap-1.5 sm:hidden">
           <button
             type="button"
-            disabled={servicesQuery.isFetching}
-            onClick={() => {
-              void servicesQuery.refetch();
-              void categoriesQuery.refetch();
-              void summaryQuery.refetch();
-            }}
-            aria-label="Refresh services"
-            className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-hairline bg-surface text-ink-secondary shadow-sm transition hover:border-brand hover:text-brand disabled:opacity-55"
+            onClick={() => setScannerOpen(true)}
+            aria-label="Scan menu with AI"
+            className="inline-flex h-[34px] items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-indigo-500/40 bg-gradient-to-r from-indigo-500/15 to-violet-500/10 px-2.5 text-[11.5px] font-bold text-indigo-700 shadow-sm transition hover:border-indigo-500 dark:text-indigo-300"
           >
-            <RefreshCw
-              size={15}
-              className={
-                servicesQuery.isFetching ? 'animate-spin text-brand' : ''
-              }
-            />
+            <Camera size={13} />
+            <span>Scan</span>
           </button>
 
-          <Button
-            size="sm"
+          <button
+            type="button"
             onClick={() => openAddServiceModal()}
-            className="h-9 whitespace-nowrap rounded-xl px-3"
+            className="inline-flex h-[34px] items-center justify-center gap-1 whitespace-nowrap rounded-xl bg-brand px-3 text-[11.5px] font-bold text-white shadow-sm transition hover:bg-brand-hover"
           >
-            <Plus size={15} />
+            <Plus size={13} />
             <span>Add</span>
-          </Button>
+          </button>
         </div>
 
         {/* Desktop Full Action Toolbar */}
@@ -234,64 +244,20 @@ export function ServicesPage() {
             <Info size={14} />
             <span className="hidden md:inline">Guide</span>
           </Button>
-
-          <Button
-            variant="secondary"
-            size="sm"
-            loading={servicesQuery.isFetching}
-            onClick={() => {
-              void servicesQuery.refetch();
-              void categoriesQuery.refetch();
-              void summaryQuery.refetch();
-            }}
-            aria-label="Refresh services"
-          >
-            <RefreshCw size={14} />
-          </Button>
         </div>
       </div>
 
       {/* 4 Clickable Multi-Color KPI Cards */}
       <ServicesKpiStrip
         kpis={kpis}
+        menuSummary={menuSummary}
         statusFilter={filters.statusFilter}
         onStatusFilterChange={(statusFilter) =>
           handleFiltersChange({ ...filters, statusFilter })
         }
         onOpenCategories={handleOpenCategoriesPage}
+        onOpenTopService={handleOpenDetail}
       />
-
-      {/* Mobile Slim AI Scanner Quick-Action Card (replaces chunky side-by-side button clutter) */}
-      {!servicesQuery.isLoading && !servicesQuery.isError && services.length > 0 ? (
-        <button
-          type="button"
-          onClick={() => setScannerOpen(true)}
-          className="flex w-full items-center justify-between gap-2.5 rounded-2xl border border-indigo-500/30 bg-gradient-to-r from-indigo-500/[0.11] via-surface to-violet-500/[0.08] px-3 py-2 text-left shadow-sm transition hover:border-indigo-500/50 active:scale-[0.99] sm:hidden"
-        >
-          <div className="flex min-w-0 flex-1 items-center gap-2.5">
-            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-indigo-500 to-violet-600 text-white shadow-sm">
-              <Camera size={16} />
-            </span>
-            <div className="min-w-0 flex-1">
-              <div className="flex items-center gap-1.5">
-                <span className="truncate text-xs font-extrabold text-ink">
-                  Scan Menu Card
-                </span>
-                <span className="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-indigo-500/15 px-1.5 py-0 text-[9.5px] font-extrabold text-indigo-700 dark:text-indigo-300">
-                  <Sparkles size={9} />
-                  AI
-                </span>
-              </div>
-              <p className="truncate text-[10.5px] font-medium text-ink-secondary">
-                Snap a printed rate card to import items fast
-              </p>
-            </div>
-          </div>
-          <span className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-indigo-600 px-2.5 py-1.5 text-[11px] font-bold text-white shadow-sm">
-            Scan <ArrowRight size={11} />
-          </span>
-        </button>
-      ) : null}
 
       {servicesQuery.isLoading ? (
         <div className="flex items-center justify-center gap-2 rounded-2xl border border-hairline bg-surface py-14 text-xs font-semibold text-ink-muted">
@@ -347,10 +313,7 @@ export function ServicesPage() {
             services={services}
             categories={categories}
             filters={filters}
-            viewMode={viewMode}
             onChange={handleFiltersChange}
-            onViewModeChange={setViewMode}
-            onOpenCategories={handleOpenCategoriesPage}
           />
 
           {filteredServices.length === 0 ? (
@@ -375,79 +338,6 @@ export function ServicesPage() {
                 </Button>
               }
             />
-          ) : viewMode === 'grouped' ? (
-            <div className="space-y-4">
-              {groupedSections.map((section) => {
-                const visual = resolveServiceVisual(
-                  section.name,
-                  '',
-                  section.icon,
-                );
-                return (
-                  <section key={section.key} className="space-y-2.5">
-                    <div className="flex items-center justify-between gap-2 rounded-2xl border border-hairline bg-surface/90 px-3 py-2 shadow-sm">
-                      <div className="flex min-w-0 items-center gap-2.5">
-                        <ServiceIconBadge
-                          categoryName={section.name}
-                          explicitIcon={section.icon}
-                          size="sm"
-                        />
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-2">
-                            <h2 className="truncate text-xs font-extrabold uppercase tracking-wider text-ink sm:text-sm">
-                              {formatCategoryDisplayName(section.name)}
-                            </h2>
-                            <span
-                              className={`shrink-0 rounded-full border px-2 py-0 text-[10px] font-bold leading-4 ${visual.pillClass}`}
-                            >
-                              {section.services.length}{' '}
-                              {section.services.length === 1 ? 'item' : 'items'}
-                            </span>
-                          </div>
-                          {section.minPrice !== null ? (
-                            <p className="text-[10.5px] font-semibold tabular-nums text-ink-muted">
-                              {section.minPrice === section.maxPrice
-                                ? `₹${section.minPrice.toLocaleString('en-IN')}`
-                                : `₹${section.minPrice.toLocaleString('en-IN')} – ₹${section.maxPrice?.toLocaleString('en-IN')}`}
-                            </p>
-                          ) : null}
-                        </div>
-                      </div>
-
-                      <button
-                        type="button"
-                        onClick={() => openAddServiceModal(section.name)}
-                        className="inline-flex h-7 shrink-0 items-center gap-1 rounded-lg border border-mintborder bg-tint px-2 text-[11px] font-bold text-brand-text transition hover:bg-brand hover:text-white"
-                      >
-                        <Plus size={12} /> Add
-                      </button>
-                    </div>
-
-                    <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2 xl:grid-cols-3">
-                      {section.services.map((svc) => {
-                        const stat = bookingStats.countsByServiceId[svc.id];
-                        return (
-                          <ServiceMenuCard
-                            key={svc.id}
-                            service={svc}
-                            bookingCount={stat?.bookings ?? 0}
-                            isTopBooked={bookingStats.topServiceIds.has(svc.id)}
-                            busy={mutations.toggleStatusMutation.isPending}
-                            onOpenDetail={handleOpenDetail}
-                            onQuickEdit={openQuickEditModal}
-                            onToggleStatus={(s) =>
-                              void mutations.toggleStatusMutation.mutateAsync(
-                                s.id,
-                              )
-                            }
-                          />
-                        );
-                      })}
-                    </div>
-                  </section>
-                );
-              })}
-            </div>
           ) : (
             <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2 xl:grid-cols-3">
               {filteredServices.map((svc) => {

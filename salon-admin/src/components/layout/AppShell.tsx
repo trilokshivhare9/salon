@@ -1,6 +1,7 @@
-import type { ReactNode } from 'react';
+import { useRef, type ReactNode } from 'react';
 import { useAuth } from '@/features/auth/hooks';
 import { InstallPwaBanner } from '@/components/ui/InstallPwaBanner';
+import { PullToRefresh } from '@/components/ui/PullToRefresh';
 import { DesktopSidebar } from '@/components/layout/DesktopSidebar';
 import { MobileBottomNav } from '@/components/layout/MobileBottomNav';
 import { MobileTopBar } from '@/components/layout/MobileTopBar';
@@ -14,6 +15,7 @@ interface AppShellProps {
 
 export function AppShell({ salonSlug, children }: AppShellProps) {
   const { user, logout, isLoggingOut } = useAuth();
+  const mainScrollRef = useRef<HTMLElement | null>(null);
 
   if (!user) return null;
 
@@ -35,9 +37,14 @@ export function AppShell({ salonSlug, children }: AppShellProps) {
             loggingOut={isLoggingOut}
           />
 
-          <main className="no-scrollbar mx-auto w-full max-w-6xl flex-1 overflow-y-auto overscroll-y-contain px-3.5 pb-5 pt-3.5 sm:px-6 sm:pt-5 md:overflow-visible md:pb-10 lg:px-8">
-            <InstallPwaBanner />
-            {children}
+          <main
+            ref={mainScrollRef}
+            className="no-scrollbar mx-auto w-full max-w-6xl flex-1 overflow-y-auto overscroll-y-contain px-3.5 pb-5 pt-3.5 sm:px-6 sm:pt-5 md:overflow-visible md:pb-10 lg:px-8"
+          >
+            <PullToRefresh scrollContainerRef={mainScrollRef}>
+              <InstallPwaBanner />
+              {children}
+            </PullToRefresh>
           </main>
 
           <MobileBottomNav salonSlug={salonSlug} />

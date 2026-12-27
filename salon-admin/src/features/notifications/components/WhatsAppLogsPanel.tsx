@@ -7,7 +7,6 @@ import {
   Loader2,
   MessageSquare,
   Phone,
-  RefreshCw,
   Search,
   X,
 } from 'lucide-react';
@@ -25,14 +24,12 @@ interface WhatsAppLogsPanelProps {
   logs: WhatsAppLogEntry[];
   loading?: boolean;
   error?: string | null;
-  onRefresh: () => void;
 }
 
 export function WhatsAppLogsPanel({
   logs,
   loading = false,
   error = null,
-  onRefresh,
 }: WhatsAppLogsPanelProps) {
   const [filter, setFilter] = useState<WaFilter>('ALL');
   const [phoneSearch, setPhoneSearch] = useState('');
@@ -127,15 +124,6 @@ export function WhatsAppLogsPanel({
               </button>
             ) : null}
           </div>
-
-          <button
-            type="button"
-            onClick={onRefresh}
-            aria-label="Refresh WhatsApp logs"
-            className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-hairline bg-canvas text-ink-secondary transition hover:border-mintborder hover:text-brand"
-          >
-            <RefreshCw size={14} className={loading ? 'animate-spin' : ''} />
-          </button>
         </div>
       </div>
 

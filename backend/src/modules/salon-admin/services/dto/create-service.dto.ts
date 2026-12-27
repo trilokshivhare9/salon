@@ -72,6 +72,12 @@ export class CreateServiceDto {
   @IsOptional()
   categoryId?: string;
 
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @IsString()
+  @IsOptional()
+  @MaxLength(16)
+  categoryIcon?: string;
+
   @IsEnum(ServiceGender, { message: 'targetGender must be MALE, FEMALE, UNISEX, or KIDS' })
   @IsOptional()
   targetGender?: ServiceGender;
@@ -119,6 +125,12 @@ export class UpdateServiceDto {
   @IsUUID('4', { message: 'categoryId must be a valid UUID' })
   @IsOptional()
   categoryId?: string;
+
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @IsString()
+  @IsOptional()
+  @MaxLength(16)
+  categoryIcon?: string;
 
   @IsEnum(ServiceGender, { message: 'targetGender must be MALE, FEMALE, UNISEX, or KIDS' })
   @IsOptional()

@@ -159,18 +159,6 @@ export function BookingsPage() {
             <Info size={14} />
             <span className="hidden sm:inline">Booking Guide</span>
           </Button>
-
-          <Button
-            variant="secondary"
-            size="sm"
-            loading={appointmentsQuery.isFetching}
-            onClick={() => appointmentsQuery.refetch()}
-            aria-label="Refresh appointments"
-            className="shrink-0"
-          >
-            <RefreshCw size={14} />
-            <span className="hidden sm:inline">Refresh</span>
-          </Button>
         </div>
       </div>
 

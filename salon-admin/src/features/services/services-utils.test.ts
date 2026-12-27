@@ -6,17 +6,20 @@ import {
   serviceStatsSummarySchema,
 } from '@/features/services/schemas';
 import {
+  formatCategoryIcon,
   guessCategoryIcon,
   normalizeTargetGender,
 } from '@/features/services/utils/category-icons';
 import {
   buildCategoryOverviews,
+  buildDefaultServiceDescription,
   computeServicesKpis,
   filterServices,
   getMissingDefaultCategories,
   groupServicesByCategory,
   normalizeServiceCategory,
   normalizeServiceRecord,
+  suggestCategoryForServiceName,
 } from '@/features/services/utils/service-filters';
 import { resolveServiceVisual } from '@/features/services/utils/service-visuals';
 import {
@@ -153,16 +156,18 @@ describe('services validation, normalization, filters, and icons', () => {
     expect(normalizeTargetGender('children')).toBe('KIDS');
   });
 
-  it('assigns distinct multi-color vector visual themes and computes service booking insights', () => {
+  it('assigns distinct multi-color emoji visual themes and computes service booking insights', () => {
     const colorVis = resolveServiceVisual('Hair Coloring', 'Full Foil', 'scissors');
     const permVis = resolveServiceVisual('Hair And Reformation', 'Full Perm', 'scissors');
     const emojiMappedVis = resolveServiceVisual('Hair Treatments', 'Relaxer', '💆');
     const makeupMappedVis = resolveServiceVisual('Hair And Makeup', 'Senior Stylist', '💄');
+    const autoColorVis = resolveServiceVisual('Hair Color', 'Balayage');
     expect(colorVis.tone).toBe('rose');
     expect(permVis.tone).toBe('violet');
-    expect(colorVis.customEmoji).toBeNull();
-    expect(emojiMappedVis.customEmoji).toBeNull();
-    expect(makeupMappedVis.customEmoji).toBeNull();
+    expect(colorVis.customEmoji).toBe('💇');
+    expect(emojiMappedVis.customEmoji).toBe('💆');
+    expect(makeupMappedVis.customEmoji).toBe('💄');
+    expect(autoColorVis.customEmoji).toBe('🎨');
 
     const svc = normalizeServiceRecord({
       id: 'sv-1',
@@ -248,19 +253,22 @@ describe('services validation, normalization, filters, and icons', () => {
     expect(overviews[1].minPrice).toBeNull();
   });
 
-  it('identifies missing default starter categories including Hair Treatments', () => {
+  it('identifies missing default starter categories including Hair Spa & Nail Art', () => {
     const missingFromEmpty = getMissingDefaultCategories([]);
-    expect(missingFromEmpty.map((d) => d.name)).toContain('Hair Treatments');
+    expect(missingFromEmpty.map((d) => d.name)).toContain('Hair Spa & Massage');
+    expect(missingFromEmpty.map((d) => d.name)).toContain('Nail Art & Extensions');
     expect(missingFromEmpty.map((d) => d.name)).toContain('Haircut & Styling');
 
     const missingAfterPartial = getMissingDefaultCategories([
       'haircut & styling',
-      'HAIR COLORING',
+      'HAIR COLOR',
     ]);
     expect(missingAfterPartial.map((d) => d.name)).not.toContain(
       'Haircut & Styling',
     );
-    expect(missingAfterPartial.map((d) => d.name)).toContain('Hair Treatments');
+    expect(missingAfterPartial.map((d) => d.name)).toContain('Hair Spa & Massage');
+    expect(formatCategoryIcon('palette', 'Hair Color')).toBe('🎨');
+    expect(formatCategoryIcon('droplets', 'Facial & Cleanup')).toBe('🧴');
   });
 
   it('groups filtered services by category and computes top-booked hero badges', () => {
@@ -406,5 +414,28 @@ describe('services validation, normalization, filters, and icons', () => {
       ],
     });
     expect(insightsRes.success).toBe(true);
+  });
+
+  it('builds concrete market-matched descriptions across common salon services', () => {
+    expect(
+      buildDefaultServiceDescription("Men's Haircut", 'Haircut & Styling', 'MALE'),
+    ).toContain('hair wash');
+    expect(
+      buildDefaultServiceDescription('Hair Spa', 'Hair Treatments', 'FEMALE'),
+    ).toContain('steam');
+    expect(
+      buildDefaultServiceDescription('Beard Shaping', 'Beard & Shave', 'MALE'),
+    ).toContain('beard shaping');
+    expect(
+      buildDefaultServiceDescription('Rica Waxing', 'Waxing & Threading', 'FEMALE'),
+    ).toContain('wax');
+
+    const sampleCats = [
+      normalizeServiceCategory({ id: 'c1', name: 'Haircut & Styling' }),
+      normalizeServiceCategory({ id: 'c2', name: 'Beard & Shave' }),
+      normalizeServiceCategory({ id: 'c3', name: 'Facial & Skin' }),
+    ];
+    expect(suggestCategoryForServiceName('Royal Beard Trim', sampleCats)?.id).toBe('c2');
+    expect(suggestCategoryForServiceName('O3+ Glow Facial', sampleCats)?.id).toBe('c3');
   });
 });

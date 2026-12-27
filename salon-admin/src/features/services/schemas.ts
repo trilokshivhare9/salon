@@ -31,6 +31,7 @@ export const serviceFormSchema = z.object({
     .min(1, 'Select or enter a category')
     .max(50, 'Category name cannot exceed 50 characters'),
   categoryId: z.string().uuid().optional().or(z.literal('')),
+  categoryIcon: z.string().trim().max(16).optional(),
   targetGender: z.enum(SERVICE_GENDERS).default('UNISEX'),
   stylistIds: z.array(z.string().min(1)).optional(),
 });

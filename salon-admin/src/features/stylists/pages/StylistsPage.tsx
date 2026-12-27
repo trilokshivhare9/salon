@@ -7,7 +7,6 @@ import {
   Info,
   Loader2,
   Plus,
-  RefreshCw,
   Search,
   Users,
   X,
@@ -227,24 +226,6 @@ export function StylistsPage() {
             <Building2 size={15} />
           </button>
 
-          <button
-            type="button"
-            disabled={stylistsQuery.isFetching}
-            onClick={() => {
-              void stylistsQuery.refetch();
-              void salonHoursQuery.refetch();
-            }}
-            aria-label="Refresh stylists"
-            className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-hairline bg-surface text-ink-secondary shadow-sm transition hover:border-brand hover:text-brand disabled:opacity-55"
-          >
-            <RefreshCw
-              size={15}
-              className={
-                stylistsQuery.isFetching ? 'animate-spin text-brand' : ''
-              }
-            />
-          </button>
-
           <Button
             size="sm"
             onClick={() => setAddModalOpen(true)}
@@ -286,22 +267,6 @@ export function StylistsPage() {
             <Info size={14} />
             <span className="hidden md:inline">Guide</span>
           </Button>
-
-          <button
-            type="button"
-            disabled={stylistsQuery.isFetching}
-            onClick={() => {
-              void stylistsQuery.refetch();
-              void salonHoursQuery.refetch();
-            }}
-            aria-label="Refresh stylists"
-            className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-hairline bg-surface text-ink shadow-sm transition hover:border-brand hover:text-brand disabled:opacity-55"
-          >
-            <RefreshCw
-              size={14}
-              className={stylistsQuery.isFetching ? 'animate-spin text-brand' : ''}
-            />
-          </button>
         </div>
       </div>
 

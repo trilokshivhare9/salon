@@ -1,7 +1,9 @@
 import {
   Crown,
   Droplets,
+  Eye,
   Flower2,
+  Gem,
   HeartHandshake,
   Palette,
   Scissors,
@@ -10,6 +12,7 @@ import {
   Wand2,
   type LucideIcon,
 } from 'lucide-react';
+import { formatCategoryIcon } from '@/features/services/utils/category-icons';
 
 export type ServiceVisualTone =
   | 'emerald'
@@ -109,15 +112,23 @@ const ICON_TOKEN_TO_LUCIDE: Record<
   scissors: { icon: Scissors, tone: 'emerald' },
   scissor: { icon: Scissors, tone: 'emerald' },
   '✂️': { icon: Scissors, tone: 'emerald' },
+  '💇': { icon: Scissors, tone: 'emerald' },
+  '💈': { icon: Scissors, tone: 'emerald' },
   sparkles: { icon: Sparkles, tone: 'violet' },
-  '✨': { icon: Sparkles, tone: 'violet' },
+  '✨': { icon: Sparkles, tone: 'teal' },
   palette: { icon: Palette, tone: 'rose' },
   '🎨': { icon: Palette, tone: 'rose' },
-  '💄': { icon: Sparkles, tone: 'amber' },
-  '💅': { icon: Sparkles, tone: 'rose' },
+  '💄': { icon: Sparkles, tone: 'rose' },
+  '💅': { icon: Sparkles, tone: 'amber' },
+  '💎': { icon: Gem, tone: 'rose' },
+  gem: { icon: Gem, tone: 'rose' },
+  '👁️': { icon: Eye, tone: 'violet' },
+  eye: { icon: Eye, tone: 'violet' },
   '💆': { icon: HeartHandshake, tone: 'sky' },
   '💆‍♀️': { icon: HeartHandshake, tone: 'sky' },
+  '🧖': { icon: HeartHandshake, tone: 'sky' },
   '🧴': { icon: Droplets, tone: 'teal' },
+  '🫧': { icon: Droplets, tone: 'teal' },
   droplets: { icon: Droplets, tone: 'teal' },
   '🧔': { icon: UserCheck, tone: 'sky' },
   user: { icon: UserCheck, tone: 'sky' },
@@ -125,6 +136,7 @@ const ICON_TOKEN_TO_LUCIDE: Record<
   '👑': { icon: Crown, tone: 'amber' },
   '🌸': { icon: Flower2, tone: 'teal' },
   wand2: { icon: Wand2, tone: 'violet' },
+  '🪄': { icon: Wand2, tone: 'violet' },
 };
 
 export function resolveServiceVisual(
@@ -137,30 +149,39 @@ export function resolveServiceVisual(
   let tone: ServiceVisualTone = 'emerald';
   let icon: LucideIcon = Scissors;
 
-  if (/color|dye|tint|foil|highlight|balayage|bleach|retouch|gloss/.test(combined)) {
+  if (/package|combo|vip|senior|director/.test(combined)) {
+    tone = 'amber';
+    icon = Crown;
+  } else if (/nail\s*art|extension|acrylic|gel\s*nail/.test(combined)) {
     tone = 'rose';
-    icon = Palette;
-  } else if (/reformation|perm|straight|smooth|keratin|relaxer|rebond|botox/.test(combined)) {
-    tone = 'violet';
-    icon = Wand2;
-  } else if (/makeup|bridal|glam|lash|brow|nail|mani|pedi|lip|party/.test(combined)) {
+    icon = Gem;
+  } else if (/manicure|pedicure|mani|pedi|nail/.test(combined)) {
     tone = 'amber';
     icon = Sparkles;
-  } else if (/skin|facial|cleanup|peel|hydra|detan|wash|shampoo|scrub/.test(combined)) {
+  } else if (/thread|lash|eyebrow|brow|eye/.test(combined)) {
+    tone = 'violet';
+    icon = Eye;
+  } else if (/wax|laser|floral|herbal|hair\s*removal/.test(combined)) {
+    tone = 'teal';
+    icon = Flower2;
+  } else if (/keratin|botox|smooth|rebond|cysteine|perm|straight|relaxer/.test(combined)) {
+    tone = 'violet';
+    icon = Wand2;
+  } else if (/color|colour|dye|tint|foil|highlight|balayage|retouch|gloss/.test(combined)) {
+    tone = 'rose';
+    icon = Palette;
+  } else if (/makeup|bridal|glam|draping/.test(combined)) {
+    tone = 'rose';
+    icon = Sparkles;
+  } else if (/bleach|detan|de-tan|skin|facial|cleanup|clean\s*up|peel|hydra|wash|shampoo|scrub/.test(combined)) {
     tone = 'teal';
     icon = Droplets;
-  } else if (/massage|spa|therapy|relax|reflexology|head/.test(combined)) {
-    tone = 'sky';
-    icon = HeartHandshake;
   } else if (/beard|shave|groom|moustache|mustache/.test(combined)) {
     tone = 'sky';
     icon = UserCheck;
-  } else if (/vip|package|combo|senior|director/.test(combined)) {
-    tone = 'amber';
-    icon = Crown;
-  } else if (/wax|thread|laser|floral|herbal/.test(combined)) {
-    tone = 'teal';
-    icon = Flower2;
+  } else if (/massage|spa|therapy|relax|reflexology|head|body|polish/.test(combined)) {
+    tone = 'sky';
+    icon = HeartHandshake;
   }
 
   const cleanIcon = String(explicitIcon || '').trim();
@@ -170,9 +191,12 @@ export function resolveServiceVisual(
     icon = mappedPreset.icon;
   }
 
-  // Always prefer cohesive Lucide SVG vectors on menu cards when a known icon/preset emoji is stored.
-  const customEmoji =
-    cleanIcon && !mappedPreset && !cleanIcon.startsWith('<') ? cleanIcon : null;
+  // Render colorful Unicode emoji everywhere across menu & category badges (consistent with WhatsApp)
+  const resolvedEmoji = formatCategoryIcon(
+    cleanIcon || undefined,
+    categoryName || serviceName || undefined,
+  );
+  const customEmoji = resolvedEmoji || null;
 
   return {
     tone,

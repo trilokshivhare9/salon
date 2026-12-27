@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { AlertTriangle, Loader2, RefreshCw } from 'lucide-react';
+import { AlertTriangle, Loader2 } from 'lucide-react';
 import { useAuth } from '@/features/auth/hooks';
 import type { AnalyticsRange } from '@/features/analytics/types';
 import { useSalonAnalytics } from '@/features/analytics/hooks/useSalonAnalytics';
@@ -15,32 +15,19 @@ import { TopServicesCard } from '@/features/analytics/components/TopServicesCard
 export function AnalyticsPage() {
   const { user } = useAuth();
   const [range, setRange] = useState<AnalyticsRange>('6m');
-  const { snapshot, loyalty, isLoading, isError, error, isFetching, refetch } =
+  const { snapshot, loyalty, isLoading, isError, error, refetch } =
     useSalonAnalytics(range);
   const salonSlug = user?.salon?.slug || '';
 
   return (
     <div className="space-y-3.5 sm:space-y-5">
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          <h1 className="text-lg font-extrabold tracking-tight text-ink sm:text-2xl">
-            Earnings &amp; Insights
-          </h1>
-          <p className="mt-0.5 truncate text-[11.5px] text-ink-secondary sm:text-sm">
-            Revenue trends, top services &amp; stylist performance
-          </p>
-        </div>
-
-        <Button
-          variant="secondary"
-          size="sm"
-          loading={isFetching}
-          onClick={() => refetch()}
-          className="shrink-0"
-        >
-          <RefreshCw size={14} />
-          <span className="hidden sm:inline">Refresh</span>
-        </Button>
+      <div>
+        <h1 className="text-lg font-extrabold tracking-tight text-ink sm:text-2xl">
+          Earnings &amp; Insights
+        </h1>
+        <p className="mt-0.5 truncate text-[11.5px] text-ink-secondary sm:text-sm">
+          Revenue trends, top services &amp; stylist performance
+        </p>
       </div>
 
       <AnalyticsRangeSelector value={range} onChange={setRange} />

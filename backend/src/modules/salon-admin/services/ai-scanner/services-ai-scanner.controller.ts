@@ -8,6 +8,7 @@ import {
 } from '@nestjs/common';
 import { ServicesAiScannerService } from './services-ai-scanner.service';
 import { ScanMenuRequestDto } from './dto/scan-menu-request.dto';
+import { SuggestServiceDescriptionDto } from './dto/suggest-service-description.dto';
 import { BulkImportServicesDto } from './dto/bulk-import-services.dto';
 import { ServicesService } from '../services.service';
 import { JwtAuthGuard } from '../../../../common/guards/jwt-auth.guard';
@@ -48,6 +49,16 @@ export class ServicesAiScannerController {
       count: services.length,
       services,
     };
+  }
+
+  /**
+   * POST /api/v1/services/suggest-description
+   * Returns a crisp, market-matched 1-sentence service description using Gemini + catalog fallback
+   */
+  @Roles(AdminRole.SALON_OWNER, AdminRole.SUPER_ADMIN)
+  @Post('suggest-description')
+  async suggestServiceDescription(@Body() dto: SuggestServiceDescriptionDto) {
+    return this.aiScannerService.suggestServiceDescription(dto);
   }
 
   /**

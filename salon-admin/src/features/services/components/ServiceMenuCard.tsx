@@ -55,7 +55,7 @@ export function ServiceMenuCard({
 
   return (
     <article
-      className={`group flex min-w-0 flex-col justify-between overflow-hidden rounded-2xl border p-3.5 transition-all sm:p-4 ${cardSurfaceClass}`}
+      className={`group flex min-w-0 flex-col justify-between overflow-hidden rounded-[20px] border p-2.5 transition-all sm:rounded-2xl sm:p-4 ${cardSurfaceClass}`}
     >
       {/* Main Clickable Area → Service Details & Insights */}
       <button
@@ -63,24 +63,25 @@ export function ServiceMenuCard({
         onClick={() => onOpenDetail(service)}
         className="block w-full min-w-0 text-left focus:outline-none"
       >
-        {/* Row 1: Vector Icon + Title/Category/Hero Badge + Bold Price */}
-        <div className="flex items-start justify-between gap-3">
-          <div className="flex min-w-0 flex-1 items-start gap-2.5 sm:gap-3">
+        {/* Row 1: Emoji Badge + Title/Category/Hero Badge + Bold Price */}
+        <div className="flex items-start justify-between gap-2 sm:gap-3">
+          <div className="flex min-w-0 flex-1 items-start gap-2 sm:gap-3">
             <ServiceIconBadge
               categoryName={service.category}
               serviceName={service.name}
               explicitIcon={service.categoryIcon}
+              className="h-8 w-8 rounded-xl sm:h-10 sm:w-10"
             />
 
             <div className="min-w-0 flex-1">
-              <h3 className="line-clamp-2 text-[14.5px] font-extrabold leading-snug tracking-tight text-ink transition-colors group-hover:text-brand-text sm:text-[15px]">
+              <h3 className="line-clamp-1 text-[13.5px] font-extrabold leading-tight tracking-tight text-ink transition-colors group-hover:text-brand-text sm:line-clamp-2 sm:text-[15px] sm:leading-snug">
                 {service.name}
               </h3>
 
-              <div className="mt-1 flex flex-wrap items-center gap-1.5">
-                <span className="inline-flex items-center gap-1.5 truncate text-[11.5px] font-semibold text-ink-secondary">
+              <div className="mt-0.5 flex flex-wrap items-center gap-1.5 sm:mt-1">
+                <span className="inline-flex items-center gap-1 truncate text-[10.5px] font-medium text-ink-secondary sm:gap-1.5 sm:text-[11.5px] sm:font-semibold">
                   <span
-                    className={`h-2 w-2 shrink-0 rounded-full ${visual.dotClass}`}
+                    className={`h-1.5 w-1.5 shrink-0 rounded-full sm:h-2 sm:w-2 ${visual.dotClass}`}
                     aria-hidden="true"
                   />
                   <span className="truncate">
@@ -89,9 +90,9 @@ export function ServiceMenuCard({
                 </span>
 
                 {isTopBooked && isActive ? (
-                  <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-amber-500/40 bg-gradient-to-r from-amber-500/20 to-orange-500/15 px-2 py-0.5 text-[10px] font-extrabold tracking-wide text-amber-900 shadow-2xs dark:text-amber-200">
+                  <span className="inline-flex shrink-0 items-center gap-0.5 rounded-full border border-amber-500/40 bg-gradient-to-r from-amber-500/20 to-orange-500/15 px-1.5 py-0 text-[9px] font-extrabold tracking-wide text-amber-900 shadow-2xs dark:text-amber-200 sm:gap-1 sm:px-2 sm:py-0.5 sm:text-[10px]">
                     <Flame
-                      size={10}
+                      size={8}
                       className="fill-amber-500 text-amber-600 dark:text-amber-400"
                     />
                     Popular
@@ -101,34 +102,35 @@ export function ServiceMenuCard({
             </div>
           </div>
 
-          <div className="shrink-0 text-right">
-            <div className="rounded-xl border border-emerald-500/25 bg-emerald-500/10 px-2.5 py-1 text-base font-extrabold tabular-nums tracking-tight text-emerald-700 dark:text-emerald-300 sm:text-[17px]">
+          <div className="flex shrink-0 items-center gap-0.5 pt-0.5 sm:block sm:pt-0 sm:text-right">
+            <div className="text-[14px] font-extrabold tabular-nums tracking-tight text-emerald-700 dark:text-emerald-300 sm:rounded-xl sm:border sm:border-emerald-500/25 sm:bg-emerald-500/10 sm:px-2.5 sm:py-1 sm:text-[17px]">
               ₹{service.price.toLocaleString('en-IN')}
             </div>
+            <ChevronRight size={14} className="text-ink-muted sm:hidden" />
           </div>
         </div>
 
-        {/* Row 2: High-Visibility Time, Gender & Stylists Strip */}
-        <div className="mt-3 flex flex-wrap items-center gap-1.5 rounded-xl border border-hairline/70 bg-canvas/75 px-2.5 py-2 text-[11.5px] font-bold">
-          <span className="inline-flex items-center gap-1 rounded-lg bg-sky-500/12 px-2 py-0.5 tabular-nums text-sky-800 dark:text-sky-300">
-            <Clock size={12} />
+        {/* Row 2: Compact Editorial Meta Line on Mobile, Framed Summary Strip on Desktop */}
+        <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[10.5px] font-semibold sm:mt-3 sm:gap-1.5 sm:rounded-xl sm:border sm:border-hairline/70 sm:bg-canvas/75 sm:px-2.5 sm:py-2 sm:text-[11.5px] sm:font-bold">
+          <span className="inline-flex items-center gap-1 tabular-nums text-sky-800 dark:text-sky-300 sm:rounded-lg sm:bg-sky-500/12 sm:px-2 sm:py-0.5">
+            <Clock size={10} />
             {formatDurationLabel(service.durationMinutes)}
           </span>
 
           <span
-            className={`inline-flex items-center rounded-lg border px-2 py-0.5 ${audience.pillClass}`}
+            className={`inline-flex items-center rounded-md border px-1.5 py-0 sm:rounded-lg sm:px-2 sm:py-0.5 ${audience.pillClass}`}
           >
             {audience.label}
           </span>
 
           {unassigned ? (
-            <span className="inline-flex items-center gap-1 rounded-lg bg-amber-500/15 px-2 py-0.5 text-amber-900 dark:text-amber-300">
-              <AlertTriangle size={11} />
+            <span className="inline-flex items-center gap-1 text-amber-800 dark:text-amber-300 sm:rounded-lg sm:bg-amber-500/15 sm:px-2 sm:py-0.5 sm:text-amber-900">
+              <AlertTriangle size={10} />
               No Stylist
             </span>
           ) : (
-            <span className="inline-flex items-center gap-1 rounded-lg bg-emerald-500/10 px-2 py-0.5 tabular-nums text-emerald-800 dark:text-emerald-300">
-              <Users size={11} />
+            <span className="inline-flex items-center gap-1 tabular-nums text-emerald-800 dark:text-emerald-300 sm:rounded-lg sm:bg-emerald-500/10 sm:px-2 sm:py-0.5">
+              <Users size={10} />
               {service.stylistsCount} stylist
               {service.stylistsCount === 1 ? '' : 's'}
             </span>
@@ -136,8 +138,8 @@ export function ServiceMenuCard({
         </div>
       </button>
 
-      {/* Row 3: Non-Tech Friendly Actions Footer */}
-      <div className="mt-2.5 flex items-center justify-between gap-2 pt-0.5">
+      {/* Row 3: Actions Footer */}
+      <div className="mt-1.5 flex items-center justify-between gap-2 border-t border-hairline/45 pt-1.5 sm:mt-2.5 sm:border-t-0 sm:pt-0.5">
         <div className="flex items-center gap-2">
           <StatusToggleSwitch
             size="sm"
@@ -153,8 +155,8 @@ export function ServiceMenuCard({
           />
 
           {bookingCount > 0 ? (
-            <span className="inline-flex items-center gap-1 text-[11px] font-semibold tabular-nums text-ink-muted">
-              <TrendingUp size={11} className="text-rose-500" />
+            <span className="inline-flex items-center gap-1 text-[10.5px] font-semibold tabular-nums text-ink-muted sm:text-[11px]">
+              <TrendingUp size={10} className="text-rose-500" />
               {bookingCount} booked
             </span>
           ) : null}
@@ -165,9 +167,9 @@ export function ServiceMenuCard({
             <button
               type="button"
               onClick={() => onQuickEdit(service)}
-              className="inline-flex h-7 items-center gap-1 rounded-lg border border-hairline bg-canvas px-2 text-[11px] font-bold text-ink-secondary transition hover:border-mintborder hover:text-ink"
+              className="inline-flex h-[26px] items-center gap-1 rounded-full border border-hairline bg-canvas px-2.5 text-[10.5px] font-bold text-ink-secondary transition hover:border-mintborder hover:text-ink sm:h-7 sm:rounded-lg sm:px-2 sm:text-[11px]"
             >
-              <Pencil size={11} />
+              <Pencil size={10} />
               <span>Edit</span>
             </button>
           ) : null}
@@ -175,7 +177,7 @@ export function ServiceMenuCard({
           <button
             type="button"
             onClick={() => onOpenDetail(service)}
-            className="inline-flex h-7 items-center gap-0.5 rounded-lg bg-tint px-2.5 text-[11px] font-bold text-brand-text transition hover:bg-brand hover:text-white"
+            className="hidden h-7 items-center gap-0.5 rounded-lg bg-tint px-2.5 text-[11px] font-bold text-brand-text transition hover:bg-brand hover:text-white sm:inline-flex"
           >
             <span>Details</span>
             <ChevronRight size={13} />

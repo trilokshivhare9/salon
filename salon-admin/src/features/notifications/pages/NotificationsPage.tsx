@@ -34,7 +34,6 @@ export function NotificationsPage() {
     whatsappLogs,
     whatsappLogsLoading,
     whatsappLogsError,
-    refetchWhatsAppLogs,
     preferences,
     browserPermission,
     toggleSound,
@@ -396,7 +395,6 @@ export function NotificationsPage() {
           logs={whatsappLogs}
           loading={whatsappLogsLoading}
           error={whatsappLogsError}
-          onRefresh={refetchWhatsAppLogs}
         />
       ) : null}
     </div>

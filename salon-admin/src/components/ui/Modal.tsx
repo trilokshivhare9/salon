@@ -7,6 +7,8 @@ interface ModalProps {
   subtitle?: string;
   onClose: () => void;
   children: ReactNode;
+  footer?: ReactNode;
+  hideSubtitleOnMobile?: boolean;
   maxWidthClass?: string;
 }
 
@@ -16,6 +18,8 @@ export function Modal({
   subtitle,
   onClose,
   children,
+  footer,
+  hideSubtitleOnMobile = false,
   maxWidthClass = 'max-w-lg',
 }: ModalProps) {
   useEffect(() => {
@@ -42,13 +46,19 @@ export function Modal({
       <div
         className={`safe-pb flex max-h-[90dvh] w-full flex-col overflow-hidden rounded-t-3xl border border-hairline bg-surface shadow-2xl sm:rounded-3xl ${maxWidthClass}`}
       >
-        <div className="flex items-start justify-between gap-3 border-b border-hairline px-5 py-4">
+        <div className="flex shrink-0 items-start justify-between gap-3 border-b border-hairline px-4 py-3 sm:px-5 sm:py-4">
           <div className="min-w-0">
             <h2 className="truncate text-base font-extrabold text-ink sm:text-lg">
               {title}
             </h2>
             {subtitle ? (
-              <p className="mt-0.5 text-xs text-ink-muted">{subtitle}</p>
+              <p
+                className={`mt-0.5 text-xs text-ink-muted ${
+                  hideSubtitleOnMobile ? 'hidden sm:block' : ''
+                }`}
+              >
+                {subtitle}
+              </p>
             ) : null}
           </div>
           <button
@@ -61,7 +71,15 @@ export function Modal({
           </button>
         </div>
 
-        <div className="overflow-y-auto px-5 py-4">{children}</div>
+        <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3.5 sm:px-5 sm:py-4">
+          {children}
+        </div>
+
+        {footer ? (
+          <div className="shrink-0 border-t border-hairline bg-surface px-4 py-3 sm:px-5 sm:py-3.5">
+            {footer}
+          </div>
+        ) : null}
       </div>
     </div>
   );

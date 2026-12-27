@@ -102,6 +102,7 @@ export const servicesApi = {
       durationMinutes: validated.durationMinutes,
       category: validated.category,
       categoryId: validated.categoryId || undefined,
+      categoryIcon: validated.categoryIcon || undefined,
       targetGender: validated.targetGender,
       stylistIds: validated.stylistIds,
     };
@@ -125,6 +126,7 @@ export const servicesApi = {
           ? { description: payload.description.trim() }
           : {}),
         categoryId: payload.categoryId || undefined,
+        categoryIcon: payload.categoryIcon || undefined,
       },
     });
     return normalizeServiceRecord(raw);
@@ -182,6 +184,56 @@ export const servicesApi = {
     return apiRequest<unknown>(ENDPOINTS.SERVICES.CATEGORY_DELETE(id), {
       method: 'DELETE',
     });
+  },
+
+  async suggestDescription(
+    payload: {
+      name: string;
+      category?: string;
+      targetGender?: 'UNISEX' | 'MALE' | 'FEMALE' | 'KIDS';
+      durationMinutes?: number;
+    },
+    signal?: AbortSignal,
+  ): Promise<{ description: string; source: 'ai' | 'template' }> {
+    const cleanName = payload.name.trim();
+    const fallbackGender = normalizeTargetGender(payload.targetGender);
+    const localFallback = buildDefaultServiceDescription(
+      cleanName,
+      payload.category || 'General',
+      fallbackGender,
+    );
+
+    if (cleanName.length < 2) {
+      return { description: localFallback, source: 'template' };
+    }
+
+    try {
+      const raw = await apiRequest<{
+        description?: string;
+        source?: 'ai' | 'template';
+      }>(ENDPOINTS.SERVICES.SUGGEST_DESCRIPTION, {
+        method: 'POST',
+        timeoutMs: 6_000,
+        signal,
+        body: {
+          name: cleanName,
+          category: payload.category?.trim() || undefined,
+          targetGender: fallbackGender,
+          durationMinutes: payload.durationMinutes,
+        },
+      });
+      const text = typeof raw?.description === 'string' ? raw.description.trim() : '';
+      if (text.length >= 10) {
+        return {
+          description: text,
+          source: raw?.source === 'ai' ? 'ai' : 'template',
+        };
+      }
+      return { description: localFallback, source: 'template' };
+    } catch (err) {
+      if ((err as Error)?.name === 'AbortError') throw err;
+      return { description: localFallback, source: 'template' };
+    }
   },
 
   async scanMenuWithAi(

@@ -1,9 +1,7 @@
 import { useState } from 'react';
-import { Info, RefreshCw } from 'lucide-react';
+import { Info } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
-import { useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '@/features/auth/hooks';
-import { customersQueryKeys } from '@/features/bookings/hooks/useCustomersData';
 import type { CustomerRecord } from '@/features/bookings/types';
 import { Button } from '@/components/ui/Button';
 import { ClientTagsGuideModal } from '@/features/bookings/components/ClientTagsGuideModal';
@@ -12,7 +10,6 @@ import { CustomersDirectoryTab } from '@/features/bookings/components/CustomersD
 export function ClientsPage() {
   const { user } = useAuth();
   const navigate = useNavigate();
-  const queryClient = useQueryClient();
   const [guideOpen, setGuideOpen] = useState(false);
 
   if (!user?.salon) return null;
@@ -49,18 +46,6 @@ export function ClientsPage() {
           >
             <Info size={14} />
             <span className="hidden sm:inline">Tag Guide</span>
-          </Button>
-
-          <Button
-            variant="secondary"
-            size="sm"
-            onClick={() =>
-              queryClient.invalidateQueries({ queryKey: customersQueryKeys.all })
-            }
-            className="shrink-0"
-          >
-            <RefreshCw size={14} />
-            <span className="hidden sm:inline">Refresh</span>
           </Button>
         </div>
       </div>

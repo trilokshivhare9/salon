@@ -6,7 +6,6 @@ import {
   FolderKanban,
   Loader2,
   Plus,
-  RefreshCw,
   Scissors,
   Sparkles,
   X,
@@ -156,64 +155,61 @@ export function CategoriesPage() {
               <span>{mobileCreateOpen ? 'Close' : 'Add'}</span>
             </Button>
           ) : null}
-
-          <button
-            type="button"
-            disabled={categoriesQuery.isFetching || servicesQuery.isFetching}
-            onClick={() => {
-              void categoriesQuery.refetch();
-              void servicesQuery.refetch();
-            }}
-            aria-label="Refresh categories"
-            className="inline-flex h-9 w-9 shrink-0 items-center justify-center gap-1.5 rounded-xl border border-hairline bg-surface text-xs font-bold text-ink shadow-sm transition hover:border-brand hover:text-brand disabled:opacity-55 sm:w-auto sm:px-3"
-          >
-            <RefreshCw
-              size={14}
-              className={
-                categoriesQuery.isFetching || servicesQuery.isFetching
-                  ? 'animate-spin text-brand'
-                  : ''
-              }
-            />
-            <span className="hidden sm:inline">Refresh</span>
-          </button>
         </div>
       </div>
 
-      {/* Compact 3-Metric Strip (short crisp labels on mobile, no "..." truncation) */}
-      <div className="grid grid-cols-3 gap-2 sm:gap-3">
-        <div className="min-w-0 rounded-2xl border border-indigo-500/25 bg-gradient-to-br from-indigo-500/10 via-surface to-surface px-2.5 py-2 shadow-sm sm:p-3.5">
-          <div className="flex items-center justify-between text-[9.5px] font-bold uppercase tracking-wider text-ink-muted sm:text-[10.5px]">
+      {/* Compact Summary Bar on Mobile, 3-Metric Strip on Desktop */}
+      <div className="flex flex-wrap items-center gap-1.5 sm:hidden">
+        <span className="inline-flex items-center gap-1.5 rounded-full border border-indigo-500/30 bg-indigo-500/10 px-3 py-1 text-[11.5px] font-bold text-indigo-700 dark:text-indigo-300">
+          <span className="tabular-nums">{overviews.length}</span>
+          <span>
+            {overviews.length === 1 ? 'Category' : 'Categories'}
+          </span>
+        </span>
+        <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-surface px-3 py-1 text-[11.5px] font-bold text-ink">
+          <span className="tabular-nums text-emerald-600 dark:text-emerald-400">
+            {services.length}
+          </span>
+          <span className="text-ink-secondary">
+            {services.length === 1 ? 'Service' : 'Services'}
+          </span>
+        </span>
+        {emptyCategoriesCount > 0 ? (
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-hairline bg-surface px-3 py-1 text-[11.5px] font-bold text-ink-muted">
+            <span className="tabular-nums">{emptyCategoriesCount}</span>
+            <span>Empty</span>
+          </span>
+        ) : null}
+      </div>
+
+      <div className="hidden gap-3 sm:grid sm:grid-cols-3">
+        <div className="min-w-0 rounded-2xl border border-indigo-500/25 bg-gradient-to-br from-indigo-500/10 via-surface to-surface p-3.5 shadow-sm">
+          <div className="flex items-center justify-between text-[10.5px] font-bold uppercase tracking-wider text-ink-muted">
             <span className="truncate">Categories</span>
-            <FolderKanban
-              size={13}
-              className="hidden text-indigo-500 sm:block"
-            />
+            <FolderKanban size={13} className="text-indigo-500" />
           </div>
-          <div className="mt-0.5 text-lg font-extrabold tabular-nums leading-tight text-indigo-600 dark:text-indigo-400 sm:mt-1 sm:text-2xl">
+          <div className="mt-1 text-2xl font-extrabold tabular-nums leading-tight text-indigo-600 dark:text-indigo-400">
             {overviews.length}
           </div>
         </div>
 
-        <div className="min-w-0 rounded-2xl border border-emerald-500/25 bg-gradient-to-br from-emerald-500/10 via-surface to-surface px-2.5 py-2 shadow-sm sm:p-3.5">
-          <div className="flex items-center justify-between text-[9.5px] font-bold uppercase tracking-wider text-ink-muted sm:text-[10.5px]">
-            <span className="sm:hidden">Services</span>
-            <span className="hidden truncate sm:inline">Assigned Services</span>
-            <Scissors size={13} className="hidden text-emerald-500 sm:block" />
+        <div className="min-w-0 rounded-2xl border border-emerald-500/25 bg-gradient-to-br from-emerald-500/10 via-surface to-surface p-3.5 shadow-sm">
+          <div className="flex items-center justify-between text-[10.5px] font-bold uppercase tracking-wider text-ink-muted">
+            <span className="truncate">Assigned Services</span>
+            <Scissors size={13} className="text-emerald-500" />
           </div>
-          <div className="mt-0.5 text-lg font-extrabold tabular-nums leading-tight text-emerald-600 dark:text-emerald-400 sm:mt-1 sm:text-2xl">
+          <div className="mt-1 text-2xl font-extrabold tabular-nums leading-tight text-emerald-600 dark:text-emerald-400">
             {services.length}
           </div>
         </div>
 
-        <div className="min-w-0 rounded-2xl border border-amber-500/25 bg-gradient-to-br from-amber-500/10 via-surface to-surface px-2.5 py-2 shadow-sm sm:p-3.5">
-          <div className="flex items-center justify-between text-[9.5px] font-bold uppercase tracking-wider text-ink-muted sm:text-[10.5px]">
-            <span className="sm:hidden">Empty</span>
-            <span className="hidden truncate sm:inline">Empty Sections</span>
-            <AlertCircle size={13} className="hidden text-amber-500 sm:block" />
+        <div className="min-w-0 rounded-2xl border border-amber-500/25 bg-gradient-to-br from-amber-500/10 via-surface to-surface p-3.5 shadow-sm">
+          <div className="flex items-center justify-between text-[10.5px] font-bold uppercase tracking-wider text-ink-muted">
+            <span className="truncate">Empty Sections</span>
+            <AlertCircle size={13} className="text-amber-500" />
           </div>
           <div
-            className={`mt-0.5 text-lg font-extrabold tabular-nums leading-tight sm:mt-1 sm:text-2xl ${
+            className={`mt-1 text-2xl font-extrabold tabular-nums leading-tight ${
               emptyCategoriesCount > 0
                 ? 'text-amber-600 dark:text-amber-400'
                 : 'text-ink'
@@ -379,12 +375,11 @@ export function CategoriesPage() {
           description="Tap any quick preset above or type a category name to start organizing your menu."
         />
       ) : (
-        <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2 md:gap-3 xl:grid-cols-3">
+        <div className="grid grid-cols-1 gap-2 md:grid-cols-2 md:gap-2.5 xl:grid-cols-3">
           {overviews.map((cat) => (
             <CategoryOverviewCard
               key={cat.id}
               category={cat}
-              salonSlug={salonSlug}
               busy={
                 mutations.updateCategoryMutation.isPending ||
                 mutations.deleteCategoryMutation.isPending

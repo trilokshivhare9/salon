@@ -1,26 +1,25 @@
 import type { ServiceTargetGender } from '@/features/services/types';
 
 export const SALON_CATEGORY_ICONS = [
+  '💇',
   '✂️',
   '💈',
-  '💇',
-  '💆',
-  '💅',
-  '🧖',
   '🧔',
-  '💄',
-  '🧴',
-  '🧼',
-  '✨',
-  '🌿',
+  '💆',
   '🎨',
+  '🪄',
+  '🧴',
+  '🫧',
   '👁️',
-  '🪒',
+  '✨',
+  '💅',
+  '💎',
+  '💄',
+  '🧖',
+  '👑',
   '🌸',
   '🎀',
-  '👑',
   '⭐',
-  '💎',
   '💖',
   '🔥',
   '🏷️',
@@ -29,24 +28,28 @@ export const SALON_CATEGORY_ICONS = [
 
 export function guessCategoryIcon(name?: string | null): string {
   const n = String(name || '').toLowerCase();
-  if (!n) return '✂️';
-  if (/beard|shave|mustache|trim/i.test(n)) return '🧔';
-  if (/color|dye|highlight|tint|foil|bleach/i.test(n)) return '🎨';
-  if (/skin|facial|cleanup|face|glow|derma|peel|hydra/i.test(n)) return '🧴';
-  if (/massage|spa|reflexology|relax|aromatherapy/i.test(n)) return '💆';
-  if (/nail|manicure|pedicure|polish|gel/i.test(n)) return '💅';
-  if (/makeup|bridal|cosmetics|lip|glam/i.test(n)) return '💄';
-  if (/wax|threading|laser/i.test(n)) return '✨';
-  if (/eye|lash|brow/i.test(n)) return '👁️';
+  if (!n) return '💇';
   if (/package|combo|special|vip|offer/i.test(n)) return '👑';
+  if (/beard|shave|mustache|trim/i.test(n)) return '🧔';
+  if (/nail\s*art|extension|acrylic|gel\s*nail/i.test(n)) return '💎';
+  if (/manicure|pedicure|nail|polish|heel/i.test(n)) return '💅';
+  if (/keratin|botox|smoothen|rebond|cysteine|perm|straight/i.test(n)) return '🪄';
+  if (/color|colour|dye|highlight|tint|foil|balayage/i.test(n)) return '🎨';
+  if (/bleach|de-?tan|detan/i.test(n)) return '🫧';
+  if (/thread|lash|eye|brow/i.test(n)) return '👁️';
+  if (/wax|laser|hair\s*removal/i.test(n)) return '✨';
+  if (/body\s*spa|polish|ubtan|steam/i.test(n)) return '🧖';
+  if (/skin|facial|cleanup|clean\s*up|face|glow|derma|peel|hydra/i.test(n)) return '🧴';
+  if (/massage|spa|reflexology|relax|aromatherapy|champi/i.test(n)) return '💆';
+  if (/makeup|bridal|cosmetics|lip|glam|draping/i.test(n)) return '💄';
   if (/wash|shampoo|soap/i.test(n)) return '🧼';
-  return '✂️';
+  return '💇';
 }
 
 const KEYWORD_ICON_MAP: Record<string, string> = {
-  scissors: '✂️',
-  scissor: '✂️',
-  cut: '✂️',
+  scissors: '💇',
+  scissor: '💇',
+  cut: '💇',
   barber: '💈',
   hair: '💇',
   massage: '💆',
@@ -54,18 +57,25 @@ const KEYWORD_ICON_MAP: Record<string, string> = {
   nail: '💅',
   spa: '🧖',
   beard: '🧔',
+  user: '🧔',
   shave: '🪒',
   makeup: '💄',
   skin: '🧴',
   skincare: '🧴',
-  facial: '🧖',
+  droplets: '🧴',
+  droplet: '🧴',
+  facial: '🧴',
   sparkles: '✨',
   sparkle: '✨',
+  palette: '🎨',
+  brush: '🎨',
   star: '⭐',
   crown: '👑',
   diamond: '💎',
+  gem: '💎',
   heart: '💖',
   eye: '👁️',
+  wand2: '🪄',
   art: '🎨',
   zap: '⚡',
   tag: '🏷️',
@@ -80,7 +90,10 @@ export function formatCategoryIcon(
   if (!str) return guessCategoryIcon(fallbackName);
   const lower = str.toLowerCase();
   if (lower in KEYWORD_ICON_MAP) return KEYWORD_ICON_MAP[lower];
-  if (str.startsWith('<')) return guessCategoryIcon(fallbackName);
+  // Never leak raw ASCII token strings (e.g. "palette", "droplets", "user") or HTML into icon slots
+  if (str.startsWith('<') || /^[a-z0-9_-\s]+$/i.test(str)) {
+    return guessCategoryIcon(fallbackName);
+  }
   return str;
 }
 

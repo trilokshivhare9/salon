@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react';
-import { Sparkles, Users } from 'lucide-react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { Check, ChevronDown, Loader2, Plus, Sparkles, Users } from 'lucide-react';
+import { servicesApi } from '@/features/services/api';
 import type { StaffMember } from '@/features/desk/types';
 import type {
   ServiceCategoryRecord,
@@ -11,10 +12,16 @@ import {
   type ServiceFormInput,
 } from '@/features/services/schemas';
 import {
+  guessCategoryIcon,
+  SALON_CATEGORY_ICONS,
+} from '@/features/services/utils/category-icons';
+import {
   buildDefaultServiceDescription,
   formatDurationLabel,
   SERVICE_DURATION_OPTIONS,
+  suggestCategoryForServiceName,
 } from '@/features/services/utils/service-filters';
+import { ServiceIconBadge } from '@/features/services/components/ServiceIconBadge';
 import { Button } from '@/components/ui/Button';
 import { Modal } from '@/components/ui/Modal';
 
@@ -34,34 +41,34 @@ interface ServiceFormModalProps {
   ) => Promise<unknown>;
 }
 
-const QUICK_DURATIONS = [30, 45, 60, 75, 90, 120] as const;
+const QUICK_DURATIONS = [30, 45, 60, 90, 120] as const;
 
 const AUDIENCE_OPTIONS: Array<{
   value: ServiceTargetGender;
   label: string;
   activeClass: string;
 }> = [
-  {
-    value: 'UNISEX',
-    label: 'Unisex',
-    activeClass: 'border-indigo-500 bg-indigo-600 text-white',
-  },
-  {
-    value: 'MALE',
-    label: 'Men',
-    activeClass: 'border-sky-500 bg-sky-600 text-white',
-  },
-  {
-    value: 'FEMALE',
-    label: 'Women',
-    activeClass: 'border-rose-500 bg-rose-600 text-white',
-  },
-  {
-    value: 'KIDS',
-    label: 'Kids',
-    activeClass: 'border-amber-500 bg-amber-600 text-white',
-  },
-];
+    {
+      value: 'UNISEX',
+      label: 'Unisex',
+      activeClass: 'border-indigo-500 bg-indigo-600 text-white',
+    },
+    {
+      value: 'MALE',
+      label: 'Men',
+      activeClass: 'border-sky-500 bg-sky-600 text-white',
+    },
+    {
+      value: 'FEMALE',
+      label: 'Women',
+      activeClass: 'border-rose-500 bg-rose-600 text-white',
+    },
+    {
+      value: 'KIDS',
+      label: 'Kids',
+      activeClass: 'border-amber-500 bg-amber-600 text-white',
+    },
+  ];
 
 export function ServiceFormModal({
   open,
@@ -75,25 +82,110 @@ export function ServiceFormModal({
   onClose,
   onSubmit,
 }: ServiceFormModalProps) {
+  const formId = useId();
+  const suggestAbortRef = useRef<AbortController | null>(null);
+  const suggestSeqRef = useRef(0);
+  const categoryBoxRef = useRef<HTMLDivElement | null>(null);
+  const customCategoryInputRef = useRef<HTMLInputElement | null>(null);
+
   const [name, setName] = useState('');
   const [price, setPrice] = useState('');
   const [durationMinutes, setDurationMinutes] = useState(30);
   const [categoryName, setCategoryName] = useState('');
   const [categoryId, setCategoryId] = useState('');
   const [customCategoryMode, setCustomCategoryMode] = useState(false);
+  const [customCategoryIcon, setCustomCategoryIcon] = useState('💇');
+  const [customIconManuallyPicked, setCustomIconManuallyPicked] = useState(false);
+  const [emojiPickerOpen, setEmojiPickerOpen] = useState(false);
+  const [categoryDropdownOpen, setCategoryDropdownOpen] = useState(false);
+  const [manualCategoryPicked, setManualCategoryPicked] = useState(false);
   const [targetGender, setTargetGender] =
     useState<ServiceTargetGender>('UNISEX');
   const [description, setDescription] = useState('');
+  const [manualDescEdited, setManualDescEdited] = useState(false);
+  const [aiSuggesting, setAiSuggesting] = useState(false);
+  const [descSource, setDescSource] = useState<'ai' | 'template' | null>(null);
   const [selectedStylistIds, setSelectedStylistIds] = useState<string[]>([]);
   const [errorMsg, setErrorMsg] = useState('');
 
-  const activeStaff = staff.filter(
-    (s) => !s.status || String(s.status).toUpperCase() === 'ACTIVE',
+  const activeStaff = useMemo(
+    () =>
+      staff.filter(
+        (s) => !s.status || String(s.status).toUpperCase() === 'ACTIVE',
+      ),
+    [staff],
+  );
+
+  const allSelected =
+    activeStaff.length > 0 && selectedStylistIds.length === activeStaff.length;
+
+  const matchedExistingCategory = useMemo(() => {
+    const clean = categoryName.trim().toLowerCase();
+    if (!clean) return undefined;
+    return (
+      categories.find((c) => c.id === categoryId) ||
+      categories.find((c) => c.name.trim().toLowerCase() === clean)
+    );
+  }, [categories, categoryId, categoryName]);
+
+  const runDescriptionSuggestion = useCallback(
+    async (params: {
+      svcName: string;
+      catName: string;
+      gender: ServiceTargetGender;
+      mins: number;
+    }) => {
+      const cleanName = params.svcName.trim();
+      if (cleanName.length < 2) return;
+
+      suggestAbortRef.current?.abort();
+      const controller = new AbortController();
+      suggestAbortRef.current = controller;
+      const seq = ++suggestSeqRef.current;
+
+      setAiSuggesting(true);
+      try {
+        const res = await servicesApi.suggestDescription(
+          {
+            name: cleanName,
+            category: params.catName,
+            targetGender: params.gender,
+            durationMinutes: params.mins,
+          },
+          controller.signal,
+        );
+        if (seq !== suggestSeqRef.current) return;
+        setDescription(res.description);
+        setDescSource(res.source);
+      } catch (err) {
+        if ((err as Error)?.name === 'AbortError') return;
+        if (seq !== suggestSeqRef.current) return;
+        setDescription(
+          buildDefaultServiceDescription(cleanName, params.catName, params.gender),
+        );
+        setDescSource('template');
+      } finally {
+        if (seq === suggestSeqRef.current) {
+          setAiSuggesting(false);
+        }
+      }
+    },
+    [],
   );
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      suggestAbortRef.current?.abort();
+      setAiSuggesting(false);
+      setCategoryDropdownOpen(false);
+      setEmojiPickerOpen(false);
+      return;
+    }
     setErrorMsg('');
+    setDescSource(null);
+    setAiSuggesting(false);
+    setCategoryDropdownOpen(false);
+    setEmojiPickerOpen(false);
 
     if (editingService) {
       setName(editingService.name);
@@ -107,8 +199,15 @@ export function ServiceFormModal({
           c.name.toLowerCase() === editingService.category.toLowerCase(),
       );
       setCustomCategoryMode(!existsInCats && categories.length > 0);
+      setCustomCategoryIcon(
+        editingService.categoryIcon || guessCategoryIcon(editingService.category),
+      );
+      setCustomIconManuallyPicked(false);
+      setManualCategoryPicked(true);
       setTargetGender(editingService.targetGender || 'UNISEX');
-      setDescription(editingService.description || '');
+      const existingDesc = editingService.description || '';
+      setDescription(existingDesc);
+      setManualDescEdited(existingDesc.trim().length > 0);
       setSelectedStylistIds(editingService.stylists.map((s) => s.id));
     } else {
       setName('');
@@ -129,12 +228,77 @@ export function ServiceFormModal({
         categories.length === 0 ||
           (Boolean(defaultCategoryName) && !preferredCat),
       );
+      setCustomCategoryIcon(
+        preferredCat?.icon || guessCategoryIcon(defaultCategoryName || ''),
+      );
+      setCustomIconManuallyPicked(false);
+      setManualCategoryPicked(Boolean(defaultCategoryId || defaultCategoryName));
       setTargetGender('UNISEX');
       setDescription('');
+      setManualDescEdited(false);
       setSelectedStylistIds(activeStaff.map((s) => s.id));
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, editingService, defaultCategoryId, defaultCategoryName]);
+
+  // Close category dropdown or emoji picker cleanly when clicking outside
+  useEffect(() => {
+    if (!categoryDropdownOpen && !emojiPickerOpen) return;
+    const onPointerDown = (e: MouseEvent) => {
+      if (
+        categoryBoxRef.current &&
+        !categoryBoxRef.current.contains(e.target as Node)
+      ) {
+        setCategoryDropdownOpen(false);
+        setEmojiPickerOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    return () => document.removeEventListener('mousedown', onPointerDown);
+  }, [categoryDropdownOpen, emojiPickerOpen]);
+
+  // Smart category suggestion while typing Service Name (unless user manually picked category)
+  useEffect(() => {
+    if (!open || editingService || manualCategoryPicked || customCategoryMode) return;
+    const matched = suggestCategoryForServiceName(name, categories);
+    if (matched && matched.id !== categoryId) {
+      setCategoryId(matched.id);
+      setCategoryName(matched.name);
+    }
+  }, [open, editingService, manualCategoryPicked, customCategoryMode, name, categories, categoryId]);
+
+  // Auto-suggest description smoothly as user fills service name / category / audience / duration
+  useEffect(() => {
+    if (!open || editingService || manualDescEdited) return;
+    const trimmed = name.trim();
+    if (trimmed.length < 3) {
+      if (!trimmed) {
+        setDescription('');
+        setDescSource(null);
+      }
+      return;
+    }
+
+    const timer = window.setTimeout(() => {
+      void runDescriptionSuggestion({
+        svcName: trimmed,
+        catName: categoryName,
+        gender: targetGender,
+        mins: durationMinutes,
+      });
+    }, 650);
+
+    return () => window.clearTimeout(timer);
+  }, [
+    open,
+    editingService,
+    manualDescEdited,
+    name,
+    categoryName,
+    targetGender,
+    durationMinutes,
+    runDescriptionSuggestion,
+  ]);
 
   const toggleStylist = (id: string) => {
     setSelectedStylistIds((prev) =>
@@ -159,12 +323,19 @@ export function ServiceFormModal({
       return;
     }
 
+    const exactCat = categories.find(
+      (c) =>
+        (categoryId && c.id === categoryId) ||
+        c.name.trim().toLowerCase() === categoryName.trim().toLowerCase(),
+    );
+
     const parsed = serviceFormSchema.safeParse({
       name,
       price,
       durationMinutes,
-      category: categoryName,
-      categoryId: customCategoryMode ? '' : categoryId,
+      category: exactCat?.name || categoryName,
+      categoryId: exactCat?.id || '',
+      categoryIcon: exactCat ? undefined : customCategoryIcon,
       targetGender,
       description: editingService ? description.trim() : description.trim() || undefined,
       stylistIds: selectedStylistIds,
@@ -191,12 +362,28 @@ export function ServiceFormModal({
       onClose={onClose}
       title={editingService ? `Edit ${editingService.name}` : 'Add Salon Service'}
       subtitle="Configure pricing, 15-minute slot duration, audience & assigned stylists"
+      hideSubtitleOnMobile
       maxWidthClass="max-w-xl"
+      footer={
+        <div className="grid grid-cols-2 gap-2 sm:flex sm:justify-end">
+          <Button
+            type="button"
+            variant="secondary"
+            disabled={submitting}
+            onClick={onClose}
+          >
+            Cancel
+          </Button>
+          <Button type="submit" form={formId} loading={submitting}>
+            {editingService ? 'Save Changes' : 'Add Service'}
+          </Button>
+        </div>
+      }
     >
-      <form onSubmit={handleSubmit} className="space-y-4">
-        {/* Service Name & Price */}
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-12">
-          <div className="sm:col-span-8">
+      <form id={formId} onSubmit={handleSubmit} className="space-y-3">
+        {/* Service Name & Price (Crisp h-10 inputs side-by-side) */}
+        <div className="grid grid-cols-12 gap-2.5">
+          <div className="col-span-7 sm:col-span-8">
             <label className="mb-1 block text-xs font-bold text-ink">
               Service Name *
             </label>
@@ -204,13 +391,13 @@ export function ServiceFormModal({
               type="text"
               value={name}
               onChange={(e) => setName(e.target.value)}
-              placeholder="e.g. Men's Haircut, Root Touch-Up"
+              placeholder="e.g. Men's Haircut"
               maxLength={100}
               className="h-10 w-full rounded-xl border border-hairline bg-canvas px-3 text-xs font-semibold text-ink outline-none focus:border-brand"
             />
           </div>
 
-          <div className="sm:col-span-4">
+          <div className="col-span-5 sm:col-span-4">
             <label className="mb-1 block text-xs font-bold text-ink">
               Price (₹) *
             </label>
@@ -227,73 +414,221 @@ export function ServiceFormModal({
           </div>
         </div>
 
-        {/* Category Picker */}
-        <div>
+        {/* Simple Category Picker + Optional "+ New category" with Emoji Picker */}
+        <div ref={categoryBoxRef} className="relative">
           <div className="mb-1 flex items-center justify-between gap-2">
-            <label className="text-xs font-bold text-ink">Category *</label>
+            <div className="flex items-center gap-2">
+              <label className="text-xs font-bold text-ink">Category *</label>
+              {!customCategoryMode &&
+              !editingService &&
+              !manualCategoryPicked &&
+              name.trim().length >= 3 ? (
+                <span className="text-[10px] font-semibold text-ink-muted">
+                  Auto-matched
+                </span>
+              ) : null}
+            </div>
+
             {categories.length > 0 ? (
               <button
                 type="button"
                 onClick={() => {
+                  setCategoryDropdownOpen(false);
+                  setEmojiPickerOpen(false);
                   setCustomCategoryMode((prev) => {
                     const next = !prev;
-                    if (!next && categories[0]) {
+                    if (next) {
+                      setCategoryId('');
+                      setCategoryName('');
+                      setCustomCategoryIcon('✨');
+                      setCustomIconManuallyPicked(false);
+                      setManualCategoryPicked(true);
+                      window.setTimeout(() => {
+                        customCategoryInputRef.current?.focus();
+                      }, 30);
+                    } else if (categories[0]) {
                       setCategoryId(categories[0].id);
                       setCategoryName(categories[0].name);
-                    } else {
-                      setCategoryId('');
                     }
                     return next;
                   });
                 }}
                 className="text-[11px] font-bold text-brand-text hover:underline"
               >
-                {customCategoryMode
-                  ? 'Pick existing category'
-                  : '+ Type new category'}
+                {customCategoryMode ? '← Choose existing' : '+ New category'}
               </button>
             ) : null}
           </div>
 
           {!customCategoryMode && categories.length > 0 ? (
-            <select
-              value={categoryId}
-              onChange={(e) => {
-                const chosen = categories.find((c) => c.id === e.target.value);
-                setCategoryId(e.target.value);
-                if (chosen) setCategoryName(chosen.name);
-              }}
-              className="h-10 w-full rounded-xl border border-hairline bg-canvas px-3 text-xs font-semibold text-ink outline-none focus:border-brand"
-            >
-              {categories.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.icon} {c.name}
-                </option>
-              ))}
-            </select>
+            <>
+              <button
+                type="button"
+                onClick={() => setCategoryDropdownOpen((prev) => !prev)}
+                className="flex h-10 w-full items-center justify-between gap-2 rounded-xl border border-hairline bg-canvas px-2.5 text-left text-xs font-semibold text-ink transition hover:border-brand/50 focus:border-brand focus:outline-none"
+              >
+                <span className="flex min-w-0 items-center gap-2.5">
+                  <ServiceIconBadge
+                    size="sm"
+                    categoryName={categoryName || 'Haircut & Styling'}
+                    explicitIcon={matchedExistingCategory?.icon}
+                  />
+                  <span className="truncate">{categoryName || 'Select category'}</span>
+                </span>
+                <ChevronDown
+                  size={15}
+                  className={`shrink-0 text-ink-muted transition-transform ${
+                    categoryDropdownOpen ? 'rotate-180' : ''
+                  }`}
+                />
+              </button>
+
+              {categoryDropdownOpen ? (
+                <div className="absolute left-0 right-0 top-full z-30 mt-1.5 max-h-60 overflow-y-auto rounded-2xl border border-hairline bg-surface p-1.5 shadow-xl">
+                  <div className="space-y-0.5">
+                    {categories.map((cat) => {
+                      const selected =
+                        cat.id === categoryId ||
+                        cat.name.trim().toLowerCase() ===
+                          categoryName.trim().toLowerCase();
+                      return (
+                        <button
+                          key={cat.id}
+                          type="button"
+                          onClick={() => {
+                            setCategoryId(cat.id);
+                            setCategoryName(cat.name);
+                            setManualCategoryPicked(true);
+                            setCategoryDropdownOpen(false);
+                          }}
+                          className={`flex w-full items-center justify-between gap-2 rounded-xl px-2 py-1.5 text-left text-xs font-semibold transition ${
+                            selected
+                              ? 'bg-tint text-brand-text'
+                              : 'text-ink hover:bg-canvas'
+                          }`}
+                        >
+                          <span className="flex min-w-0 items-center gap-2.5">
+                            <ServiceIconBadge
+                              size="sm"
+                              categoryName={cat.name}
+                              explicitIcon={cat.icon}
+                            />
+                            <span className="truncate">{cat.name}</span>
+                          </span>
+                          <span className="flex shrink-0 items-center gap-1.5">
+                            <span className="text-[10px] font-bold text-ink-muted">
+                              {cat.servicesCount}
+                            </span>
+                            {selected ? <Check size={13} /> : null}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCategoryDropdownOpen(false);
+                      setCustomCategoryMode(true);
+                      setCategoryId('');
+                      setCategoryName('');
+                      setCustomCategoryIcon('✨');
+                      setCustomIconManuallyPicked(false);
+                      setManualCategoryPicked(true);
+                      window.setTimeout(() => {
+                        customCategoryInputRef.current?.focus();
+                      }, 30);
+                    }}
+                    className="mt-1.5 flex w-full items-center gap-2 rounded-xl border border-dashed border-mintborder bg-tint/60 px-2.5 py-2 text-left text-xs font-bold text-brand-text transition hover:bg-tint"
+                  >
+                    <Plus size={14} className="shrink-0" />
+                    <span>Create New Category</span>
+                  </button>
+                </div>
+              ) : null}
+            </>
           ) : (
-            <input
-              type="text"
-              value={categoryName}
-              onChange={(e) => setCategoryName(e.target.value)}
-              placeholder="e.g. Hair Styling, Facial & Skin"
-              maxLength={50}
-              className="h-10 w-full rounded-xl border border-hairline bg-canvas px-3 text-xs font-semibold text-ink outline-none focus:border-brand"
-            />
+            <div className="space-y-2">
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  aria-label="Choose category emoji"
+                  onClick={() => setEmojiPickerOpen((prev) => !prev)}
+                  className="inline-flex h-10 shrink-0 items-center gap-1 rounded-xl border border-hairline bg-canvas px-2.5 text-base transition hover:border-brand/50"
+                >
+                  <span>{customCategoryIcon}</span>
+                  <ChevronDown size={13} className="text-ink-muted" />
+                </button>
+
+                <input
+                  ref={customCategoryInputRef}
+                  type="text"
+                  value={categoryName}
+                  maxLength={50}
+                  placeholder="New category name (e.g. Mehendi)"
+                  onChange={(e) => {
+                    const next = e.target.value;
+                    setCategoryName(next);
+                    if (!customIconManuallyPicked) {
+                      setCustomCategoryIcon(guessCategoryIcon(next));
+                    }
+                  }}
+                  className="h-10 min-w-0 flex-1 rounded-xl border border-hairline bg-canvas px-3 text-xs font-semibold text-ink outline-none focus:border-brand"
+                />
+              </div>
+
+              {emojiPickerOpen ? (
+                <div className="rounded-2xl border border-hairline bg-surface p-2 shadow-lg">
+                  <p className="mb-1.5 px-1 text-[10px] font-bold uppercase tracking-wider text-ink-muted">
+                    Pick Emoji for Category
+                  </p>
+                  <div className="grid grid-cols-8 gap-1">
+                    {SALON_CATEGORY_ICONS.map((emoji) => {
+                      const active = customCategoryIcon === emoji;
+                      return (
+                        <button
+                          key={emoji}
+                          type="button"
+                          onClick={() => {
+                            setCustomCategoryIcon(emoji);
+                            setCustomIconManuallyPicked(true);
+                            setEmojiPickerOpen(false);
+                          }}
+                          className={`flex h-9 items-center justify-center rounded-xl border text-base transition ${
+                            active
+                              ? 'border-brand bg-tint shadow-xs'
+                              : 'border-transparent bg-canvas hover:border-hairline'
+                          }`}
+                        >
+                          {emoji}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              ) : null}
+
+              {matchedExistingCategory ? (
+                <p className="text-[11px] font-semibold text-brand-text">
+                  Matches existing "{matchedExistingCategory.name}" — will link automatically.
+                </p>
+              ) : null}
+            </div>
           )}
         </div>
 
         {/* Duration Chips + Full 15-min Step Selector */}
         <div>
           <div className="mb-1.5 flex items-center justify-between gap-2">
-            <label className="text-xs font-bold text-ink">
-              Duration (15m steps, min 30m) *
+            <label className="whitespace-nowrap text-xs font-bold text-ink">
+              Duration *
             </label>
             <select
               aria-label="Exact service duration"
               value={durationMinutes}
               onChange={(e) => setDurationMinutes(Number(e.target.value))}
-              className="h-8 rounded-lg border border-hairline bg-canvas px-2 text-xs font-bold text-ink outline-none focus:border-brand"
+              className="h-8 rounded-lg border border-hairline bg-canvas px-2 text-[11px] font-bold text-ink outline-none focus:border-brand"
             >
               {SERVICE_DURATION_OPTIONS.map((mins) => (
                 <option key={mins} value={mins}>
@@ -303,7 +638,7 @@ export function ServiceFormModal({
             </select>
           </div>
 
-          <div className="grid grid-cols-6 gap-1.5">
+          <div className="grid grid-cols-5 gap-1.5">
             {QUICK_DURATIONS.map((mins) => {
               const active = durationMinutes === mins;
               return (
@@ -311,11 +646,10 @@ export function ServiceFormModal({
                   key={mins}
                   type="button"
                   onClick={() => setDurationMinutes(mins)}
-                  className={`rounded-xl border py-1.5 text-[11px] font-bold tabular-nums transition ${
-                    active
-                      ? 'border-brand bg-brand text-white shadow-sm'
-                      : 'border-hairline bg-canvas text-ink-secondary hover:text-ink'
-                  }`}
+                  className={`whitespace-nowrap rounded-xl border py-1.5 text-[11px] font-bold tabular-nums transition ${active
+                    ? 'border-brand bg-brand text-white shadow-sm'
+                    : 'border-hairline bg-canvas text-ink-secondary hover:text-ink'
+                    }`}
                 >
                   {formatDurationLabel(mins)}
                 </button>
@@ -326,7 +660,7 @@ export function ServiceFormModal({
 
         {/* Target Audience */}
         <div>
-          <label className="mb-1.5 block text-xs font-bold text-ink">
+          <label className="mb-1 block text-xs font-bold text-ink">
             Target Audience
           </label>
           <div className="grid grid-cols-4 gap-1.5">
@@ -337,11 +671,10 @@ export function ServiceFormModal({
                   key={opt.value}
                   type="button"
                   onClick={() => setTargetGender(opt.value)}
-                  className={`rounded-xl border py-2 text-xs font-bold transition ${
-                    active
-                      ? opt.activeClass
-                      : 'border-hairline bg-canvas text-ink-secondary hover:text-ink'
-                  }`}
+                  className={`rounded-xl border py-1.5 text-xs font-bold transition ${active
+                    ? opt.activeClass
+                    : 'border-hairline bg-canvas text-ink-secondary hover:text-ink'
+                    }`}
                 >
                   {opt.label}
                 </button>
@@ -350,57 +683,81 @@ export function ServiceFormModal({
           </div>
         </div>
 
-        {/* Description */}
+        {/* Description (Auto-AI matched + user-editable) */}
         <div>
           <div className="mb-1 flex items-center justify-between gap-2">
-            <label className="text-xs font-bold text-ink">
-              Short Description
-            </label>
+            <div className="flex items-center gap-1.5">
+              <label className="text-xs font-bold text-ink">
+                Short Description
+              </label>
+              {descSource && !manualDescEdited ? (
+                <span className="rounded-full bg-tint px-1.5 py-0.5 text-[10px] font-bold text-brand-text">
+                  {descSource === 'ai' ? 'AI matched' : 'Auto-filled'}
+                </span>
+              ) : null}
+            </div>
             <button
               type="button"
-              onClick={() =>
-                setDescription(
-                  buildDefaultServiceDescription(name, categoryName, targetGender),
-                )
-              }
-              className="inline-flex items-center gap-1 text-[11px] font-bold text-brand-text hover:underline"
+              disabled={aiSuggesting || name.trim().length < 2}
+              onClick={() => {
+                setManualDescEdited(false);
+                void runDescriptionSuggestion({
+                  svcName: name,
+                  catName: categoryName,
+                  gender: targetGender,
+                  mins: durationMinutes,
+                });
+              }}
+              className="inline-flex items-center gap-1 text-[11px] font-bold text-brand-text hover:underline disabled:opacity-45"
             >
-              <Sparkles size={11} /> Auto-fill
+              {aiSuggesting ? (
+                <>
+                  <Loader2 size={11} className="animate-spin" /> Writing...
+                </>
+              ) : (
+                <>
+                  <Sparkles size={11} /> {description.trim() ? 'Rewrite' : 'Auto-fill'}
+                </>
+              )}
             </button>
           </div>
           <textarea
             rows={2}
             value={description}
-            onChange={(e) => setDescription(e.target.value)}
+            onChange={(e) => {
+              setDescription(e.target.value);
+              setManualDescEdited(true);
+              setDescSource(null);
+            }}
             maxLength={500}
-            placeholder="Brief customer-facing description shown on WhatsApp menu..."
-            className="w-full rounded-xl border border-hairline bg-canvas p-2.5 text-xs text-ink outline-none focus:border-brand"
+            placeholder="Auto-fills with exact service steps once you type a name..."
+            className="w-full rounded-xl border border-hairline bg-canvas px-2.5 py-2 text-xs text-ink outline-none focus:border-brand"
           />
         </div>
 
         {/* Assigned Stylists Checkboxes */}
         <div className="rounded-2xl border border-hairline bg-canvas p-3">
           <div className="mb-2 flex items-center justify-between gap-2">
-            <span className="inline-flex items-center gap-1.5 text-xs font-bold text-ink">
-              <Users size={13} className="text-brand" />
-              Stylists Performing This Service ({selectedStylistIds.length}/
-              {activeStaff.length})
+            <span className="inline-flex min-w-0 items-center gap-1.5 text-xs font-bold text-ink">
+              <Users size={13} className="shrink-0 text-brand" />
+              <span className="truncate">
+                Stylists Performing This Service
+              </span>
+              <span className="shrink-0 whitespace-nowrap">
+                ({selectedStylistIds.length}/{activeStaff.length})
+              </span>
             </span>
             {activeStaff.length > 0 ? (
               <button
                 type="button"
                 onClick={() =>
                   setSelectedStylistIds(
-                    selectedStylistIds.length === activeStaff.length
-                      ? []
-                      : activeStaff.map((s) => s.id),
+                    allSelected ? [] : activeStaff.map((s) => s.id),
                   )
                 }
-                className="text-[11px] font-bold text-brand-text hover:underline"
+                className="shrink-0 whitespace-nowrap text-[11px] font-bold text-brand-text hover:underline"
               >
-                {selectedStylistIds.length === activeStaff.length
-                  ? 'Clear all'
-                  : 'Select all'}
+                {allSelected ? 'Clear all' : 'Select all'}
               </button>
             ) : null}
           </div>
@@ -418,11 +775,10 @@ export function ServiceFormModal({
                     key={st.id}
                     type="button"
                     onClick={() => toggleStylist(st.id)}
-                    className={`rounded-xl border px-2.5 py-1 text-xs font-bold transition ${
-                      checked
-                        ? 'border-mintborder bg-tint text-brand-text'
-                        : 'border-hairline bg-surface text-ink-muted hover:text-ink'
-                    }`}
+                    className={`rounded-xl border px-2.5 py-1 text-xs font-bold transition ${checked
+                      ? 'border-mintborder bg-tint text-brand-text'
+                      : 'border-hairline bg-surface text-ink-muted hover:text-ink'
+                      }`}
                   >
                     {checked ? '✓ ' : ''}
                     {st.name}
@@ -438,20 +794,6 @@ export function ServiceFormModal({
             {errorMsg}
           </p>
         ) : null}
-
-        <div className="flex justify-end gap-2 border-t border-hairline pt-3">
-          <Button
-            type="button"
-            variant="secondary"
-            disabled={submitting}
-            onClick={onClose}
-          >
-            Cancel
-          </Button>
-          <Button type="submit" loading={submitting}>
-            {editingService ? 'Save Changes' : 'Add Service'}
-          </Button>
-        </div>
       </form>
     </Modal>
   );

@@ -1,6 +1,8 @@
 import { Injectable, Logger, BadRequestException, InternalServerErrorException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { ServiceGender } from '@prisma/client';
+import { SuggestServiceDescriptionDto } from './dto/suggest-service-description.dto';
+import { buildMarketServiceDescription } from './service-description-catalog';
 
 export interface ExtractedServiceItem {
   name: string;
@@ -14,8 +16,156 @@ export interface ExtractedServiceItem {
 @Injectable()
 export class ServicesAiScannerService {
   private readonly logger = new Logger(ServicesAiScannerService.name);
+  private readonly descriptionCache = new Map<
+    string,
+    { description: string; source: 'ai' | 'template'; expiresAt: number }
+  >();
+  private readonly DESCRIPTION_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
+  private readonly DESCRIPTION_CACHE_MAX = 500;
 
   constructor(private readonly configService: ConfigService) {}
+
+  /**
+   * Generates a crisp, simple 1-sentence customer-facing description tailored to the exact
+   * salon service (using Gemini Flash Lite with 24h cache + bulletproof market catalog fallback).
+   */
+  async suggestServiceDescription(
+    dto: SuggestServiceDescriptionDto,
+  ): Promise<{ description: string; source: 'ai' | 'template' }> {
+    const cleanName = String(dto.name || '').trim();
+    const cleanCategory = String(dto.category || 'General').trim() || 'General';
+    const gender = dto.targetGender || ServiceGender.UNISEX;
+    const durationMinutes = Number(dto.durationMinutes) || 30;
+
+    const fallback = buildMarketServiceDescription({
+      name: cleanName,
+      category: cleanCategory,
+      targetGender: gender,
+      durationMinutes,
+    });
+
+    if (cleanName.length < 2) {
+      return { description: fallback, source: 'template' };
+    }
+
+    const cacheKey = `${cleanName.toLowerCase()}|${cleanCategory.toLowerCase()}|${gender}|${durationMinutes}`;
+    const cached = this.descriptionCache.get(cacheKey);
+    if (cached && cached.expiresAt > Date.now()) {
+      return { description: cached.description, source: cached.source };
+    }
+
+    const apiKey =
+      this.configService.get<string>('GEMINI_API_KEY') || process.env.GEMINI_API_KEY;
+    if (!apiKey) {
+      return { description: fallback, source: 'template' };
+    }
+
+    const audienceLabel =
+      gender === ServiceGender.MALE
+        ? 'Men'
+        : gender === ServiceGender.FEMALE
+          ? 'Women'
+          : gender === ServiceGender.KIDS
+            ? 'Kids'
+            : 'Unisex (Men & Women)';
+
+    const prompt = `You write concise, accurate service descriptions for an Indian unisex salon WhatsApp booking menu.
+Given:
+- Service Name: "${cleanName}"
+- Category: "${cleanCategory}"
+- Audience: ${audienceLabel}
+- Typical Duration: ${durationMinutes} mins
+
+Rules:
+1. Write ONE crisp plain-English sentence (10 to 18 words, max 150 characters).
+2. State ONLY the real steps customers normally get for this exact service (for example: Haircut -> hair wash, precision cut, hair set/blow-dry; Beard -> hot towel, shaping/trim, balm; Hair Spa -> cream massage, steam, mask wash; Facial -> cleanse, scrub, massage, glow pack).
+3. Use simple everyday words clients immediately understand.
+4. No emojis, no quotes, no price mentions, and NO fluffy marketing words ("bespoke", "luxurious", "indulgent", "transformative", "red-carpet", "miracle").
+5. Return ONLY JSON: {"description": "..."}`;
+
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 3500);
+
+    try {
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-lite-latest:generateContent?key=${apiKey}`;
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        signal: controller.signal,
+        body: JSON.stringify({
+          contents: [{ parts: [{ text: prompt }] }],
+          generationConfig: {
+            temperature: 0.2,
+            maxOutputTokens: 90,
+            responseMimeType: 'application/json',
+          },
+        }),
+      });
+
+      if (!res.ok) {
+        this.logger.warn(`[SuggestDescription] Gemini HTTP ${res.status}, using market template fallback.`);
+        return { description: fallback, source: 'template' };
+      }
+
+      const data = await res.json();
+      const rawText = String(data?.candidates?.[0]?.content?.parts?.[0]?.text || '').trim();
+      const cleanedJson = rawText
+        .replace(/^```(?:json)?\s*/i, '')
+        .replace(/\s*```$/, '')
+        .trim();
+
+      let suggested = '';
+      try {
+        const parsed = JSON.parse(cleanedJson);
+        suggested = String(parsed?.description || '').trim();
+      } catch {
+        suggested = cleanedJson;
+      }
+
+      suggested = this.sanitizeDescriptionText(suggested);
+      if (!suggested || suggested.length < 18) {
+        return { description: fallback, source: 'template' };
+      }
+
+      this.setDescriptionCache(cacheKey, suggested, 'ai');
+      return { description: suggested, source: 'ai' };
+    } catch (err: any) {
+      this.logger.warn(`[SuggestDescription] Fallback triggered (${err?.name || 'Error'}): ${err?.message}`);
+      return { description: fallback, source: 'template' };
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
+
+  private sanitizeDescriptionText(raw: string): string {
+    let text = String(raw || '')
+      .replace(/[\r\n]+/g, ' ')
+      .replace(/\s{2,}/g, ' ')
+      .replace(/^["'`]+|["'`]+$/g, '')
+      .trim();
+
+    if (!text) return '';
+    if (text.length > 175) {
+      const cut = text.slice(0, 172);
+      const lastSpace = cut.lastIndexOf(' ');
+      text = `${(lastSpace > 80 ? cut.slice(0, lastSpace) : cut).trim()}.`;
+    } else if (!/[.!?]$/.test(text)) {
+      text = `${text}.`;
+    }
+    return text;
+  }
+
+  private setDescriptionCache(key: string, description: string, source: 'ai' | 'template'): void {
+    if (this.descriptionCache.size >= this.DESCRIPTION_CACHE_MAX) {
+      const oldest = this.descriptionCache.keys().next().value;
+      if (oldest) this.descriptionCache.delete(oldest);
+    }
+    this.descriptionCache.set(key, {
+      description,
+      source,
+      expiresAt: Date.now() + this.DESCRIPTION_CACHE_TTL_MS,
+    });
+  }
 
   /**
    * Scans a salon rate card / menu photo using Google Gemini Multimodal Vision API
@@ -206,36 +356,6 @@ Return ONLY a valid JSON array of objects adhering to this schema:
   }
 
   private generateSmartDefaultDescription(name: string, category: string, gender: string): string {
-    const lowerName = name.toLowerCase();
-    const lowerCat = category.toLowerCase();
-
-    if (lowerName.includes('haircut') || lowerName.includes('cut')) {
-      if (gender === 'FEMALE') return 'Professional wash, custom precision haircut, and styled blow-dry finish.';
-      if (gender === 'MALE') return 'Precision scissors and clipper cut tailored to your style with a clean finish.';
-      if (gender === 'KIDS') return 'Gentle, kid-friendly haircut with quick styling and fun care.';
-      return 'Expert precision haircut with consultation and professional styling finish.';
-    }
-    if (lowerName.includes('shave') || lowerName.includes('beard') || lowerName.includes('trim')) {
-      return 'Hot towel prep, precision beard shaping, and soothing aftershave care.';
-    }
-    if (lowerName.includes('color') || lowerName.includes('highlight') || lowerName.includes('foil')) {
-      return 'Custom professional hair coloring with vibrant gloss and conditioning care.';
-    }
-    if (lowerName.includes('facial') || lowerName.includes('clean') || lowerCat.includes('skin')) {
-      return 'Deep pore cleansing, gentle exfoliation, and rejuvenating hydration facial.';
-    }
-    if (lowerName.includes('straight') || lowerName.includes('perm') || lowerName.includes('relaxer') || lowerName.includes('smoothen')) {
-      return 'Professional texturizing treatment for sleek, smooth, and long-lasting results.';
-    }
-    if (lowerName.includes('spa') || lowerName.includes('massage')) {
-      return 'Relaxing therapeutic treatment designed to rejuvenate and relieve stress.';
-    }
-    if (lowerName.includes('wax') || lowerName.includes('thread')) {
-      return 'Smooth and precise hair removal treatment with soothing skin calm lotion.';
-    }
-    if (lowerName.includes('manicure') || lowerName.includes('pedicure') || lowerName.includes('nail')) {
-      return 'Nail shaping, cuticle care, scrub, massage, and professional polish finish.';
-    }
-    return `Professional ${name} service customized to your preferences with salon-grade care.`;
+    return buildMarketServiceDescription({ name, category, targetGender: gender });
   }
 }

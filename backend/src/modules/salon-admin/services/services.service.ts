@@ -5,6 +5,7 @@ import { BulkImportItemDto } from './ai-scanner/dto/bulk-import-services.dto';
 import { ServiceStatus, SalonStatus, StylistStatus, AppointmentStatus, ConversationState } from '@prisma/client';
 import { AppointmentsService } from '../appointments/appointments.service';
 import { WhatsAppService } from '../../channels/whatsapp/whatsapp.service';
+import { normalizeMasterCategoryIcon } from '../../../common/constants/default-salon-categories';
 
 @Injectable()
 export class ServicesService {
@@ -79,6 +80,33 @@ export class ServicesService {
     });
   }
 
+  private async unhideMasterCategoryIfPresent(salonId: string, masterCategoryId: string): Promise<void> {
+    if (!this.prisma.salon?.findUnique || !this.prisma.salon?.update) return;
+    const salon = await this.prisma.salon.findUnique({
+      where: { id: salonId },
+      select: { hiddenMasterCategoryIds: true },
+    });
+    const hidden = salon?.hiddenMasterCategoryIds || [];
+    if (hidden.includes(masterCategoryId)) {
+      await this.prisma.salon
+        .update({
+          where: { id: salonId },
+          data: {
+            hiddenMasterCategoryIds: hidden.filter((id) => id !== masterCategoryId),
+          },
+        })
+        .catch(() => {});
+    }
+  }
+
+  private async resolveMatchingMasterCategory(name: string) {
+    if (!this.prisma.masterCategory?.findFirst) return null;
+    return this.prisma.masterCategory.findFirst({
+      where: { name: { equals: name.trim(), mode: 'insensitive' } },
+      select: { id: true, name: true, icon: true, sortOrder: true },
+    });
+  }
+
   async createServiceCategory(salonId: string, name: string, icon?: string, sortOrder?: number) {
     if (!name || typeof name !== 'string') {
       throw new BadRequestException('Category name is required');
@@ -96,12 +124,27 @@ export class ServicesService {
       throw new BadRequestException(`Category "${trimmedName}" already exists in this salon.`);
     }
 
+    const matchedMaster = await this.resolveMatchingMasterCategory(trimmedName);
+    if (matchedMaster) {
+      await this.unhideMasterCategoryIfPresent(salonId, matchedMaster.id);
+    }
+
+    const resolvedIcon = normalizeMasterCategoryIcon(
+      icon ?? matchedMaster?.icon,
+      trimmedName,
+    );
+
     const created = await this.prisma.serviceCategory.create({
       data: {
         salonId,
+        masterCategoryId: matchedMaster?.id ?? null,
         name: trimmedName,
-        icon: icon || 'scissors',
-        sortOrder: sortOrder || 0,
+        icon: resolvedIcon,
+        sortOrder: sortOrder ?? matchedMaster?.sortOrder ?? 0,
+        isCustomized: matchedMaster
+          ? trimmedName.toLowerCase() !== matchedMaster.name.trim().toLowerCase() ||
+            resolvedIcon !== normalizeMasterCategoryIcon(matchedMaster.icon, matchedMaster.name)
+          : false,
       },
     });
     this.whatsAppService?.invalidateSalonCatalog(salonId);
@@ -122,10 +165,28 @@ export class ServicesService {
     if (name !== undefined) {
       const trimmed = name.trim();
       if (!trimmed) throw new BadRequestException('Category name cannot be empty');
+      const duplicate = await this.prisma.serviceCategory.findFirst({
+        where: {
+          salonId,
+          id: { not: categoryId },
+          name: { equals: trimmed, mode: 'insensitive' },
+        },
+        select: { id: true, name: true },
+      });
+      if (duplicate) {
+        throw new ConflictException(`Category "${duplicate.name}" already exists in this salon.`);
+      }
       data.name = trimmed;
     }
-    if (icon !== undefined) data.icon = icon;
+    if (icon !== undefined) {
+      data.icon = normalizeMasterCategoryIcon(icon, data.name ?? existing.name);
+    }
     if (sortOrder !== undefined) data.sortOrder = sortOrder;
+
+    // Protect inherited master categories from being overwritten by future master updates once edited
+    if (existing.masterCategoryId && (data.name !== undefined || data.icon !== undefined)) {
+      data.isCustomized = true;
+    }
 
     const updated = await this.prisma.serviceCategory.update({
       where: { id: categoryId },
@@ -153,10 +214,37 @@ export class ServicesService {
     });
     if (!existing) throw new NotFoundException('Service category not found');
 
-    // onDelete: SetNull on Prisma will unbind services safely
-    const deleted = await this.prisma.serviceCategory.delete({
-      where: { id: categoryId },
-    });
+    // Record deleted inherited master category ID so future syncs respect the owner's removal
+    let deleted: any;
+    if (
+      existing.masterCategoryId &&
+      typeof this.prisma.$transaction === 'function' &&
+      this.prisma.salon?.findUnique
+    ) {
+      deleted = await this.prisma.$transaction(async (tx) => {
+        const salon = await tx.salon.findUnique({
+          where: { id: salonId },
+          select: { hiddenMasterCategoryIds: true },
+        });
+        const hidden = salon?.hiddenMasterCategoryIds || [];
+        if (!hidden.includes(existing.masterCategoryId!)) {
+          await tx.salon.update({
+            where: { id: salonId },
+            data: {
+              hiddenMasterCategoryIds: [...hidden, existing.masterCategoryId!],
+            },
+          });
+        }
+        return tx.serviceCategory.delete({
+          where: { id: categoryId },
+        });
+      });
+    } else {
+      // onDelete: SetNull on Prisma will unbind services safely
+      deleted = await this.prisma.serviceCategory.delete({
+        where: { id: categoryId },
+      });
+    }
     this.whatsAppService?.invalidateSalonCatalog(salonId);
     this.appointmentsService.emitSalonEvent(salonId, 'SERVICE_UPDATED', {
       action: 'CATEGORY_DELETE',
@@ -264,12 +352,26 @@ export class ServicesService {
         where: { salonId, name: { equals: finalCategoryName, mode: 'insensitive' } },
       });
       if (!cat) {
+        const matchedMaster = await this.resolveMatchingMasterCategory(finalCategoryName);
+        if (matchedMaster) {
+          await this.unhideMasterCategoryIfPresent(salonId, matchedMaster.id);
+        }
+        const resolvedIcon = normalizeMasterCategoryIcon(
+          dto.categoryIcon ?? matchedMaster?.icon,
+          finalCategoryName,
+        );
         cat = await this.prisma.serviceCategory.create({
           data: {
             salonId,
-            name: finalCategoryName,
-            icon: 'scissors',
-            sortOrder: 0,
+            masterCategoryId: matchedMaster?.id ?? null,
+            name: matchedMaster?.name ?? finalCategoryName,
+            icon: resolvedIcon,
+            sortOrder: matchedMaster?.sortOrder ?? 0,
+            isCustomized: Boolean(
+              matchedMaster &&
+                dto.categoryIcon &&
+                resolvedIcon !== normalizeMasterCategoryIcon(matchedMaster.icon, matchedMaster.name),
+            ),
           },
         });
       }
@@ -513,12 +615,26 @@ export class ServicesService {
         where: { salonId, name: { equals: finalCategoryName, mode: 'insensitive' } },
       });
       if (!cat) {
+        const matchedMaster = await this.resolveMatchingMasterCategory(finalCategoryName);
+        if (matchedMaster) {
+          await this.unhideMasterCategoryIfPresent(salonId, matchedMaster.id);
+        }
+        const resolvedIcon = normalizeMasterCategoryIcon(
+          dto.categoryIcon ?? matchedMaster?.icon,
+          finalCategoryName,
+        );
         cat = await this.prisma.serviceCategory.create({
           data: {
             salonId,
-            name: finalCategoryName,
-            icon: 'scissors',
-            sortOrder: 0,
+            masterCategoryId: matchedMaster?.id ?? null,
+            name: matchedMaster?.name ?? finalCategoryName,
+            icon: resolvedIcon,
+            sortOrder: matchedMaster?.sortOrder ?? 0,
+            isCustomized: Boolean(
+              matchedMaster &&
+                dto.categoryIcon &&
+                resolvedIcon !== normalizeMasterCategoryIcon(matchedMaster.icon, matchedMaster.name),
+            ),
           },
         });
       }
@@ -526,7 +642,7 @@ export class ServicesService {
       finalCategoryName = cat.name;
     }
 
-    const { stylistIds, ...serviceData } = dto;
+    const { stylistIds, categoryIcon: _categoryIcon, ...serviceData } = dto;
 
     // Validate stylistIds if provided
     if (stylistIds !== undefined && stylistIds.length > 0) {

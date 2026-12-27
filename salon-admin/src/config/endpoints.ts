@@ -112,6 +112,7 @@ export const ENDPOINTS = {
     CATEGORY_DELETE: (id: string) =>
       `/services/categories/${encodeURIComponent(id)}`,
     AI_SCAN: '/services/ai-scan',
+    SUGGEST_DESCRIPTION: '/services/suggest-description',
     BULK_IMPORT: '/services/bulk-import',
   },
   APPOINTMENTS: {
