@@ -2,7 +2,13 @@ import type { QueueItem, QueueItemService } from '@/features/desk/types';
 
 export type BookingsMainTab = 'schedule' | 'clients';
 
-export type BookingDatePreset = 'day' | 'tomorrow' | 'next7d' | 'past7d' | 'custom';
+export type BookingDatePreset =
+  | 'day'
+  | 'tomorrow'
+  | 'next7d'
+  | 'upcoming30d'
+  | 'past7d'
+  | 'custom';
 
 export type BookingsViewMode = 'agenda' | 'grid';
 
@@ -34,6 +40,10 @@ export interface BookingRecord extends QueueItem {
 export interface AvailabilitySlot {
   startTime: string;
   endTime?: string;
+  isoStartTime?: string;
+  isoEndTime?: string;
+  eligibleStaffIds?: string[];
+  availableStaffCount?: number;
   availableStaff?: Array<{ id: string; name: string }>;
 }
 

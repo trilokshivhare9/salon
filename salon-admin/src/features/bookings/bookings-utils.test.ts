@@ -11,6 +11,7 @@ import {
   resolveNextActionClock,
   selectUrgentAttentionBookings,
   sortBookingsForDesk,
+  summarizeUpcomingBookings,
 } from '@/features/bookings/utils/booking-filters';
 import { getCutoffBypassAction } from '@/features/desk/utils/appointment-actions';
 import { normalizeAppointmentRecord } from '@/features/bookings/utils/normalize-appointment';
@@ -23,7 +24,9 @@ import {
   filterAndSortClientDirectory,
   getNextLoyaltyMilestone,
 } from '@/features/bookings/utils/client-loyalty';
+import { ENDPOINTS } from '@/config/endpoints';
 import {
+  availabilityQuerySchema,
   customerDetailSchema,
   customerListPayloadSchema,
   customerNotesSchema,
@@ -279,6 +282,8 @@ describe('bookings normalization & filters', () => {
       urgentCount: 2,
     });
 
+    expect(getCutoffBypassAction('BOOKED', 'REMINDER_2H')?.nextStatus).toBe('CONFIRMED');
+    expect(getCutoffBypassAction('BOOKED', 'REMINDER_2H')?.label).toBe('Skip Reminder');
     expect(getCutoffBypassAction('BOOKED', 'CUTOFF_60M')?.nextStatus).toBe('CONFIRMED');
     expect(getCutoffBypassAction('BOOKED', 'CUTOFF_60M')?.label).toBe('Confirm Slot');
     expect(getCutoffBypassAction('CONFIRMED', 'CUTOFF_10M')?.nextStatus).toBe('ON_THE_WAY');
@@ -451,5 +456,143 @@ describe('bookings normalization & filters', () => {
     expect(
       customerNotesSchema.safeParse({ notes: 'a'.repeat(501) }).success,
     ).toBe(false);
+  });
+
+  it('summarizes upcoming future bookings across dates for quick jump navigation', () => {
+    const fixedNow = new Date(2026, 11, 28, 12, 0, 0);
+    expect(resolveBookingDateRange('upcoming30d', '', '', fixedNow)).toEqual({
+      startDate: '2026-12-28',
+      endDate: '2027-01-27',
+    });
+
+    const items = [
+      normalizeAppointmentRecord({
+        id: 'u-1',
+        status: 'PENDING_ACCEPTANCE',
+        startAt: '2026-12-30T10:30:00+05:30',
+        endAt: '2026-12-30T11:15:00+05:30',
+        stylist: { id: 'st-1', name: 'Trilok' },
+        user: { id: 'c1', name: 'Ananya' },
+      }),
+      normalizeAppointmentRecord({
+        id: 'u-2',
+        status: 'BOOKED',
+        startAt: '2026-12-30T15:30:00+05:30',
+        endAt: '2026-12-30T16:00:00+05:30',
+        stylist: { id: 'st-2', name: 'Aarav' },
+        user: { id: 'c2', name: 'Kabir' },
+      }),
+      normalizeAppointmentRecord({
+        id: 'u-3',
+        status: 'CONFIRMED',
+        startAt: '2027-01-01T11:30:00+05:30',
+        endAt: '2027-01-01T12:30:00+05:30',
+        stylist: { id: 'st-1', name: 'Trilok' },
+        user: { id: 'c3', name: 'Riya' },
+      }),
+      normalizeAppointmentRecord({
+        id: 'u-cancelled',
+        status: 'CANCELLED',
+        startAt: '2027-01-01T14:00:00+05:30',
+        endAt: '2027-01-01T14:30:00+05:30',
+        stylist: { id: 'st-1', name: 'Trilok' },
+        user: { id: 'c4', name: 'Skip' },
+      }),
+    ];
+
+    const summary = summarizeUpcomingBookings(items, '2026-12-28');
+    expect(summary.totalActive).toBe(3);
+    expect(summary.todayCount).toBe(0);
+    expect(summary.bookedCount).toBe(2);
+    expect(summary.needsAction.total).toBe(1);
+    expect(summary.dates.map((d) => [d.isoDate, d.count])).toEqual([
+      ['2026-12-30', 2],
+      ['2027-01-01', 1],
+    ]);
+
+    const filteredByStylist = summarizeUpcomingBookings(items, '2026-12-28', 'st-1');
+    expect(filteredByStylist.totalActive).toBe(2);
+  });
+
+  it('counts down PENDING_ACCEPTANCE from createdAt when expiresAt is absent instead of freezing at 5m 00s', () => {
+    const createdAt = '2026-12-28T17:58:00.000Z';
+    const startAt = '2026-12-28T18:12:00.000Z';
+    const booking = normalizeAppointmentRecord({
+      id: 'quick-1',
+      status: 'PENDING_ACCEPTANCE',
+      startAt,
+      endAt: '2026-12-28T18:42:00.000Z',
+      createdAt,
+      expiresAt: null,
+      nextActionAt: null,
+    });
+
+    const t1 = new Date('2026-12-28T17:59:30.000Z').getTime();
+    const clock1 = resolveNextActionClock(booking, t1);
+    expect(clock1.countdownText).toBe('3m 30s');
+
+    const t2 = new Date('2026-12-28T18:00:00.000Z').getTime();
+    const clock2 = resolveNextActionClock(booking, t2);
+    expect(clock2.countdownText).toBe('3m 00s');
+
+    const noTimestamps = normalizeAppointmentRecord({
+      id: 'quick-no-ts',
+      status: 'PENDING_ACCEPTANCE',
+      startAt,
+      endAt: '2026-12-28T18:42:00.000Z',
+      createdAt: null,
+      expiresAt: null,
+      nextActionAt: null,
+    });
+    expect(resolveNextActionClock(noTimestamps, t1).countdownText).toBeNull();
+  });
+
+  it('formats countdown cleanly as days/hours/mins when >= 24h and hours/mins/secs when < 24h', () => {
+    const now = new Date('2026-12-28T12:00:00.000Z').getTime();
+
+    const over24h = normalizeAppointmentRecord({
+      id: 'gt-24h',
+      status: 'BOOKED',
+      startAt: '2027-01-01T18:30:00.000Z',
+      nextActionType: 'REMINDER_2H',
+      nextActionAt: '2027-01-01T16:30:00.000Z', // 4d 4h 30m ahead
+    });
+    expect(resolveNextActionClock(over24h, now).countdownText).toBe('4d 4h 30m');
+
+    const under24h = normalizeAppointmentRecord({
+      id: 'lt-24h',
+      status: 'BOOKED',
+      startAt: '2026-12-29T08:15:09.000Z',
+      nextActionType: 'REMINDER_2H',
+      nextActionAt: '2026-12-29T06:15:09.000Z', // 18h 15m 09s ahead
+    });
+    expect(resolveNextActionClock(under24h, now).countdownText).toBe('18h 15m 09s');
+  });
+
+  it('builds availability URL with multi-service IDs and excluded appointment ID for rescheduling', () => {
+    const parsed = availabilityQuerySchema.safeParse({
+      salonSlug: 'trilok',
+      serviceId: 'svc-1',
+      serviceIds: ['svc-1', 'svc-2', 'svc-3'],
+      date: '2026-12-30',
+      minLeadTimeMinutes: 120,
+      excludeAppointmentId: 'appt-1',
+      stepMinutes: 30,
+    });
+    expect(parsed.success).toBe(true);
+
+    const url = ENDPOINTS.BOOKING.AVAILABILITY({
+      slug: 'trilok',
+      serviceId: 'svc-1',
+      serviceIds: ['svc-1', 'svc-2', 'svc-3'],
+      date: '2026-12-30',
+      minLeadTimeMinutes: 120,
+      excludeAppointmentId: 'appt-1',
+      stepMinutes: 30,
+    });
+    expect(url).toContain('serviceIds=svc-1%2Csvc-2%2Csvc-3');
+    expect(url).toContain('excludeAppointmentId=appt-1');
+    expect(url).toContain('minLeadTimeMinutes=120');
+    expect(url).toContain('stepMinutes=30');
   });
 });

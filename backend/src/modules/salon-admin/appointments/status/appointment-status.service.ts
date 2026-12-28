@@ -2,19 +2,31 @@ import {
   Injectable,
   Logger,
   BadRequestException,
+  ConflictException,
   NotFoundException,
   Inject,
   forwardRef,
   Optional,
 } from '@nestjs/common';
 import { PrismaService } from '../../../../database/prisma.service';
+import { AvailabilityService } from '../../availability/availability.service';
 import { CancellationService } from '../cancellation/cancellation.service';
 import { WhatsAppService } from '../../../channels/whatsapp/whatsapp.service';
 import { WhatsAppTemplateService } from '../../../channels/whatsapp/services/whatsapp-template.service';
 import { UpdateAppointmentStatusDto } from '../dto/create-appointment.dto';
-import { AppointmentStatus, BookingSource, ClientEtaStatus, CancelledBy } from '@prisma/client';
+import {
+  AppointmentStatus,
+  BookingSource,
+  ClientEtaStatus,
+  CancelledBy,
+  StylistStatus,
+} from '@prisma/client';
+import { DateTime } from 'luxon';
 import { TimeUtility } from '../../../../common/utils/time.utility';
-import { AppointmentActionType } from '../../../../common/constants/booking-policy.constants';
+import {
+  AppointmentActionType,
+  BOOKING_POLICY,
+} from '../../../../common/constants/booking-policy.constants';
 import {
   appointmentInclude,
   formatAppointment,
@@ -67,6 +79,7 @@ export class AppointmentStatusService {
     @Optional() private whatsappService?: WhatsAppService,
     @Inject(forwardRef(() => WhatsAppTemplateService))
     @Optional() private templates?: WhatsAppTemplateService,
+    @Optional() private availabilityService?: AvailabilityService,
   ) {}
 
   /**
@@ -271,6 +284,129 @@ export class AppointmentStatusService {
     });
     if (!salon) throw new NotFoundException('Salon not found');
 
+    const allowedStatuses: AppointmentStatus[] = [
+      AppointmentStatus.BOOKED,
+      AppointmentStatus.CONFIRMED,
+      AppointmentStatus.ON_THE_WAY,
+      AppointmentStatus.CHECKED_IN,
+    ];
+    if (!allowedStatuses.includes(appointment.status)) {
+      throw new BadRequestException(
+        `Cannot reschedule a booking with status ${appointment.status}.`,
+      );
+    }
+
+    if (
+      !(newStartAt instanceof Date) ||
+      Number.isNaN(newStartAt.getTime()) ||
+      !(newEndAt instanceof Date) ||
+      Number.isNaN(newEndAt.getTime()) ||
+      newEndAt.getTime() <= newStartAt.getTime()
+    ) {
+      throw new BadRequestException('Select a valid reschedule date and time slot.');
+    }
+
+    const tz = salon.timezone || 'Asia/Kolkata';
+    const startDt = DateTime.fromJSDate(newStartAt).setZone(tz);
+    const leadMinutes = (newStartAt.getTime() - Date.now()) / (1000 * 60);
+    if (leadMinutes < BOOKING_POLICY.MIN_RESCHEDULE_LEAD_MINUTES) {
+      throw new BadRequestException(
+        `Proposed reschedule slot must be at least ${BOOKING_POLICY.MIN_RESCHEDULE_LEAD_HOURS} hours in the future.`,
+      );
+    }
+
+    const targetStylistId = proposedStylistId || appointment.stylistId || undefined;
+    if (targetStylistId && this.prisma.stylist?.findFirst) {
+      const targetStylist = await this.prisma.stylist.findFirst({
+        where: { id: targetStylistId, salonId, status: StylistStatus.ACTIVE },
+        select: { id: true, name: true },
+      });
+      if (!targetStylist) {
+        throw new ConflictException('Selected specialist is inactive or unavailable.');
+      }
+    }
+
+    const proposalDateStr = startDt.toISODate()!;
+    const proposalTimeStr = startDt.toFormat('HH:mm');
+    const serviceIds: string[] = Array.from(
+      new Set(
+        [
+          ...(Array.isArray(appointment.services)
+            ? appointment.services.map((s: any) => s?.serviceId).filter(Boolean)
+            : []),
+          appointment.serviceId,
+        ].filter(Boolean),
+      ),
+    );
+
+    if (this.availabilityService && serviceIds.length > 0) {
+      const availability = await this.availabilityService.getAvailableSlots(
+        salonId,
+        serviceIds,
+        proposalDateStr,
+        targetStylistId,
+        appointmentId,
+        30,
+        BOOKING_POLICY.MIN_RESCHEDULE_LEAD_MINUTES,
+      );
+      if (availability.status === 'MAX_ADVANCE_EXCEEDED') {
+        throw new BadRequestException(
+          availability.statusReason ||
+            `Bookings can only be rescheduled up to ${salon.maxAdvanceDays || BOOKING_POLICY.MAX_ADVANCE_BOOKING_DAYS} days in advance.`,
+        );
+      }
+      const matchingSlot = availability.availableSlots.find(
+        (slot) => slot.startTime === proposalTimeStr,
+      );
+      if (!matchingSlot) {
+        throw new ConflictException(
+          availability.statusReason && availability.availableSlots.length === 0
+            ? availability.statusReason
+            : 'Selected slot is no longer available. Please pick another time.',
+        );
+      }
+    }
+
+    if (targetStylistId && this.prisma.appointment?.findFirst) {
+      const overlap = await this.prisma.appointment.findFirst({
+        where: {
+          salonId,
+          id: { not: appointmentId },
+          OR: [
+            {
+              stylistId: targetStylistId,
+              status: {
+                in: [
+                  AppointmentStatus.BOOKED,
+                  AppointmentStatus.CONFIRMED,
+                  AppointmentStatus.ON_THE_WAY,
+                  AppointmentStatus.CHECKED_IN,
+                  AppointmentStatus.SEATED_IN_CHAIR,
+                ],
+              },
+              startAt: { lt: newEndAt },
+              endAt: { gt: newStartAt },
+            },
+            {
+              status: AppointmentStatus.PENDING_RESCHEDULE,
+              proposedStartAt: { lt: newEndAt },
+              proposedEndAt: { gt: newStartAt },
+              OR: [
+                { proposedStylistId: targetStylistId },
+                { proposedStylistId: null, stylistId: targetStylistId },
+              ],
+            },
+          ],
+        },
+        select: { id: true },
+      });
+      if (overlap) {
+        throw new ConflictException(
+          'Selected specialist already has another booking or pending hold at this time.',
+        );
+      }
+    }
+
     const now = new Date();
     // 1-hour response window for customer, capped at 60 minutes before proposed slot
     const oneHourFromNow = new Date(now.getTime() + 60 * 60 * 1000);
@@ -288,7 +424,6 @@ export class AppointmentStatusService {
       existingAppointment: appointment,
     });
 
-    const tz = salon.timezone || 'Asia/Kolkata';
     const dateStr = TimeUtility.formatDateFriendly(newStartAt, tz);
     const timeStr = TimeUtility.formatTime12h(newStartAt, tz);
     const userPhone = appointment.salonUser?.user?.phone;

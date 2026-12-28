@@ -11,6 +11,7 @@ interface ModalProps {
   footer?: ReactNode;
   hideSubtitleOnMobile?: boolean;
   maxWidthClass?: string;
+  panelClassName?: string;
 }
 
 function findScrollableWithin(
@@ -41,6 +42,7 @@ export function Modal({
   footer,
   hideSubtitleOnMobile = false,
   maxWidthClass = 'max-w-lg',
+  panelClassName = '',
 }: ModalProps) {
   const dialogRef = useRef<HTMLDivElement>(null);
 
@@ -89,7 +91,7 @@ export function Modal({
       }}
     >
       <div
-        className={`flex max-h-[92dvh] w-full flex-col overflow-hidden rounded-t-3xl border border-hairline bg-surface shadow-2xl sm:max-h-[90dvh] sm:rounded-3xl ${maxWidthClass}`}
+        className={`flex max-h-[92dvh] w-full flex-col overflow-hidden rounded-t-3xl border border-hairline bg-surface shadow-2xl sm:max-h-[90dvh] sm:rounded-3xl ${maxWidthClass} ${panelClassName}`}
       >
         <div className="flex shrink-0 items-start justify-between gap-3 border-b border-hairline px-4 py-3 sm:px-5 sm:py-4">
           <div className="min-w-0">

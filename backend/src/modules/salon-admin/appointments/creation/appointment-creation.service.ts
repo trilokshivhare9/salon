@@ -28,6 +28,7 @@ import {
 } from '@prisma/client';
 import { DateTime } from 'luxon';
 import { TimeUtility } from '../../../../common/utils/time.utility';
+import { QUICK_BOOKING_POLICY } from '../../../../common/constants/booking-policy.constants';
 import {
   appointmentInclude,
   formatAppointment,
@@ -528,7 +529,10 @@ export class AppointmentCreationService {
           const appointmentNumber = `SAL-${Math.floor(100000 + Math.random() * 900000)}`;
 
           // Dynamic Lead-Time Classification
-          const leadTimeMinutes = (startDt.toMillis() - DateTime.now().setZone(timezone).toMillis()) / (1000 * 60);
+          const nowDt = DateTime.now().setZone(timezone);
+          const leadTimeMinutes = (startDt.toMillis() - nowDt.toMillis()) / (1000 * 60);
+          const isImmediateQuickWindow =
+            leadTimeMinutes <= QUICK_BOOKING_POLICY.IMMEDIATE_WINDOW_MINUTES;
 
           let bookingType: BookingType = BookingType.NORMAL;
           let initialStatus: AppointmentStatus;
@@ -538,7 +542,7 @@ export class AppointmentCreationService {
             bookingType = (initialStatus === AppointmentStatus.PENDING_ACCEPTANCE || dto.source === BookingSource.QUICK_BOOK)
               ? BookingType.QUICK
               : BookingType.NORMAL;
-          } else if (dto.source === BookingSource.QUICK_BOOK || leadTimeMinutes < 15) {
+          } else if (isImmediateQuickWindow) {
             bookingType = BookingType.QUICK;
             initialStatus = AppointmentStatus.PENDING_ACCEPTANCE;
           } else if (leadTimeMinutes > 120) {
@@ -548,6 +552,11 @@ export class AppointmentCreationService {
             bookingType = BookingType.NORMAL;
             initialStatus = AppointmentStatus.CONFIRMED;
           }
+
+          const pendingExpiresAt =
+            initialStatus === AppointmentStatus.PENDING_ACCEPTANCE
+              ? new Date(Date.now() + 5 * 60 * 1000)
+              : null;
 
           // Create parent Appointment record with snapshots
           const appointment = await tx.appointment.create({
@@ -565,6 +574,7 @@ export class AppointmentCreationService {
               endAt: endDt.toJSDate(),
               bookingType,
               status: initialStatus,
+              ...(pendingExpiresAt ? { expiresAt: pendingExpiresAt } : {}),
               source: dto.source || BookingSource.WEB,
               notes: dto.notes,
               createdByAdminId: createdByAdminId || null,

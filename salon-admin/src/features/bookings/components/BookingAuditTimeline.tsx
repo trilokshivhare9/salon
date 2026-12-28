@@ -133,18 +133,16 @@ export function BookingAuditTimeline({ booking }: { booking: BookingRecord }) {
     <Card className="p-4 sm:p-5">
       <div className="mb-3.5 flex items-center justify-between gap-2">
         <div className="flex items-center gap-2">
-          <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-sky-500/15 text-sky-600 dark:text-sky-400">
+          <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-sky-500/12 text-sky-600 dark:text-sky-400">
             <History size={14} />
           </span>
           <h2 className="text-sm font-extrabold text-ink">
-            Activity &amp; WhatsApp Reminders
+            Activity &amp; WhatsApp History
           </h2>
         </div>
-        {booking.updatedAt ? (
-          <span className="text-[11px] text-ink-muted">
-            Updated {formatTime12h(booking.updatedAt)}
-          </span>
-        ) : null}
+        <span className="shrink-0 text-[11px] font-semibold text-ink-muted">
+          {entries.length} event{entries.length === 1 ? '' : 's'}
+        </span>
       </div>
 
       <ol className="space-y-3 border-l border-hairline pl-4">

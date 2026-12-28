@@ -8,11 +8,12 @@ import {
 } from '@/config/booking-enums';
 import type { QueueItem } from '@/features/desk/types';
 import type { BookingRecord } from '@/features/bookings/types';
+import { getLocalIsoDate } from '@/lib/utils/date-time';
 
 export const BOOKING_STATUS_FILTERS = [
   { key: 'ALL', label: 'All' },
   { key: 'PENDING_ACTION', label: 'Needs Action' },
-  { key: 'UPCOMING', label: 'Upcoming' },
+  { key: 'UPCOMING', label: 'Booked' },
   { key: 'IN_CHAIR', label: 'In Chair' },
   { key: 'COMPLETED', label: 'Completed' },
   { key: 'CANCELLED', label: 'Cancelled' },
@@ -63,6 +64,7 @@ export type SortableBookingItem = Pick<QueueItem, 'status' | 'startAt'> &
       | 'nextActionType'
       | 'nextActionAt'
       | 'expiresAt'
+      | 'createdAt'
     >
   >;
 
@@ -196,6 +198,79 @@ export function getNeedsActionBadgeSummary(
   return { total, urgentCount };
 }
 
+export interface UpcomingDateChip {
+  isoDate: string;
+  label: string;
+  count: number;
+}
+
+export interface UpcomingBookingsSummary {
+  totalActive: number;
+  todayCount: number;
+  bookedCount: number;
+  needsAction: NeedsActionBadgeSummary;
+  dates: UpcomingDateChip[];
+}
+
+/**
+ * Summarizes all active future-and-today appointments across upcoming dates
+ * so Today & Upcoming scope tabs display exact, consistent counts.
+ */
+export function summarizeUpcomingBookings(
+  items: BookingRecord[],
+  todayIso: string,
+  stylistId = '',
+  nowMs = Date.now(),
+): UpcomingBookingsSummary {
+  const countsByDate = new Map<string, number>();
+  const activeScoped: BookingRecord[] = [];
+  let todayCount = 0;
+  let bookedCount = 0;
+
+  for (const b of items) {
+    if (stylistId && b.stylist?.id !== stylistId) continue;
+    const status = normalizeAppointmentStatus(b.status);
+    if (isTerminalAppointmentStatus(status)) continue;
+
+    const dt = new Date(b.startAt);
+    const localIso = Number.isNaN(dt.getTime())
+      ? String(b.startAt).slice(0, 10)
+      : getLocalIsoDate(dt);
+    if (localIso < todayIso) continue;
+
+    activeScoped.push(b);
+    countsByDate.set(localIso, (countsByDate.get(localIso) ?? 0) + 1);
+    if (localIso === todayIso) {
+      todayCount += 1;
+    }
+    if (matchesBookingStatusBucket(status, 'UPCOMING')) {
+      bookedCount += 1;
+    }
+  }
+
+  const dates = Array.from(countsByDate.entries())
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([isoDate, count]) => ({
+      isoDate,
+      label:
+        isoDate === todayIso
+          ? 'Today'
+          : new Date(`${isoDate}T00:00:00`).toLocaleDateString('en-IN', {
+              day: 'numeric',
+              month: 'short',
+            }),
+      count,
+    }));
+
+  return {
+    totalActive: activeScoped.length,
+    todayCount,
+    bookedCount,
+    needsAction: getNeedsActionBadgeSummary(activeScoped, nowMs),
+    dates,
+  };
+}
+
 export function filterBookings(
   items: BookingRecord[],
   options: {
@@ -248,12 +323,18 @@ export function formatProposalCountdown(
   }
 
   const totalSecs = Math.floor(diffMs / 1000);
-  const hours = Math.floor(totalSecs / 3600);
+  const days = Math.floor(totalSecs / 86400);
+  const hours = Math.floor((totalSecs % 86400) / 3600);
   const mins = Math.floor((totalSecs % 3600) / 60);
   const secs = totalSecs % 60;
 
   return {
-    text: hours > 0 ? `${hours}h ${mins}m left` : `${mins}m ${secs}s left`,
+    text:
+      days >= 1
+        ? `${days}d ${hours}h ${mins}m left`
+        : hours > 0
+          ? `${hours}h ${mins}m ${String(secs).padStart(2, '0')}s left`
+          : `${mins}m ${secs}s left`,
     expired: false,
   };
 }
@@ -288,10 +369,12 @@ export interface NextActionClockInfo {
 
 function formatReverseDuration(diffMs: number): string {
   const totalSecs = Math.max(0, Math.floor(diffMs / 1000));
-  const hrs = Math.floor(totalSecs / 3600);
+  const days = Math.floor(totalSecs / 86400);
+  const hrs = Math.floor((totalSecs % 86400) / 3600);
   const mins = Math.floor((totalSecs % 3600) / 60);
   const secs = totalSecs % 60;
-  if (hrs > 0) return `${hrs}h ${mins}m`;
+  if (days >= 1) return `${days}d ${hrs}h ${mins}m`;
+  if (hrs > 0) return `${hrs}h ${mins}m ${String(secs).padStart(2, '0')}s`;
   if (mins > 0) return `${mins}m ${String(secs).padStart(2, '0')}s`;
   return `${secs}s`;
 }
@@ -347,14 +430,21 @@ export function resolveNextActionClock(
       }
     } else if (status === AppointmentStatus.PENDING_ACCEPTANCE) {
       actionType = AppointmentActionType.CUTOFF_5M;
-      targetMs = booking.expiresAt
-        ? new Date(booking.expiresAt).getTime()
-        : Math.min(nowMs + 5 * 60 * 1000, startMs);
+      if (booking.expiresAt) {
+        targetMs = new Date(booking.expiresAt).getTime();
+      } else if (booking.createdAt) {
+        const createdMs = new Date(booking.createdAt).getTime();
+        targetMs = Number.isNaN(createdMs)
+          ? null
+          : Math.min(createdMs + 5 * 60 * 1000, startMs);
+      } else {
+        targetMs = null;
+      }
     } else if (status === AppointmentStatus.PENDING_RESCHEDULE) {
       actionType = 'PROPOSAL_EXPIRY';
       targetMs = booking.expiresAt
         ? new Date(booking.expiresAt).getTime()
-        : nowMs + 60 * 60 * 1000;
+        : null;
     } else {
       actionType = AppointmentActionType.NONE;
       targetMs = null;

@@ -1,168 +1,292 @@
 import {
+  BellOff,
   CalendarClock,
   Check,
-  ShieldCheck,
-  UserCheck,
+  CheckCircle2,
+  Loader2,
   X,
   XCircle,
 } from 'lucide-react';
-import { AppointmentStatus, normalizeAppointmentStatus } from '@/config/booking-enums';
+import {
+  AppointmentActionType,
+  AppointmentStatus,
+  normalizeAppointmentStatus,
+} from '@/config/booking-enums';
 import type {
   CutoffBypassSpec,
   DeskNextStatus,
   QueueCardActionSpec,
 } from '@/features/desk/utils/appointment-actions';
-import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 
 interface BookingDetailActionsCardProps {
   status: string;
+  actionType?: string | null;
   actions: QueueCardActionSpec;
   cutoffBypass: CutoffBypassSpec | null;
   canProposeReschedule: boolean;
-  canReassignStylist: boolean;
   busy: boolean;
+  variant?: 'sidebar' | 'mobile';
   onAdvanceStatus: (nextStatus: DeskNextStatus, reason?: string) => void;
   onAcceptQuick: () => void;
   onDeclineQuick: () => void;
   onOpenReschedule: () => void;
-  onOpenChangeStylist: () => void;
   onOpenCancel: () => void;
 }
 
 export function BookingDetailActionsCard({
   status,
+  actionType,
   actions,
   cutoffBypass,
   canProposeReschedule,
-  canReassignStylist,
   busy,
+  variant = 'sidebar',
   onAdvanceStatus,
   onAcceptQuick,
   onDeclineQuick,
   onOpenReschedule,
-  onOpenChangeStylist,
   onOpenCancel,
 }: BookingDetailActionsCardProps) {
   const normalized = normalizeAppointmentStatus(status);
   const isPendingQuick = normalized === AppointmentStatus.PENDING_ACCEPTANCE;
+  const isBooked = normalized === AppointmentStatus.BOOKED;
+  const showSeatNow = Boolean(actions.secondarySeatAction) && !isBooked;
   const canCancel =
     actions.canCancel || normalized === AppointmentStatus.PENDING_RESCHEDULE;
+  const isSkipReminder =
+    cutoffBypass?.label === 'Skip Reminder' ||
+    actionType === AppointmentActionType.REMINDER_2H;
+
   const hasAnyAction =
     isPendingQuick ||
     Boolean(actions.primaryAction) ||
-    Boolean(actions.secondarySeatAction) ||
+    showSeatNow ||
     Boolean(cutoffBypass) ||
     canProposeReschedule ||
-    canReassignStylist ||
     canCancel;
 
   if (!hasAnyAction) return null;
 
+  const primaryClass =
+    'inline-flex h-10 w-full items-center justify-center gap-1.5 whitespace-nowrap rounded-xl bg-brand px-3.5 text-xs font-bold text-white shadow-xs transition hover:bg-brand-hover disabled:opacity-55';
+  const secondaryActionClass =
+    'inline-flex h-9 w-full items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-hairline bg-surface px-3 text-xs font-bold text-ink transition hover:border-mintborder hover:bg-tint disabled:opacity-55';
+  const bypassClass = isSkipReminder
+    ? 'inline-flex h-9 w-full items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-sky-500/45 bg-sky-500/12 px-3 text-xs font-bold text-sky-800 transition hover:bg-sky-500/20 disabled:opacity-55 dark:border-sky-400/40 dark:bg-sky-500/18 dark:text-sky-200'
+    : 'inline-flex h-9 w-full items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-amber-500/50 bg-amber-500/14 px-3 text-xs font-bold text-amber-900 transition hover:bg-amber-500/22 disabled:opacity-55 dark:border-amber-400/45 dark:bg-amber-500/18 dark:text-amber-200';
+  const rescheduleClass =
+    'inline-flex h-9 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-amber-500/35 bg-amber-500/[0.07] px-3 text-xs font-bold text-amber-900 transition hover:border-amber-500/60 hover:bg-amber-500/14 disabled:opacity-55 dark:text-amber-200';
+  const cancelClass =
+    'inline-flex h-9 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-red-500/30 bg-red-500/[0.07] px-3 text-xs font-bold text-red-600 transition hover:bg-red-500/15 disabled:opacity-55 dark:text-red-400';
+
+  if (variant === 'mobile') {
+    const mobileSecondary = cutoffBypass ? (
+      <button
+        type="button"
+        disabled={busy}
+        onClick={() =>
+          onAdvanceStatus(cutoffBypass.nextStatus, cutoffBypass.reason)
+        }
+        className={bypassClass}
+      >
+        {isSkipReminder ? (
+          <BellOff size={13} className="shrink-0" />
+        ) : (
+          <CheckCircle2 size={13} className="shrink-0" />
+        )}
+        {cutoffBypass.label}
+      </button>
+    ) : showSeatNow && actions.secondarySeatAction ? (
+      <button
+        type="button"
+        disabled={busy}
+        onClick={() => onAdvanceStatus(actions.secondarySeatAction!.nextStatus)}
+        className={secondaryActionClass}
+      >
+        {actions.secondarySeatAction.label}
+      </button>
+    ) : null;
+
+    return (
+      <Card className="space-y-2 border-hairline bg-surface p-3 shadow-sm">
+        {isPendingQuick ? (
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              disabled={busy}
+              onClick={onAcceptQuick}
+              className={primaryClass}
+            >
+              {busy ? <Loader2 size={14} className="animate-spin" /> : <Check size={14} />}
+              Accept
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={onDeclineQuick}
+              className={cancelClass}
+            >
+              <X size={14} /> Decline
+            </button>
+          </div>
+        ) : null}
+
+        {actions.primaryAction || mobileSecondary ? (
+          <div
+            className={`grid gap-2 ${
+              actions.primaryAction && mobileSecondary ? 'grid-cols-2' : 'grid-cols-1'
+            }`}
+          >
+            {actions.primaryAction ? (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => onAdvanceStatus(actions.primaryAction!.nextStatus)}
+                className={primaryClass.replace('h-10', 'h-9')}
+              >
+                {busy ? <Loader2 size={13} className="animate-spin" /> : null}
+                {actions.primaryAction.label}
+              </button>
+            ) : null}
+            {mobileSecondary}
+          </div>
+        ) : null}
+
+        {canProposeReschedule || canCancel ? (
+          <div
+            className={`grid gap-2 ${
+              canProposeReschedule && canCancel ? 'grid-cols-2' : 'grid-cols-1'
+            }`}
+          >
+            {canProposeReschedule ? (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={onOpenReschedule}
+                className={rescheduleClass}
+              >
+                <CalendarClock size={13} className="shrink-0" />
+                Reschedule
+              </button>
+            ) : null}
+            {canCancel ? (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={onOpenCancel}
+                className={cancelClass}
+              >
+                <XCircle size={13} className="shrink-0" /> Cancel
+              </button>
+            ) : null}
+          </div>
+        ) : null}
+      </Card>
+    );
+  }
+
   return (
-    <Card className="space-y-2 p-3.5 sm:space-y-2.5 sm:p-4">
-      <h2 className="hidden text-xs font-extrabold uppercase tracking-wider text-ink-muted lg:block">
-        Desk Controls
-      </h2>
+    <Card className="space-y-2.5 border-hairline bg-surface p-4 sm:p-5">
+      <h2 className="text-sm font-extrabold text-ink">Booking Actions</h2>
 
       {isPendingQuick ? (
         <div className="grid grid-cols-2 gap-2">
-          <Button loading={busy} onClick={onAcceptQuick} className="whitespace-nowrap">
-            <Check size={14} /> Accept Slot
-          </Button>
-          <Button variant="danger" disabled={busy} onClick={onDeclineQuick} className="whitespace-nowrap">
+          <button
+            type="button"
+            disabled={busy}
+            onClick={onAcceptQuick}
+            className={primaryClass}
+          >
+            {busy ? <Loader2 size={14} className="animate-spin" /> : <Check size={14} />}
+            Accept Request
+          </button>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={onDeclineQuick}
+            className={cancelClass}
+          >
             <X size={14} /> Decline
-          </Button>
+          </button>
         </div>
       ) : null}
 
-      {/* Row 1: Primary Action + Compact Cancel side-by-side */}
-      {actions.primaryAction || actions.secondarySeatAction || canCancel ? (
-        <div className="flex items-center gap-2">
-          {actions.primaryAction ? (
-            <Button
-              className="flex-1 whitespace-nowrap"
-              loading={busy}
-              onClick={() => onAdvanceStatus(actions.primaryAction!.nextStatus)}
-            >
-              {actions.primaryAction.label}
-            </Button>
-          ) : null}
-
-          {actions.secondarySeatAction ? (
-            <Button
-              variant="secondary"
-              disabled={busy}
-              onClick={() =>
-                onAdvanceStatus(actions.secondarySeatAction!.nextStatus)
-              }
-              className="shrink-0 whitespace-nowrap"
-            >
-              {actions.secondarySeatAction.label}
-            </Button>
-          ) : null}
-
-          {canCancel ? (
-            <Button
-              variant="ghost"
-              disabled={busy}
-              onClick={onOpenCancel}
-              className={`shrink-0 whitespace-nowrap border border-red-500/25 bg-red-500/8 px-3 text-red-600 hover:bg-red-500/15 dark:text-red-400 ${
-                !actions.primaryAction && !actions.secondarySeatAction ? 'flex-1' : ''
-              }`}
-            >
-              <XCircle size={14} /> Cancel
-            </Button>
-          ) : null}
-        </div>
-      ) : null}
-
-      {/* Row 2: Equal-Width Reschedule & Change Stylist */}
-      {canProposeReschedule || canReassignStylist ? (
-        <div
-          className={`grid gap-2 ${
-            canProposeReschedule && canReassignStylist ? 'grid-cols-2' : 'grid-cols-1'
-          }`}
+      {actions.primaryAction ? (
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => onAdvanceStatus(actions.primaryAction!.nextStatus)}
+          className={primaryClass}
         >
-          {canProposeReschedule ? (
-            <Button
-              size="sm"
-              variant="secondary"
-              disabled={busy}
-              onClick={onOpenReschedule}
-              className="min-h-[38px] w-full whitespace-nowrap px-2.5 text-xs"
-            >
-              <CalendarClock size={13} /> Reschedule
-            </Button>
-          ) : null}
-
-          {canReassignStylist ? (
-            <Button
-              size="sm"
-              variant="secondary"
-              disabled={busy}
-              onClick={onOpenChangeStylist}
-              className="min-h-[38px] w-full whitespace-nowrap px-2.5 text-xs"
-            >
-              <UserCheck size={13} /> Change Stylist
-            </Button>
-          ) : null}
-        </div>
+          {busy ? <Loader2 size={14} className="animate-spin" /> : null}
+          {actions.primaryAction.label}
+        </button>
       ) : null}
 
-      {/* Optional Cutoff Bypass */}
+      {showSeatNow && actions.secondarySeatAction ? (
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => onAdvanceStatus(actions.secondarySeatAction!.nextStatus)}
+          className={secondaryActionClass}
+        >
+          {actions.secondarySeatAction.label}
+        </button>
+      ) : null}
+
       {cutoffBypass ? (
-        <Button
-          size="sm"
-          variant="secondary"
+        <button
+          type="button"
           disabled={busy}
           onClick={() =>
             onAdvanceStatus(cutoffBypass.nextStatus, cutoffBypass.reason)
           }
-          className="w-full whitespace-nowrap border-amber-500/40 bg-amber-500/10 text-amber-800 hover:bg-amber-500/20 dark:text-amber-300"
+          title={
+            isSkipReminder
+              ? 'Confirm booking now & skip WhatsApp reminder'
+              : 'Confirm slot directly'
+          }
+          className={bypassClass}
         >
-          <ShieldCheck size={14} /> {cutoffBypass.label} (Skip Auto-Cancel)
-        </Button>
+          {isSkipReminder ? (
+            <BellOff size={13} className="shrink-0" />
+          ) : (
+            <CheckCircle2 size={13} className="shrink-0" />
+          )}
+          {cutoffBypass.label}
+        </button>
+      ) : null}
+
+      {canProposeReschedule || canCancel ? (
+        <div
+          className={`grid gap-2 pt-0.5 ${
+            canProposeReschedule && canCancel ? 'grid-cols-2' : 'grid-cols-1'
+          }`}
+        >
+          {canProposeReschedule ? (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={onOpenReschedule}
+              className={rescheduleClass}
+            >
+              <CalendarClock size={13} className="shrink-0" />
+              Reschedule
+            </button>
+          ) : null}
+
+          {canCancel ? (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={onOpenCancel}
+              className={cancelClass}
+            >
+              <XCircle size={13} className="shrink-0" /> Cancel
+            </button>
+          ) : null}
+        </div>
       ) : null}
     </Card>
   );

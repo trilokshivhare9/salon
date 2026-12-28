@@ -14,9 +14,12 @@ export const appointmentsRangeQuerySchema = z.object({
 export const availabilityQuerySchema = z.object({
   salonSlug: z.string().trim().min(1, 'Salon slug is required'),
   serviceId: z.string().trim().min(1, 'Service ID is required'),
+  serviceIds: z.array(z.string().trim().min(1)).optional(),
   date: isoDateSchema,
   stylistId: z.string().trim().min(1).optional(),
   minLeadTimeMinutes: z.number().int().min(0).max(1440).optional(),
+  excludeAppointmentId: z.string().trim().min(1).optional(),
+  stepMinutes: z.number().int().min(15).max(60).optional(),
 });
 
 export const instantRescheduleSchema = z.object({

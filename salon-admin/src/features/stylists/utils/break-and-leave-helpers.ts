@@ -147,8 +147,53 @@ export function validateBreakAgainstSalonHours(
 }
 
 /**
- * Validates LeaveEdgeCaseEngine boundary rules upfront in UI before calling backend:
- * single-day leave or range start/end cannot land on a stylist weekly off / closed day.
+ * Returns the nearest date >= fromIso (within 30 days) where stylist is working and store is open.
+ */
+export function findNextWorkingDateIso(
+  fromIso: string,
+  hours: StylistDayWorkingHour[],
+  closures: SalonClosureRecord[] = [],
+): string {
+  if (!fromIso) return fromIso;
+  const dayMap = new Map(hours.map((h) => [h.dayOfWeek, h]));
+  const enumMap: DayOfWeek[] = [
+    'SUNDAY',
+    'MONDAY',
+    'TUESDAY',
+    'WEDNESDAY',
+    'THURSDAY',
+    'FRIDAY',
+    'SATURDAY',
+  ];
+  const cur = new Date(`${String(fromIso).slice(0, 10)}T00:00:00`);
+  if (Number.isNaN(cur.getTime())) return fromIso;
+
+  for (let i = 0; i < 30; i++) {
+    const iso = `${cur.getFullYear()}-${String(cur.getMonth() + 1).padStart(
+      2,
+      '0',
+    )}-${String(cur.getDate()).padStart(2, '0')}`;
+    const dow = enumMap[cur.getDay()];
+    const shift = dayMap.get(dow);
+    const isWorking = !shift || (shift.isWorking && !shift.salonIsClosed);
+    const isClosedHoliday = closures.some((c) => {
+      if (c.isPartialDay) return false;
+      const cs = String(c.startDate || '').slice(0, 10);
+      const ce = String(c.endDate || cs).slice(0, 10);
+      return iso >= cs && iso <= ce;
+    });
+    if (isWorking && !isClosedHoliday) {
+      return iso;
+    }
+    cur.setDate(cur.getDate() + 1);
+  }
+  return fromIso;
+}
+
+/**
+ * Validates leave date boundaries:
+ * - Single-day leave cannot be recorded on an existing weekly off / closed day.
+ * - Multi-day long leave is allowed to start/end on off/closed days as long as >= 1 working day is covered.
  */
 export function validateLeaveBoundariesClient(
   startDate: string,
@@ -175,25 +220,36 @@ export function validateLeaveBoundariesClient(
     return map[dt.getDay()];
   };
 
-  const sDay = getEnum(startDate);
-  const eDay = getEnum(endDate);
-  const sShift = dayMap.get(sDay);
-  const eShift = dayMap.get(eDay);
-
   if (startDate === endDate) {
+    const sDay = getEnum(startDate);
+    const sShift = dayMap.get(sDay);
     if (sShift && (!sShift.isWorking || sShift.salonIsClosed)) {
       return `${sDay.charAt(0) + sDay.slice(1).toLowerCase()} is already an off/closed day—pick a working day.`;
     }
     return null;
   }
 
-  if (sShift && (!sShift.isWorking || sShift.salonIsClosed)) {
-    return `Leave cannot start on ${sDay.charAt(0) + sDay.slice(1).toLowerCase()} (already off/closed). Start on the first working day instead.`;
+  if (dayMap.size === 0) return null;
+
+  const cur = new Date(`${startDate}T00:00:00`);
+  const last = new Date(`${endDate}T00:00:00`);
+  let safety = 0;
+  while (cur <= last && safety < 370) {
+    const dow = getEnum(
+      `${cur.getFullYear()}-${String(cur.getMonth() + 1).padStart(
+        2,
+        '0',
+      )}-${String(cur.getDate()).padStart(2, '0')}`,
+    );
+    const shift = dayMap.get(dow);
+    if (!shift || (shift.isWorking && !shift.salonIsClosed)) {
+      return null;
+    }
+    cur.setDate(cur.getDate() + 1);
+    safety += 1;
   }
-  if (eShift && (!eShift.isWorking || eShift.salonIsClosed)) {
-    return `Leave cannot end on ${eDay.charAt(0) + eDay.slice(1).toLowerCase()} (already off/closed). End on the last working day instead.`;
-  }
-  return null;
+
+  return 'Every selected date is already off/closed—pick a range with at least one working day.';
 }
 
 export function formatDaysSummary(days: DayOfWeek[]): string {

@@ -114,34 +114,16 @@ export class LeaveEdgeCaseEngine {
     // 3. Weekly Off and Operating Shift Invariants
     const isSingleDay = startDt.hasSame(endDt, 'day');
     const startDayOfWeek = this.getDayOfWeekEnum(startDt);
-    const endDayOfWeek = this.getDayOfWeekEnum(endDt);
 
     const startShift = stylist.workingHours?.find((w: any) => w.dayOfWeek === startDayOfWeek);
-    const endShift = isSingleDay ? startShift : stylist.workingHours?.find((w: any) => w.dayOfWeek === endDayOfWeek);
 
-    // Rule: Single-day leave cannot be scheduled on an existing weekly off
-    if (isSingleDay) {
-      if (startShift && !startShift.isWorking) {
-        const dayLabel = startDayOfWeek.charAt(0) + startDayOfWeek.slice(1).toLowerCase();
-        throw new BadRequestException(
-          `${stylist.name || 'Specialist'} already has a scheduled weekly off on this day (${dayLabel}). Single-day leave cannot be recorded on an off day.`,
-        );
-      }
-    } else {
-      // Multi-Day Range: Cannot START on a weekly off (specialist already off)
-      if (startShift && !startShift.isWorking) {
-        const dayLabel = startDayOfWeek.charAt(0) + startDayOfWeek.slice(1).toLowerCase();
-        throw new BadRequestException(
-          `Cannot start leave on ${dayLabel} because ${stylist.name || 'specialist'} is already on weekly off. Please select their first working day as the start date.`,
-        );
-      }
-      // Nor can it END on a weekly off (specialist already off)
-      if (endShift && !endShift.isWorking) {
-        const dayLabel = endDayOfWeek.charAt(0) + endDayOfWeek.slice(1).toLowerCase();
-        throw new BadRequestException(
-          `Cannot end leave on ${dayLabel} because ${stylist.name || 'specialist'} is already on weekly off. Please select their last working day as the end date.`,
-        );
-      }
+    // Rule: Single-day leave cannot be scheduled on an existing weekly off;
+    // multi-day long leaves MAY span or start/end on off/closed days as long as >= 1 working day exists.
+    if (isSingleDay && startShift && !startShift.isWorking) {
+      const dayLabel = startDayOfWeek.charAt(0) + startDayOfWeek.slice(1).toLowerCase();
+      throw new BadRequestException(
+        `${stylist.name || 'Specialist'} already has a scheduled weekly off on this day (${dayLabel}). Single-day leave cannot be recorded on an off day.`,
+      );
     }
 
     // 4. Validate Partial Hours Window and Shift Containment (if applicable)
@@ -251,6 +233,9 @@ export class LeaveEdgeCaseEngine {
     let curr = startDt;
     while (curr <= endDt) {
       const currIso = curr.toISODate()!;
+      const currDow = this.getDayOfWeekEnum(curr);
+      const currShift = stylist.workingHours?.find((w: any) => w.dayOfWeek === currDow);
+      const isWeeklyOff = Boolean(currShift && !currShift.isWorking);
 
       const isClosed = closures.some((c) => {
         const cStart = c.startDate.toISOString().split('T')[0];
@@ -258,7 +243,7 @@ export class LeaveEdgeCaseEngine {
         return currIso >= cStart && currIso <= cEnd && !c.isPartialDay;
       });
 
-      if (isClosed) {
+      if (isClosed || isWeeklyOff) {
         skippedClosedDates.push(currIso);
       } else {
         validDates.push(curr);
@@ -271,7 +256,7 @@ export class LeaveEdgeCaseEngine {
     }
 
     if (validDates.length === 0) {
-      throw new BadRequestException('All selected dates fall on salon closures/holidays.');
+      throw new BadRequestException('All selected dates fall on closed/off days or salon holidays.');
     }
 
 

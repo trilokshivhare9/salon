@@ -74,6 +74,10 @@ function normalizeStylistProfile(raw: unknown): StylistProfileRecord {
     statusReason: r.statusReason ? String(r.statusReason) : null,
     statusMetadata: (r.statusMetadata as StylistProfileRecord['statusMetadata']) ?? null,
     assignedServiceIds: Array.from(new Set(assignedServiceIds)),
+    bookingsCount: Number(
+      r.bookingsCount ??
+        ((r._count as { appointments?: number } | undefined)?.appointments ?? 0),
+    ),
     workingHours: rawHours.map((h) => {
       const hr = h as Record<string, unknown>;
       return {

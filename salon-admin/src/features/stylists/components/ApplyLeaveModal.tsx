@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useState } from 'react';
 import {
   AlertTriangle,
+  CalendarDays,
   CalendarOff,
   CheckCircle2,
   Clock,
@@ -28,6 +29,7 @@ import {
   computeLeaveDayCount,
   evaluateClosureImpactForLeave,
   evaluateTeamCoverageImpact,
+  findNextWorkingDateIso,
   findOverlappingLeave,
   formatShortDateLabel,
   LEAVE_TYPE_META,
@@ -38,6 +40,7 @@ import { toIsoLocalDate } from '@/features/stylists/utils/schedule-summary';
 import { formatTime12h } from '@/lib/utils/date-time';
 import { Button } from '@/components/ui/Button';
 import { Modal } from '@/components/ui/Modal';
+import { TimeSlotSelect } from '@/components/ui/TimeSlotSelect';
 
 interface ApplyLeaveModalProps {
   open: boolean;
@@ -55,12 +58,41 @@ interface ApplyLeaveModalProps {
   onSubmit: (staffId: string, payload: ApplyLeaveFormInput) => Promise<unknown>;
 }
 
-const LEAVE_TYPES: StylistLeaveType[] = [
-  'CASUAL_LEAVE',
-  'SICK_LEAVE',
-  'EMERGENCY_LEAVE',
-  'UNPAID_LEAVE',
-  'OTHER',
+const LEAVE_TYPE_OPTIONS: Array<{
+  value: StylistLeaveType;
+  shortLabel: string;
+  activeClass: string;
+}> = [
+  {
+    value: 'CASUAL_LEAVE',
+    shortLabel: 'Casual',
+    activeClass:
+      'border-teal-500/50 bg-teal-500/15 text-teal-800 shadow-2xs dark:text-teal-200',
+  },
+  {
+    value: 'SICK_LEAVE',
+    shortLabel: 'Sick',
+    activeClass:
+      'border-rose-500/50 bg-rose-500/15 text-rose-800 shadow-2xs dark:text-rose-200',
+  },
+  {
+    value: 'EMERGENCY_LEAVE',
+    shortLabel: 'Emergency',
+    activeClass:
+      'border-orange-500/50 bg-orange-500/15 text-orange-800 shadow-2xs dark:text-orange-200',
+  },
+  {
+    value: 'UNPAID_LEAVE',
+    shortLabel: 'Unpaid',
+    activeClass:
+      'border-amber-500/50 bg-amber-500/15 text-amber-900 shadow-2xs dark:text-amber-200',
+  },
+  {
+    value: 'OTHER',
+    shortLabel: 'Other',
+    activeClass:
+      'border-indigo-500/50 bg-indigo-500/15 text-indigo-800 shadow-2xs dark:text-indigo-200',
+  },
 ];
 
 function getOffsetIso(daysFromToday: number): string {
@@ -84,6 +116,7 @@ export function ApplyLeaveModal({
   onClose,
   onSubmit,
 }: ApplyLeaveModalProps) {
+  const formId = useId();
   const today = toIsoLocalDate();
   const tomorrow = getOffsetIso(1);
 
@@ -94,7 +127,6 @@ export function ApplyLeaveModal({
   const [endTime, setEndTime] = useState('18:00');
   const [leaveType, setLeaveType] = useState<StylistLeaveType>('CASUAL_LEAVE');
   const [reason, setReason] = useState('');
-  const [notes, setNotes] = useState('');
 
   const [checkingPreview, setCheckingPreview] = useState(false);
   const [previewConflicts, setPreviewConflicts] = useState<LeavePreviewConflict[]>(
@@ -105,9 +137,15 @@ export function ApplyLeaveModal({
 
   const timeOptions = useMemo(() => build15MinTimeOptions(6, 23), []);
 
+  const effectiveHours = useMemo(
+    () => (stylistHours.length > 0 ? stylistHours : stylist?.workingHours || []),
+    [stylistHours, stylist?.workingHours],
+  );
+
   useEffect(() => {
     if (!open) return;
-    const t = initialDate && initialDate >= today ? initialDate : today;
+    const rawTarget = initialDate && initialDate >= today ? initialDate : today;
+    const t = findNextWorkingDateIso(rawTarget, effectiveHours, closures);
     setStartDate(t);
     setEndDate(t);
     setIsPartialDay(Boolean(initialPartialDay));
@@ -115,21 +153,49 @@ export function ApplyLeaveModal({
     setEndTime('18:00');
     setLeaveType('CASUAL_LEAVE');
     setReason('');
-    setNotes('');
     setPreviewConflicts([]);
     setPreviewError('');
     setFormError('');
-  }, [open, stylist?.id, initialDate, initialPartialDay, today]);
-
-  const effectiveHours = useMemo(
-    () => (stylistHours.length > 0 ? stylistHours : stylist?.workingHours || []),
-    [stylistHours, stylist?.workingHours],
-  );
+  }, [
+    open,
+    stylist?.id,
+    initialDate,
+    initialPartialDay,
+    today,
+    effectiveHours,
+    closures,
+  ]);
 
   const effectiveLeaves = useMemo(
     () => (existingLeaves.length > 0 ? existingLeaves : stylist?.absences || []),
     [existingLeaves, stylist?.absences],
   );
+
+  const shiftTimeOptions = useMemo(() => {
+    if (!startDate) return timeOptions;
+    const dt = new Date(`${startDate}T00:00:00`);
+    const enums = [
+      'SUNDAY',
+      'MONDAY',
+      'TUESDAY',
+      'WEDNESDAY',
+      'THURSDAY',
+      'FRIDAY',
+      'SATURDAY',
+    ] as const;
+    const dow = enums[dt.getDay()];
+    const shift = effectiveHours.find((h) => h.dayOfWeek === dow);
+    if (!shift || !shift.isWorking || shift.salonIsClosed) return timeOptions;
+    const filtered = timeOptions.filter(
+      (o) => o.value >= shift.startTime && o.value <= shift.endTime,
+    );
+    return filtered.length >= 2 ? filtered : timeOptions;
+  }, [startDate, effectiveHours, timeOptions]);
+
+  const toTimeOptions = useMemo(() => {
+    const afterStart = shiftTimeOptions.filter((o) => o.value > startTime);
+    return afterStart.length > 0 ? afterStart : shiftTimeOptions;
+  }, [shiftTimeOptions, startTime]);
 
   const closureImpact = useMemo(
     () => evaluateClosureImpactForLeave(startDate, endDate, closures),
@@ -147,7 +213,7 @@ export function ApplyLeaveModal({
     if (closureImpact.blockedBySingleClosure) {
       const cReason =
         closureImpact.blockedBySingleClosure.reason || 'Salon Holiday / Closure';
-      return `The salon is already closed on this date (${cReason}). Leave cannot be recorded on store holidays.`;
+      return `Salon is closed on this date (${cReason}).`;
     }
 
     if (isPartialDay) {
@@ -176,7 +242,7 @@ export function ApplyLeaveModal({
         overlap.startDate === overlap.endDate
           ? formatShortDateLabel(overlap.startDate)
           : `${formatShortDateLabel(overlap.startDate)} – ${formatShortDateLabel(overlap.endDate)}`;
-      return `Overlaps existing active leave on ${when}${
+      return `Already on leave on ${when}${
         overlap.isPartialDay && overlap.startTime && overlap.endTime
           ? ` (${formatTime12h(overlap.startTime)}–${formatTime12h(overlap.endTime)})`
           : ''
@@ -266,22 +332,8 @@ export function ApplyLeaveModal({
   if (!stylist) return null;
 
   const daysCount = computeLeaveDayCount(startDate, endDate);
-
-  const applyPreset = (preset: 'TODAY_EMERGENCY' | 'TOMORROW') => {
-    setFormError('');
-    if (preset === 'TODAY_EMERGENCY') {
-      setStartDate(today);
-      setEndDate(today);
-      setIsPartialDay(false);
-      setLeaveType('EMERGENCY_LEAVE');
-      if (!reason.trim()) setReason('Emergency absence today');
-    } else {
-      setStartDate(tomorrow);
-      setEndDate(tomorrow);
-      setIsPartialDay(false);
-      if (leaveType === 'EMERGENCY_LEAVE') setLeaveType('CASUAL_LEAVE');
-    }
-  };
+  const isTodayQuick = startDate === today && endDate === today;
+  const isTomorrowQuick = startDate === tomorrow && endDate === tomorrow;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -300,7 +352,6 @@ export function ApplyLeaveModal({
       endTime: isPartialDay ? endTime : undefined,
       leaveType,
       reason: reason.trim() || LEAVE_TYPE_META[leaveType].label,
-      notes: notes.trim() || undefined,
     });
 
     if (!parsed.success) {
@@ -317,199 +368,220 @@ export function ApplyLeaveModal({
       open={open}
       onClose={onClose}
       title={`Mark Leave · ${stylist.name}`}
-      subtitle="Block full day(s) or specific hours on the booking calendar"
+      subtitle="Pick dates & hours to pause WhatsApp bookings"
+      hideSubtitleOnMobile
       maxWidthClass="max-w-lg"
+      footer={
+        <div className="flex items-center justify-end gap-2">
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={onClose}
+            className="flex-1 sm:flex-initial"
+          >
+            Cancel
+          </Button>
+          <Button
+            type="submit"
+            form={formId}
+            size="sm"
+            loading={submitting}
+            disabled={Boolean(blockingValidation)}
+            className="flex-1 sm:flex-initial"
+          >
+            <CalendarOff size={14} /> Confirm Leave
+          </Button>
+        </div>
+      }
     >
-      <form onSubmit={handleSubmit} className="space-y-3.5">
-        {/* One-Tap Quick Presets */}
-        <div className="flex flex-wrap items-center gap-1.5">
-          <span className="text-[10.5px] font-bold uppercase tracking-wider text-ink-muted">
-            Quick:
-          </span>
-          <button
-            type="button"
-            onClick={() => applyPreset('TODAY_EMERGENCY')}
-            className="rounded-lg border border-rose-500/35 bg-rose-500/10 px-2.5 py-1 text-[11px] font-bold text-rose-700 transition hover:bg-rose-500/18 dark:text-rose-300"
-          >
-            Today (Emergency)
-          </button>
-          <button
-            type="button"
-            onClick={() => applyPreset('TOMORROW')}
-            className="rounded-lg border border-hairline bg-canvas px-2.5 py-1 text-[11px] font-bold text-ink-secondary transition hover:border-mintborder hover:text-ink"
-          >
-            Tomorrow
-          </button>
-        </div>
-
-        {/* Leave Type Chips */}
-        <div>
-          <label className="mb-1.5 block text-xs font-bold text-ink">
-            Reason Category
-          </label>
-          <div className="flex flex-wrap gap-1.5">
-            {LEAVE_TYPES.map((lt) => {
-              const active = leaveType === lt;
-              const meta = LEAVE_TYPE_META[lt];
-              return (
-                <button
-                  key={lt}
-                  type="button"
-                  onClick={() => setLeaveType(lt)}
-                  className={`rounded-xl border px-2.5 py-1 text-[11px] font-bold transition ${
-                    active
-                      ? `${meta.badgeClass} ring-1 ring-current/25`
-                      : 'border-hairline bg-canvas text-ink-secondary hover:text-ink'
-                  }`}
-                >
-                  {meta.label}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* Date Range */}
-        <div className="grid grid-cols-2 gap-2.5">
-          <div>
-            <label className="mb-1 block text-xs font-bold text-ink">
-              {isPartialDay ? 'Date' : 'From Date'}
-            </label>
-            <input
-              type="date"
-              min={today}
-              value={startDate}
-              onChange={(e) => {
-                const next = e.target.value;
-                setStartDate(next);
-                if (isPartialDay || endDate < next) setEndDate(next);
-              }}
-              className="h-10 w-full rounded-xl border border-hairline bg-canvas px-3 text-xs font-semibold text-ink outline-none focus:border-brand"
-            />
-          </div>
-
-          <div>
-            <label className="mb-1 block text-xs font-bold text-ink">
-              To Date ({isPartialDay ? 'Single Day' : `${daysCount} ${daysCount === 1 ? 'Day' : 'Days'}`})
-            </label>
-            <input
-              type="date"
-              min={startDate}
-              disabled={isPartialDay}
-              value={isPartialDay ? startDate : endDate}
-              onChange={(e) => setEndDate(e.target.value)}
-              className="h-10 w-full rounded-xl border border-hairline bg-canvas px-3 text-xs font-semibold text-ink outline-none focus:border-brand disabled:opacity-55"
-            />
-          </div>
-        </div>
-
-        {/* Full Day vs Specific Hours */}
-        <div className="rounded-xl border border-hairline bg-canvas p-3">
-          <div className="flex items-center justify-between gap-2">
-            <div>
-              <div className="text-xs font-bold text-ink">Time Coverage</div>
-              <p className="text-[11px] text-ink-muted">
-                Block the entire shift or just a few hours
-              </p>
-            </div>
-            <div className="inline-flex rounded-xl border border-hairline bg-surface p-0.5 text-[11px] font-bold">
+      <form id={formId} onSubmit={handleSubmit} className="space-y-3">
+        {/* 1. Dates Card (Indigo Accent + Quick Today / Tomorrow Pills) */}
+        <div className="rounded-2xl border border-indigo-500/25 bg-gradient-to-br from-indigo-500/[0.06] via-surface to-surface p-3">
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-1.5 text-xs font-extrabold text-ink">
+              <CalendarDays
+                size={13}
+                className="text-indigo-600 dark:text-indigo-400"
+              />
+              Select Dates
+            </span>
+            <div className="flex items-center gap-1">
               <button
                 type="button"
-                onClick={() => setIsPartialDay(false)}
-                className={`rounded-lg px-2.5 py-1 transition ${
-                  !isPartialDay
-                    ? 'bg-brand text-white shadow-sm'
-                    : 'text-ink-muted hover:text-ink'
+                onClick={() => {
+                  setFormError('');
+                  setStartDate(today);
+                  setEndDate(today);
+                }}
+                className={`rounded-lg border px-2 py-0.5 text-[10.5px] font-bold transition ${
+                  isTodayQuick
+                    ? 'border-indigo-500/45 bg-indigo-500/15 text-indigo-800 dark:text-indigo-200'
+                    : 'border-hairline bg-surface text-ink-secondary hover:text-ink'
                 }`}
               >
-                Full Day
+                Today
               </button>
               <button
                 type="button"
                 onClick={() => {
-                  setIsPartialDay(true);
-                  setEndDate(startDate);
+                  setFormError('');
+                  setStartDate(tomorrow);
+                  setEndDate(tomorrow);
                 }}
-                className={`rounded-lg px-2.5 py-1 transition ${
-                  isPartialDay
-                    ? 'bg-brand text-white shadow-sm'
-                    : 'text-ink-muted hover:text-ink'
+                className={`rounded-lg border px-2 py-0.5 text-[10.5px] font-bold transition ${
+                  isTomorrowQuick
+                    ? 'border-indigo-500/45 bg-indigo-500/15 text-indigo-800 dark:text-indigo-200'
+                    : 'border-hairline bg-surface text-ink-secondary hover:text-ink'
                 }`}
               >
-                Specific Hours
+                Tomorrow
               </button>
             </div>
           </div>
 
+          <div className="grid grid-cols-2 gap-2">
+            <div>
+              <label className="mb-1 block text-[10.5px] font-bold uppercase tracking-wider text-ink-muted">
+                {isPartialDay ? 'Date' : 'From'}
+              </label>
+              <input
+                type="date"
+                min={today}
+                value={startDate}
+                onChange={(e) => {
+                  const next = e.target.value;
+                  setStartDate(next);
+                  if (isPartialDay || endDate < next) setEndDate(next);
+                }}
+                className="h-9 w-full rounded-xl border border-hairline bg-surface px-2.5 text-xs font-bold tabular-nums text-ink outline-none focus:border-brand"
+              />
+            </div>
+
+            <div>
+              <label className="mb-1 block text-[10.5px] font-bold uppercase tracking-wider text-ink-muted">
+                To ({isPartialDay ? '1 Day' : `${daysCount} ${daysCount === 1 ? 'Day' : 'Days'}`})
+              </label>
+              <input
+                type="date"
+                min={startDate}
+                disabled={isPartialDay}
+                value={isPartialDay ? startDate : endDate}
+                onChange={(e) => setEndDate(e.target.value)}
+                className="h-9 w-full rounded-xl border border-hairline bg-surface px-2.5 text-xs font-bold tabular-nums text-ink outline-none focus:border-brand disabled:opacity-55"
+              />
+            </div>
+          </div>
+        </div>
+
+        {/* 2. Duration Type: Full Day vs Few Hours (Amber Accent) */}
+        <div className="rounded-2xl border border-amber-500/25 bg-gradient-to-br from-amber-500/[0.06] via-surface to-surface p-3">
+          <div className="grid h-9 grid-cols-2 gap-1 rounded-xl border border-hairline bg-surface p-0.5 text-xs font-bold">
+            <button
+              type="button"
+              onClick={() => setIsPartialDay(false)}
+              className={`flex items-center justify-center rounded-[10px] transition ${
+                !isPartialDay
+                  ? 'bg-brand text-white shadow-sm'
+                  : 'text-ink-secondary hover:text-ink'
+              }`}
+            >
+              Full Day Off
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setIsPartialDay(true);
+                setEndDate(startDate);
+              }}
+              className={`flex items-center justify-center gap-1 rounded-[10px] transition ${
+                isPartialDay
+                  ? 'bg-amber-500 text-white shadow-sm'
+                  : 'text-ink-secondary hover:text-ink'
+              }`}
+            >
+              <Clock size={12} /> Few Hours Off
+            </button>
+          </div>
+
           {isPartialDay ? (
-            <div className="mt-3 grid grid-cols-2 gap-2 border-t border-hairline/70 pt-2.5">
+            <div className="mt-2.5 grid grid-cols-2 gap-2">
               <div>
-                <label className="mb-1 flex items-center gap-1 text-[11px] font-bold text-ink-secondary">
-                  <Clock size={11} /> Start Time
+                <label className="mb-1 block text-[10.5px] font-bold uppercase tracking-wider text-ink-muted">
+                  From Time
                 </label>
-                <select
+                <TimeSlotSelect
+                  label="From time"
                   value={startTime}
-                  onChange={(e) => setStartTime(e.target.value)}
-                  className="h-9 w-full rounded-xl border border-hairline bg-surface px-2.5 text-xs font-semibold text-ink outline-none focus:border-brand"
-                >
-                  {timeOptions.map((opt) => (
-                    <option key={opt.value} value={opt.value}>
-                      {opt.label}
-                    </option>
-                  ))}
-                </select>
+                  options={shiftTimeOptions}
+                  onChange={(nextStart) => {
+                    setStartTime(nextStart);
+                    if (endTime <= nextStart) {
+                      const nextValidEnd = shiftTimeOptions.find(
+                        (o) => o.value > nextStart,
+                      );
+                      if (nextValidEnd) setEndTime(nextValidEnd.value);
+                    }
+                  }}
+                />
               </div>
               <div>
-                <label className="mb-1 flex items-center gap-1 text-[11px] font-bold text-ink-secondary">
-                  <Clock size={11} /> End Time
+                <label className="mb-1 block text-[10.5px] font-bold uppercase tracking-wider text-ink-muted">
+                  To Time
                 </label>
-                <select
+                <TimeSlotSelect
+                  label="To time"
                   value={endTime}
-                  onChange={(e) => setEndTime(e.target.value)}
-                  className="h-9 w-full rounded-xl border border-hairline bg-surface px-2.5 text-xs font-semibold text-ink outline-none focus:border-brand"
-                >
-                  {timeOptions.map((opt) => (
-                    <option key={opt.value} value={opt.value}>
-                      {opt.label}
-                    </option>
-                  ))}
-                </select>
+                  options={toTimeOptions}
+                  onChange={setEndTime}
+                />
               </div>
             </div>
           ) : null}
         </div>
 
-        {/* Reason + Internal Note */}
-        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+        {/* 3. Simple Leave Type Pills + Optional Single Reason Input */}
+        <div className="space-y-2.5 rounded-2xl border border-hairline bg-canvas/55 p-3">
+          <div>
+            <label className="mb-1.5 block text-xs font-extrabold text-ink">
+              Leave Type
+            </label>
+            <div className="grid grid-cols-3 gap-1.5 sm:grid-cols-5">
+              {LEAVE_TYPE_OPTIONS.map((opt) => {
+                const active = leaveType === opt.value;
+                return (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    onClick={() => setLeaveType(opt.value)}
+                    className={`rounded-xl border px-2 py-1.5 text-[11px] font-bold transition ${
+                      active
+                        ? opt.activeClass
+                        : 'border-hairline bg-surface text-ink-secondary hover:text-ink'
+                    }`}
+                  >
+                    {opt.shortLabel}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
           <div>
             <label className="mb-1 block text-xs font-bold text-ink">
-              Reason (Optional)
+              Note / Reason (Optional)
             </label>
             <input
               type="text"
               value={reason}
               onChange={(e) => setReason(e.target.value)}
-              placeholder="e.g. Family function..."
+              placeholder="e.g. Family function, doctor visit..."
               maxLength={120}
-              className="h-9 w-full rounded-xl border border-hairline bg-canvas px-3 text-xs font-medium text-ink outline-none focus:border-brand"
-            />
-          </div>
-          <div>
-            <label className="mb-1 block text-xs font-bold text-ink">
-              Internal Note (Optional)
-            </label>
-            <input
-              type="text"
-              value={notes}
-              onChange={(e) => setNotes(e.target.value)}
-              placeholder="Front desk handoff..."
-              maxLength={180}
-              className="h-9 w-full rounded-xl border border-hairline bg-canvas px-3 text-xs font-medium text-ink outline-none focus:border-brand"
+              className="h-9 w-full rounded-xl border border-hairline bg-surface px-3 text-xs font-medium text-ink outline-none focus:border-brand"
             />
           </div>
         </div>
 
-        {/* Skipped Store Holidays Notice inside Multi-Day Range */}
+        {/* Skipped Store Holidays Notice */}
         {!closureImpact.blockedBySingleClosure &&
         closureImpact.skippedHolidays.length > 0 ? (
           <div className="flex items-start gap-2 rounded-xl border border-violet-500/35 bg-violet-500/10 px-3 py-2 text-[11px] font-semibold text-violet-900 dark:text-violet-200">
@@ -517,8 +589,7 @@ export function ApplyLeaveModal({
             <span>
               Includes {closureImpact.skippedHolidays.length} salon holiday date
               {closureImpact.skippedHolidays.length > 1 ? 's' : ''} (
-              {closureImpact.skippedHolidays[0].reason}) which will be treated
-              as store closed.
+              {closureImpact.skippedHolidays[0].reason}).
             </span>
           </div>
         ) : null}
@@ -550,18 +621,16 @@ export function ApplyLeaveModal({
           </div>
         ) : null}
 
-        {/* Live Booking Conflict Preview Card */}
+        {/* Live Booking Conflict Preview */}
         {blockingValidation ? (
-          <div className="rounded-xl border border-amber-500/45 bg-amber-500/12 p-3 text-xs font-semibold text-amber-900 dark:text-amber-200">
-            <div className="flex items-start gap-2">
-              <AlertTriangle size={15} className="mt-0.5 shrink-0 text-amber-600" />
-              <span>{blockingValidation}</span>
-            </div>
+          <div className="flex items-start gap-2 rounded-xl border border-amber-500/45 bg-amber-500/12 px-3 py-2.5 text-xs font-semibold text-amber-900 dark:text-amber-200">
+            <AlertTriangle size={15} className="mt-0.5 shrink-0 text-amber-600" />
+            <span>{blockingValidation}</span>
           </div>
         ) : checkingPreview ? (
-          <div className="flex items-center gap-2 rounded-xl border border-hairline bg-canvas px-3 py-2.5 text-xs font-semibold text-ink-muted">
+          <div className="flex items-center gap-2 rounded-xl border border-hairline bg-canvas px-3 py-2 text-xs font-semibold text-ink-muted">
             <Loader2 size={14} className="animate-spin text-brand" />
-            Checking existing bookings on selected dates...
+            Checking appointments on selected dates...
           </div>
         ) : previewError ? (
           <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs font-semibold text-amber-800 dark:text-amber-200">
@@ -572,10 +641,10 @@ export function ApplyLeaveModal({
             <div className="flex items-center gap-1.5 font-extrabold text-rose-800 dark:text-rose-200">
               <AlertTriangle size={14} />
               {previewConflicts.length} upcoming booking
-              {previewConflicts.length === 1 ? '' : 's'} will be affected
+              {previewConflicts.length === 1 ? '' : 's'} affected
             </div>
             <p className="mt-0.5 text-[11px] text-rose-700/90 dark:text-rose-300">
-              Clients with bookings during this leave will receive a WhatsApp reschedule notice automatically.
+              Affected clients will receive an automatic reschedule notice.
             </p>
             <div className="mt-2 max-h-24 space-y-1 overflow-y-auto">
               {previewConflicts.slice(0, 4).map((c) => {
@@ -600,9 +669,9 @@ export function ApplyLeaveModal({
             </div>
           </div>
         ) : (
-          <div className="flex items-center gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-xs font-semibold text-emerald-800 dark:text-emerald-200">
+          <div className="flex items-center gap-2 rounded-xl border border-emerald-500/35 bg-emerald-500/[0.09] px-3 py-2 text-xs font-semibold text-emerald-800 dark:text-emerald-200">
             <CheckCircle2 size={14} className="shrink-0 text-emerald-600" />
-            No existing appointments conflict with these leave dates.
+            Ready to block — no existing appointments conflict.
           </div>
         )}
 
@@ -611,20 +680,6 @@ export function ApplyLeaveModal({
             {formError}
           </p>
         ) : null}
-
-        <div className="flex justify-end gap-2 border-t border-hairline pt-3">
-          <Button variant="secondary" size="sm" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button
-            type="submit"
-            size="sm"
-            loading={submitting}
-            disabled={Boolean(blockingValidation)}
-          >
-            <CalendarOff size={14} /> Confirm Leave
-          </Button>
-        </div>
       </form>
     </Modal>
   );

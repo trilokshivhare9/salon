@@ -30,6 +30,13 @@ import {
   computeStylistsKpis,
   filterStylists,
 } from '@/features/stylists/utils/schedule-summary';
+import {
+  addServiceIdsBatch,
+  buildStylistCategoryOptions,
+  filterStylistPickerServices,
+  removeServiceIdsBatch,
+} from '@/features/stylists/utils/service-picker-helpers';
+import type { ServiceRecord } from '@/features/services/types';
 import type {
   SalonDayWorkingHour,
   StylistProfileRecord,
@@ -171,7 +178,7 @@ describe('stylists validation, schedule summaries, and leave/break guards', () =
     );
     expect(overlap?.id).toBe('brk-1');
 
-    // Dec 29 2026 is Tuesday
+    // Dec 29 2026 is Tuesday: single-day leave on closed day is blocked
     const err = validateLeaveBoundariesClient('2026-12-29', '2026-12-29', [
       {
         dayOfWeek: 'TUESDAY',
@@ -183,6 +190,35 @@ describe('stylists validation, schedule summaries, and leave/break guards', () =
       },
     ]);
     expect(err).toContain('Tuesday');
+
+    // Long multi-day leave starting Mon (closed) and ending Tue (closed) is allowed when working days fall inside
+    const longErr = validateLeaveBoundariesClient('2026-12-28', '2027-01-05', [
+      {
+        dayOfWeek: 'MONDAY',
+        isWorking: false,
+        isCustomized: false,
+        startTime: '09:00',
+        endTime: '21:00',
+        salonIsClosed: true,
+      },
+      {
+        dayOfWeek: 'TUESDAY',
+        isWorking: false,
+        isCustomized: false,
+        startTime: '09:00',
+        endTime: '21:00',
+        salonIsClosed: true,
+      },
+      {
+        dayOfWeek: 'WEDNESDAY',
+        isWorking: true,
+        isCustomized: false,
+        startTime: '09:00',
+        endTime: '21:00',
+        salonIsClosed: false,
+      },
+    ]);
+    expect(longErr).toBeNull();
   });
 
   it('builds month calendar cells distinguishing Working, Salon Closed, Leave, and Holidays', () => {
@@ -687,5 +723,144 @@ describe('stylists validation, schedule summaries, and leave/break guards', () =
         nowMinutes: 14 * 60 + 50,
       }),
     ).toContain('already passed');
+  });
+
+  it('groups stylist picker services by category, filters by gender/search, and toggles subsets cleanly', () => {
+    const sampleServices: ServiceRecord[] = [
+      {
+        id: 'sv-1',
+        name: 'Classic Fade Haircut',
+        description: null,
+        price: 250,
+        durationMinutes: 30,
+        category: 'Haircut & Styling',
+        categoryId: 'cat-1',
+        categoryIcon: '💇',
+        targetGender: 'MALE',
+        status: 'ACTIVE',
+        stylists: [],
+        stylistsCount: 1,
+      },
+      {
+        id: 'sv-2',
+        name: 'Women Layer Cut',
+        description: null,
+        price: 650,
+        durationMinutes: 45,
+        category: 'Haircut & Styling',
+        categoryId: 'cat-1',
+        categoryIcon: '💇',
+        targetGender: 'FEMALE',
+        status: 'ACTIVE',
+        stylists: [],
+        stylistsCount: 1,
+      },
+      {
+        id: 'sv-3',
+        name: 'Royal Hot Towel Shave',
+        description: null,
+        price: 250,
+        durationMinutes: 30,
+        category: 'Beard & Shave',
+        categoryId: 'cat-2',
+        categoryIcon: '🧔',
+        targetGender: 'MALE',
+        status: 'ACTIVE',
+        stylists: [],
+        stylistsCount: 1,
+      },
+    ];
+
+    // Build unique category options + filter to Men under Haircut & Styling
+    const options = buildStylistCategoryOptions(sampleServices);
+    expect(options).toEqual([
+      { key: 'haircut & styling', name: 'Haircut & Styling', icon: '💇', count: 2 },
+      { key: 'beard & shave', name: 'Beard & Shave', icon: '🧔', count: 1 },
+    ]);
+
+    const menHaircuts = filterStylistPickerServices(
+      sampleServices,
+      'Haircut & Styling',
+      'MALE',
+      '',
+    );
+    expect(menHaircuts.map((s) => s.id)).toEqual(['sv-1']);
+
+    const menAllCats = filterStylistPickerServices(
+      sampleServices,
+      'ALL',
+      'MALE',
+      '',
+    );
+    expect(menAllCats.map((s) => s.id)).toEqual(['sv-1', 'sv-3']);
+
+    // Selecting Men subset adds missing Men services while preserving Women selection (sv-2)
+    const afterSelectMen = addServiceIdsBatch(['sv-1', 'sv-2'], ['sv-1', 'sv-3']);
+    expect(afterSelectMen).toEqual(['sv-1', 'sv-2', 'sv-3']);
+
+    // Deselecting Men subset removes ONLY Men services, keeping Women selection (sv-2) intact
+    const afterUnselectMen = removeServiceIdsBatch(afterSelectMen, ['sv-1', 'sv-3']);
+    expect(afterUnselectMen).toEqual(['sv-2']);
+
+    // Search narrows across service names cleanly
+    const searchRes = filterStylistPickerServices(
+      sampleServices,
+      'ALL',
+      'ALL',
+      'towel',
+    );
+    expect(searchRes.map((s) => s.id)).toEqual(['sv-3']);
+  });
+
+  it('summarizes recurring weekly off days concisely on stylist cards', () => {
+    const salonHours = [
+      { dayOfWeek: 'MONDAY' as const, isClosed: true, startTime: '09:00', endTime: '21:00' },
+      { dayOfWeek: 'TUESDAY' as const, isClosed: false, startTime: '09:00', endTime: '21:00' },
+      { dayOfWeek: 'WEDNESDAY' as const, isClosed: false, startTime: '09:00', endTime: '21:00' },
+      { dayOfWeek: 'THURSDAY' as const, isClosed: false, startTime: '09:00', endTime: '21:00' },
+      { dayOfWeek: 'FRIDAY' as const, isClosed: false, startTime: '09:00', endTime: '21:00' },
+      { dayOfWeek: 'SATURDAY' as const, isClosed: false, startTime: '09:00', endTime: '21:00' },
+      { dayOfWeek: 'SUNDAY' as const, isClosed: false, startTime: '09:00', endTime: '21:00' },
+    ];
+
+    const baseStylist: StylistProfileRecord = {
+      id: 'st-off',
+      name: 'Rohan',
+      phone: '9876543210',
+      email: null,
+      bio: null,
+      profileImageUrl: null,
+      status: 'ACTIVE',
+      followsSalonSchedule: true,
+      operationalStatus: 'ACTIVE',
+      statusLabel: 'Active',
+      assignedServiceIds: ['sv-1'],
+      workingHours: [],
+      breaks: [],
+      absences: [],
+    };
+
+    const oneDayOff = computeStylistScheduleOverview(baseStylist, salonHours);
+    expect(oneDayOff.weeklyOffLabel).toBe('Off every Monday');
+    expect(oneDayOff.hasPersonalWeeklyOff).toBe(false);
+
+    const customMultiOff = computeStylistScheduleOverview(
+      {
+        ...baseStylist,
+        followsSalonSchedule: false,
+        workingHours: [
+          {
+            dayOfWeek: 'WEDNESDAY',
+            isWorking: false,
+            isCustomized: true,
+            startTime: '09:00',
+            endTime: '21:00',
+          },
+        ],
+      },
+      salonHours,
+    );
+    expect(customMultiOff.weeklyOffLabel).toBe('Weekly off: Mon, Wed');
+    expect(customMultiOff.hasPersonalWeeklyOff).toBe(true);
   });
 });

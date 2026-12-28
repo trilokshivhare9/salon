@@ -20,7 +20,6 @@ import {
   toMinutes,
 } from '@/features/stylists/utils/schedule-summary';
 import { Button } from '@/components/ui/Button';
-import { Card } from '@/components/ui/Card';
 
 interface StylistWorkingHoursTabProps {
   stylistName: string;
@@ -28,7 +27,7 @@ interface StylistWorkingHoursTabProps {
   hours: StylistDayWorkingHour[];
   salonHours: SalonDayWorkingHour[];
   saving?: boolean;
-  onOpenSalonHours: () => void;
+  onOpenSalonHours?: () => void;
   onSaveHours: (payload: {
     followsSalonSchedule: boolean;
     hours: Array<{
@@ -147,7 +146,6 @@ export function StylistWorkingHoursTab({
   hours,
   salonHours,
   saving = false,
-  onOpenSalonHours,
   onSaveHours,
   onResetHours,
 }: StylistWorkingHoursTabProps) {
@@ -376,10 +374,10 @@ export function StylistWorkingHoursTab({
 
   return (
     <div className="space-y-3">
-      {/* 1. All-Day Default Shift Setter Card (matches legacy quick bulk setter) */}
-      <Card className="border-amber-500/30 bg-gradient-to-r from-amber-500/[0.06] via-surface to-surface p-2.5 sm:p-4">
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex items-center gap-2">
+      {/* 1. All-Day Default Shift Setter Card */}
+      <div className="overflow-hidden rounded-2xl border border-amber-500/30 bg-gradient-to-r from-amber-500/[0.08] via-surface to-surface p-3 shadow-sm sm:p-4">
+        <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-center gap-2.5">
             <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-amber-500/15 text-amber-600 dark:text-amber-300">
               <Zap size={14} />
             </span>
@@ -387,9 +385,9 @@ export function StylistWorkingHoursTab({
               <div className="text-xs font-extrabold text-ink sm:text-sm">
                 All-Day Default Shift
               </div>
-              <div className="truncate text-[11px] text-ink-muted">
-                Apply to working days · Store:{' '}
-                {formatTimeCompact12h(salonMinStart)} –{' '}
+              <div className="truncate text-[11px] font-medium text-ink-muted">
+                Apply to working days · Salon:{' '}
+                {formatTimeCompact12h(salonMinStart)}–
                 {formatTimeCompact12h(salonMaxEnd)}
               </div>
             </div>
@@ -408,21 +406,32 @@ export function StylistWorkingHoursTab({
             separator="to"
           />
         </div>
-      </Card>
+      </div>
 
-      {/* 2. Weekly Schedule Card (Single-Row Controls + Custom Amber Highlighting) */}
-      <Card className="p-2.5 sm:p-4">
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
+      {/* 2. Weekly Schedule Card */}
+      <div className="overflow-hidden rounded-2xl border border-indigo-500/25 bg-surface shadow-[0_6px_22px_-8px_rgba(99,102,241,0.16)]">
+        <div className="flex items-center justify-between gap-2 border-b border-hairline/70 bg-gradient-to-r from-indigo-500/[0.08] via-sky-500/[0.04] to-transparent px-3.5 py-2.5 sm:px-5 sm:py-3">
+          <div className="flex min-w-0 items-center gap-2">
             <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-indigo-500/15 text-indigo-600 dark:text-indigo-300">
               <Clock size={14} />
             </span>
-            <div>
-              <h2 className="text-xs font-extrabold text-ink sm:text-sm">
-                Weekly Schedule
-              </h2>
-              <p className="text-[11px] font-semibold text-ink-muted">
-                {stylistName} · {workingDaysTotal}/7 active ·{' '}
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <h2 className="truncate text-xs font-extrabold text-ink sm:text-sm">
+                  Weekly Schedule
+                </h2>
+                <span
+                  className={`shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-bold ${
+                    differsFromSalon
+                      ? 'border-amber-500/35 bg-amber-500/12 text-amber-800 dark:text-amber-300'
+                      : 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
+                  }`}
+                >
+                  {workingDaysTotal}/7 Active
+                </span>
+              </div>
+              <p className="hidden truncate text-[11px] font-medium text-ink-muted sm:block">
+                {stylistName} ·{' '}
                 {differsFromSalon
                   ? `${customDaysCount} custom day${customDaysCount > 1 ? 's' : ''}`
                   : `Matches Salon (${formatTimeCompact12h(salonMinStart)}–${formatTimeCompact12h(salonMaxEnd)})`}
@@ -430,314 +439,300 @@ export function StylistWorkingHoursTab({
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              onClick={onOpenSalonHours}
-              className="inline-flex h-8 items-center gap-1 rounded-lg border border-indigo-500/30 bg-indigo-500/10 px-2 text-[11px] font-bold text-indigo-700 dark:text-indigo-300"
-              title="Edit Salon Opening Hours"
-            >
-              <Building2 size={12} />
-              <span className="hidden sm:inline">Store Hours</span>
-            </button>
-
-            <Button
-              size="sm"
-              loading={saving}
-              disabled={!dirty}
-              onClick={() => void handleSaveHours()}
-              className="h-8"
-            >
-              Save
-            </Button>
-          </div>
+          <Button
+            size="sm"
+            loading={saving}
+            disabled={!dirty}
+            onClick={() => void handleSaveHours()}
+            className="h-8 shrink-0"
+          >
+            Save
+          </Button>
         </div>
 
-        {/* Show Match Salon Hours Banner ONLY when stylist differs from main salon hours */}
-        {differsFromSalon ? (
-          <div className="mt-2 flex items-center justify-between gap-2 rounded-xl border border-amber-500/40 bg-amber-500/[0.10] px-2.5 py-1.5 sm:mt-2.5 sm:px-3 sm:py-2">
-            <div className="flex min-w-0 items-center gap-2">
-              <Building2
-                size={14}
-                className="shrink-0 text-amber-600 dark:text-amber-300"
-              />
-              <div className="min-w-0">
-                <div className="truncate text-xs font-extrabold text-amber-900 dark:text-amber-200">
-                  Custom hours active ({customDaysCount}{' '}
-                  {customDaysCount === 1 ? 'day' : 'days'})
-                </div>
-                <div className="truncate text-[10.5px] font-medium text-amber-800/80 dark:text-amber-200/80">
-                  Differs from Salon Hours:{' '}
-                  {formatTimeCompact12h(salonMinStart)} –{' '}
-                  {formatTimeCompact12h(salonMaxEnd)}
+        <div className="p-3 sm:p-4">
+          {/* Show Match Salon Hours Banner ONLY when stylist differs from main salon hours */}
+          {differsFromSalon ? (
+            <div className="mb-2.5 flex items-center justify-between gap-2 rounded-xl border border-amber-500/40 bg-amber-500/[0.10] px-3 py-2">
+              <div className="flex min-w-0 items-center gap-2">
+                <Building2
+                  size={14}
+                  className="shrink-0 text-amber-600 dark:text-amber-300"
+                />
+                <div className="min-w-0">
+                  <div className="truncate text-xs font-extrabold text-amber-900 dark:text-amber-200">
+                    {customDaysCount} custom{' '}
+                    {customDaysCount === 1 ? 'day' : 'days'} active
+                  </div>
+                  <div className="truncate text-[10.5px] font-medium text-amber-800/80 dark:text-amber-200/80">
+                    Salon: {formatTimeCompact12h(salonMinStart)} –{' '}
+                    {formatTimeCompact12h(salonMaxEnd)}
+                  </div>
                 </div>
               </div>
-            </div>
 
-            <button
-              type="button"
-              disabled={saving}
-              onClick={() => void handleResetToSalon()}
-              className="inline-flex h-7 shrink-0 items-center gap-1 rounded-lg border border-amber-500/50 bg-surface px-2.5 text-[11px] font-bold text-amber-800 shadow-2xs transition hover:bg-amber-500 hover:text-white disabled:opacity-50 dark:text-amber-200"
-            >
-              <RotateCcw size={11} /> Match Salon
-            </button>
-          </div>
-        ) : null}
-
-        {/* 7-Day Clean Summary List — Click Any Working Day to Edit Time */}
-        <div className="mt-2 divide-y divide-hairline overflow-hidden rounded-2xl border border-hairline bg-surface sm:mt-2.5">
-          {draftHours.map((d) => {
-            const sDay = salonMap.get(d.dayOfWeek);
-            const sStart = sDay?.startTime || salonMinStart;
-            const sEnd = sDay?.endTime || salonMaxEnd;
-            const dayOptions = allTimeOptions.filter(
-              (o) => o.value >= sStart && o.value <= sEnd,
-            );
-            const opts = dayOptions.length > 0 ? dayOptions : allTimeOptions;
-
-            const shiftMins = Math.max(
-              0,
-              toMinutes(d.endTime) - toMinutes(d.startTime),
-            );
-            const hrsText = `${Math.round((shiftMins / 60) * 10) / 10}h`;
-            const isActiveWorking = d.isWorking && !d.salonIsClosed;
-            const isCustomDay = isCustomDayFromSalon(
-              d,
-              salonMap,
-              salonMinStart,
-              salonMaxEnd,
-            );
-            const isEditing = isActiveWorking && editingDay === d.dayOfWeek;
-
-            return (
-              <div
-                key={d.dayOfWeek}
-                className={`transition ${
-                  isCustomDay
-                    ? 'bg-amber-500/[0.11] shadow-[inset_3px_0_0_0_#f59e0b] dark:bg-amber-500/[0.14]'
-                    : isActiveWorking
-                      ? 'bg-surface'
-                      : 'bg-canvas/50'
-                }`}
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() => void handleResetToSalon()}
+                className="inline-flex h-7 shrink-0 items-center gap-1 rounded-lg border border-amber-500/50 bg-surface px-2.5 text-[11px] font-bold text-amber-800 shadow-2xs transition hover:bg-amber-500 hover:text-white disabled:opacity-50 dark:text-amber-200"
               >
-                {/* Clean Single-Row Day Summary */}
+                <RotateCcw size={11} /> Match Salon
+              </button>
+            </div>
+          ) : null}
+
+          {/* 7-Day Mobile-Optimized List — Compact Badge + Shift Pill + Toggle */}
+          <div className="divide-y divide-hairline overflow-hidden rounded-xl border border-hairline bg-surface">
+            {draftHours.map((d) => {
+              const sDay = salonMap.get(d.dayOfWeek);
+              const sStart = sDay?.startTime || salonMinStart;
+              const sEnd = sDay?.endTime || salonMaxEnd;
+              const dayOptions = allTimeOptions.filter(
+                (o) => o.value >= sStart && o.value <= sEnd,
+              );
+              const opts = dayOptions.length > 0 ? dayOptions : allTimeOptions;
+
+              const shiftMins = Math.max(
+                0,
+                toMinutes(d.endTime) - toMinutes(d.startTime),
+              );
+              const hrsText = `${Math.round((shiftMins / 60) * 10) / 10}h`;
+              const isActiveWorking = d.isWorking && !d.salonIsClosed;
+              const isCustomDay = isCustomDayFromSalon(
+                d,
+                salonMap,
+                salonMinStart,
+                salonMaxEnd,
+              );
+              const isPersonalOff = !d.salonIsClosed && !d.isWorking;
+              const isEditing = isActiveWorking && editingDay === d.dayOfWeek;
+
+              return (
                 <div
-                  onClick={() => {
-                    if (!isActiveWorking) return;
-                    setEditingDay((curr) =>
-                      curr === d.dayOfWeek ? null : d.dayOfWeek,
-                    );
-                  }}
-                  className={`flex items-center justify-between gap-2 px-2.5 py-2.5 sm:gap-3 sm:px-3.5 ${
-                    isActiveWorking
-                      ? 'cursor-pointer hover:bg-canvas/40'
-                      : ''
+                  key={d.dayOfWeek}
+                  className={`transition ${
+                    isCustomDay
+                      ? 'bg-amber-500/[0.08] shadow-[inset_3px_0_0_0_#f59e0b]'
+                      : isActiveWorking
+                        ? 'bg-surface'
+                        : 'bg-canvas/55'
                   }`}
                 >
-                  {/* Left: Day Pill (desktop) + Day Name + Custom / Duration */}
-                  <div className="flex min-w-0 flex-1 items-center gap-2">
-                    <span
-                      className={`hidden h-6 w-9 shrink-0 items-center justify-center rounded-md text-[10px] font-extrabold uppercase sm:flex ${
-                        d.salonIsClosed
-                          ? 'bg-canvas text-ink-muted'
-                          : isCustomDay
-                            ? 'bg-amber-500/20 text-amber-800 ring-1 ring-amber-500/40 dark:text-amber-200'
-                            : d.isWorking
-                              ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
-                              : 'bg-slate-500/12 text-ink-muted'
-                      }`}
-                    >
-                      {d.dayOfWeek.slice(0, 3)}
-                    </span>
-                    <div className="flex min-w-0 items-center gap-1.5">
-                      {isCustomDay ? (
-                        <span
-                          aria-hidden="true"
-                          className="h-1.5 w-1.5 shrink-0 rounded-full bg-amber-500 sm:hidden"
-                        />
-                      ) : null}
+                  <div
+                    onClick={() => {
+                      if (!isActiveWorking) return;
+                      setEditingDay((curr) =>
+                        curr === d.dayOfWeek ? null : d.dayOfWeek,
+                      );
+                    }}
+                    className={`flex items-center justify-between gap-2 px-2.5 py-2.5 sm:gap-3 sm:px-3.5 ${
+                      isActiveWorking ? 'cursor-pointer hover:bg-canvas/40' : ''
+                    }`}
+                  >
+                    {/* Left: Colored 3-Letter Day Pill + Full Name (Desktop) */}
+                    <div className="flex min-w-0 items-center gap-2">
                       <span
-                        className={`truncate text-xs font-extrabold sm:text-[13px] ${
+                        className={`flex h-6 w-10 shrink-0 items-center justify-center rounded-lg text-[10.5px] font-extrabold uppercase tracking-tight ${
                           d.salonIsClosed
-                            ? 'text-ink-muted'
-                            : isCustomDay
-                              ? 'text-amber-900 dark:text-amber-200'
-                              : 'text-ink'
+                            ? 'bg-canvas text-ink-muted ring-1 ring-hairline'
+                            : isPersonalOff
+                              ? 'bg-rose-500/12 text-rose-700 ring-1 ring-rose-500/30 dark:text-rose-300'
+                              : isCustomDay
+                                ? 'bg-amber-500/20 text-amber-800 ring-1 ring-amber-500/40 dark:text-amber-200'
+                                : 'bg-emerald-500/15 text-emerald-700 ring-1 ring-emerald-500/30 dark:text-emerald-300'
                         }`}
                       >
-                        {DAY_LABELS[d.dayOfWeek]}
+                        {d.dayOfWeek.slice(0, 3)}
                       </span>
+
+                      <div className="hidden min-w-0 items-center gap-1.5 sm:flex">
+                        <span
+                          className={`truncate text-[13px] font-extrabold ${
+                            d.salonIsClosed
+                              ? 'text-ink-muted'
+                              : isCustomDay
+                                ? 'text-amber-900 dark:text-amber-200'
+                                : 'text-ink'
+                          }`}
+                        >
+                          {DAY_LABELS[d.dayOfWeek]}
+                        </span>
+                        {isActiveWorking ? (
+                          <span className="text-[11px] font-semibold text-ink-muted">
+                            · {hrsText}
+                          </span>
+                        ) : null}
+                        {isCustomDay ? (
+                          <span className="shrink-0 rounded-full bg-amber-500/20 px-1.5 py-0.5 text-[9.5px] font-extrabold text-amber-800 dark:text-amber-200">
+                            Custom
+                          </span>
+                        ) : null}
+                      </div>
+                    </div>
+
+                    {/* Center / Right: Spacious Time Button + Switch */}
+                    <div className="flex min-w-0 flex-1 items-center justify-between gap-2 sm:flex-initial sm:justify-end sm:gap-3">
                       {isActiveWorking ? (
-                        <span className="hidden text-[10.5px] font-semibold text-ink-muted sm:inline">
-                          · {hrsText}
+                        <button
+                          type="button"
+                          aria-expanded={isEditing}
+                          aria-label={`Edit ${DAY_LABELS[d.dayOfWeek]} hours`}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setEditingDay((curr) =>
+                              curr === d.dayOfWeek ? null : d.dayOfWeek,
+                            );
+                          }}
+                          className={`inline-flex items-center gap-1.5 rounded-lg border px-2 py-1 text-xs font-extrabold tabular-nums transition sm:px-2.5 sm:text-[12.5px] ${
+                            isEditing
+                              ? 'border-brand/40 bg-brand/12 text-brand'
+                              : isCustomDay
+                                ? 'border-amber-500/35 bg-amber-500/12 text-amber-800 hover:bg-amber-500/20 dark:text-amber-200'
+                                : 'border-hairline bg-canvas/75 text-ink hover:border-mintborder'
+                          }`}
+                        >
+                          <span className="whitespace-nowrap">
+                            {formatTimeCompact12h(d.startTime)}–
+                            {formatTimeCompact12h(d.endTime)}
+                          </span>
+                          <Pencil
+                            size={11}
+                            className={
+                              isEditing
+                                ? 'text-brand'
+                                : isCustomDay
+                                  ? 'text-amber-600 dark:text-amber-300'
+                                  : 'text-ink-muted'
+                            }
+                          />
+                        </button>
+                      ) : d.salonIsClosed ? (
+                        <span className="text-[11px] font-semibold text-ink-muted">
+                          Salon closed
                         </span>
-                      ) : null}
-                      {isCustomDay ? (
-                        <span className="hidden shrink-0 rounded-full bg-amber-500/20 px-1.5 py-0.5 text-[9.5px] font-extrabold text-amber-800 sm:inline-block dark:text-amber-200">
-                          Custom
+                      ) : (
+                        <span className="rounded-md bg-rose-500/10 px-2 py-0.5 text-[11px] font-bold text-rose-700 dark:text-rose-300">
+                          Weekly Off
                         </span>
-                      ) : null}
+                      )}
+
+                      {d.salonIsClosed ? (
+                        <span className="inline-flex h-6 shrink-0 items-center gap-1 rounded-full border border-hairline bg-canvas px-2 text-[10.5px] font-bold text-ink-muted">
+                          <Lock size={10} /> Closed
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          role="switch"
+                          aria-checked={d.isWorking}
+                          aria-label={`${DAY_LABELS[d.dayOfWeek]} working switch`}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            const nextWorking = !d.isWorking;
+                            updateDay(d.dayOfWeek, { isWorking: nextWorking });
+                            if (!nextWorking && editingDay === d.dayOfWeek) {
+                              setEditingDay(null);
+                            }
+                          }}
+                          className="inline-flex shrink-0 items-center gap-1 rounded-full border border-hairline bg-canvas py-0.5 pl-1 pr-2 transition hover:border-mintborder"
+                        >
+                          <span
+                            className={`relative inline-flex h-4 w-7 shrink-0 rounded-full transition-colors sm:h-5 sm:w-8 ${
+                              d.isWorking ? 'bg-emerald-500' : 'bg-slate-400/50'
+                            }`}
+                          >
+                            <span
+                              className={`mt-0.5 inline-block h-3 w-3 transform rounded-full bg-white shadow transition-transform sm:h-4 sm:w-4 ${
+                                d.isWorking ? 'translate-x-3.5' : 'translate-x-0.5'
+                              }`}
+                            />
+                          </span>
+                          <span
+                            className={`text-[10px] font-extrabold sm:text-[10.5px] ${
+                              d.isWorking
+                                ? 'text-emerald-700 dark:text-emerald-300'
+                                : 'text-ink-muted'
+                            }`}
+                          >
+                            {d.isWorking ? 'ON' : 'OFF'}
+                          </span>
+                        </button>
+                      )}
                     </div>
                   </div>
 
-                  {/* Right: Plain Clean Time Numbers (Tap to Edit) + Switch */}
-                  <div className="flex shrink-0 items-center gap-2 sm:gap-3">
-                    {isActiveWorking ? (
-                      <button
-                        type="button"
-                        aria-expanded={isEditing}
-                        aria-label={`Edit ${DAY_LABELS[d.dayOfWeek]} hours`}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setEditingDay((curr) =>
-                            curr === d.dayOfWeek ? null : d.dayOfWeek,
-                          );
-                        }}
-                        className={`inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-xs font-bold tabular-nums transition sm:text-[13px] ${
-                          isEditing
-                            ? 'bg-brand/12 text-brand'
-                            : isCustomDay
-                              ? 'text-amber-800 hover:bg-amber-500/15 dark:text-amber-200'
-                              : 'text-ink hover:bg-canvas'
-                        }`}
-                      >
-                        <span>
-                          {formatTimeCompact12h(d.startTime)} –{' '}
-                          {formatTimeCompact12h(d.endTime)}
-                        </span>
-                        <Pencil
-                          size={11}
-                          className={
-                            isEditing
-                              ? 'text-brand'
-                              : isCustomDay
-                                ? 'text-amber-600 dark:text-amber-300'
-                                : 'text-ink-muted/70'
+                  {/* Expanded Inline Time Picker Drawer */}
+                  {isEditing ? (
+                    <div className="border-t border-hairline/70 bg-canvas/50 px-2.5 pb-2.5 pt-2 sm:px-3.5 sm:pb-3">
+                      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                        <ShiftTimeRangeSelects
+                          startLabel={`${DAY_LABELS[d.dayOfWeek]} start time`}
+                          endLabel={`${DAY_LABELS[d.dayOfWeek]} end time`}
+                          startValue={d.startTime}
+                          endValue={d.endTime}
+                          options={opts}
+                          onChangeStart={(value) =>
+                            updateDay(d.dayOfWeek, { startTime: value })
                           }
+                          onChangeEnd={(value) =>
+                            updateDay(d.dayOfWeek, { endTime: value })
+                          }
+                          className="sm:w-[250px]"
+                          selectClassName={`h-8 ${
+                            isCustomDay
+                              ? 'border-amber-500/45 bg-surface'
+                              : 'border-hairline bg-surface'
+                          }`}
+                          separator="to"
                         />
-                      </button>
-                    ) : !d.salonIsClosed ? (
-                      <span className="text-[11px] font-semibold text-amber-800 dark:text-amber-200">
-                        Day Off
-                      </span>
-                    ) : null}
 
-                    {d.salonIsClosed ? (
-                      <span className="inline-flex items-center gap-1 rounded-full border border-hairline bg-canvas px-2 py-0.5 text-[10.5px] font-bold text-ink-muted">
-                        <Lock size={10} /> Closed
-                      </span>
-                    ) : (
-                      <button
-                        type="button"
-                        role="switch"
-                        aria-checked={d.isWorking}
-                        aria-label={`${DAY_LABELS[d.dayOfWeek]} working switch`}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          const nextWorking = !d.isWorking;
-                          updateDay(d.dayOfWeek, { isWorking: nextWorking });
-                          if (!nextWorking && editingDay === d.dayOfWeek) {
-                            setEditingDay(null);
-                          }
-                        }}
-                        className="inline-flex items-center gap-1 rounded-full border border-hairline bg-canvas py-0.5 pl-1 pr-2 transition hover:border-mintborder"
-                      >
-                        <span
-                          className={`relative inline-flex h-4 w-7 shrink-0 rounded-full transition-colors sm:h-5 sm:w-8 ${
-                            d.isWorking ? 'bg-emerald-500' : 'bg-slate-400/50'
-                          }`}
-                        >
-                          <span
-                            className={`mt-0.5 inline-block h-3 w-3 transform rounded-full bg-white shadow transition-transform sm:h-4 sm:w-4 ${
-                              d.isWorking ? 'translate-x-3.5' : 'translate-x-0.5'
-                            }`}
-                          />
-                        </span>
-                        <span
-                          className={`text-[10px] font-extrabold sm:text-[10.5px] ${
-                            d.isWorking
-                              ? 'text-emerald-700 dark:text-emerald-300'
-                              : 'text-ink-muted'
-                          }`}
-                        >
-                          {d.isWorking ? 'ON' : 'OFF'}
-                        </span>
-                      </button>
-                    )}
-                  </div>
-                </div>
-
-                {/* Expanded Inline Time Picker Drawer (Shown only when user taps that day) */}
-                {isEditing ? (
-                  <div className="border-t border-hairline/70 bg-canvas/50 px-2.5 pb-2.5 pt-2 sm:px-3.5 sm:pb-3">
-                    <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-                      <ShiftTimeRangeSelects
-                        startLabel={`${DAY_LABELS[d.dayOfWeek]} start time`}
-                        endLabel={`${DAY_LABELS[d.dayOfWeek]} end time`}
-                        startValue={d.startTime}
-                        endValue={d.endTime}
-                        options={opts}
-                        onChangeStart={(value) =>
-                          updateDay(d.dayOfWeek, { startTime: value })
-                        }
-                        onChangeEnd={(value) =>
-                          updateDay(d.dayOfWeek, { endTime: value })
-                        }
-                        className="sm:w-[250px]"
-                        selectClassName={`h-8 ${
-                          isCustomDay
-                            ? 'border-amber-500/45 bg-surface'
-                            : 'border-hairline bg-surface'
-                        }`}
-                        separator="to"
-                      />
-
-                      <div className="flex items-center justify-between gap-2 text-[11px] sm:justify-end">
-                        <span className="font-medium text-ink-muted">
-                          Salon: {formatTimeCompact12h(sStart)} –{' '}
-                          {formatTimeCompact12h(sEnd)}
-                        </span>
-                        <div className="flex items-center gap-1.5">
-                          {isCustomDay ? (
+                        <div className="flex items-center justify-between gap-2 text-[11px] sm:justify-end">
+                          <span className="font-medium text-ink-muted">
+                            Salon: {formatTimeCompact12h(sStart)}–
+                            {formatTimeCompact12h(sEnd)}
+                          </span>
+                          <div className="flex items-center gap-1.5">
+                            {isCustomDay ? (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  updateDay(d.dayOfWeek, {
+                                    startTime: sStart,
+                                    endTime: sEnd,
+                                    isWorking: true,
+                                    isCustomized: false,
+                                  })
+                                }
+                                className="rounded-lg border border-amber-500/40 bg-surface px-2 py-1 font-bold text-amber-800 hover:bg-amber-500/15 dark:text-amber-200"
+                              >
+                                Match Salon
+                              </button>
+                            ) : null}
                             <button
                               type="button"
-                              onClick={() =>
-                                updateDay(d.dayOfWeek, {
-                                  startTime: sStart,
-                                  endTime: sEnd,
-                                  isWorking: true,
-                                  isCustomized: false,
-                                })
-                              }
-                              className="rounded-lg border border-amber-500/40 bg-surface px-2 py-1 font-bold text-amber-800 hover:bg-amber-500/15 dark:text-amber-200"
+                              onClick={() => setEditingDay(null)}
+                              className="rounded-lg bg-ink px-2.5 py-1 font-bold text-surface hover:opacity-90"
                             >
-                              Match Salon
+                              Done
                             </button>
-                          ) : null}
-                          <button
-                            type="button"
-                            onClick={() => setEditingDay(null)}
-                            className="rounded-lg bg-ink px-2.5 py-1 font-bold text-surface hover:opacity-90"
-                          >
-                            Done
-                          </button>
+                          </div>
                         </div>
                       </div>
                     </div>
-                  </div>
-                ) : null}
-              </div>
-            );
-          })}
-        </div>
+                  ) : null}
+                </div>
+              );
+            })}
+          </div>
 
-        {hoursError ? (
-          <p className="mt-3 rounded-xl border border-red-500/35 bg-red-500/10 px-3 py-2 text-xs font-semibold text-red-700 dark:text-red-300">
-            {hoursError}
-          </p>
-        ) : null}
-      </Card>
+          {hoursError ? (
+            <p className="mt-3 rounded-xl border border-red-500/35 bg-red-500/10 px-3 py-2 text-xs font-semibold text-red-700 dark:text-red-300">
+              {hoursError}
+            </p>
+          ) : null}
+        </div>
+      </div>
     </div>
   );
 }

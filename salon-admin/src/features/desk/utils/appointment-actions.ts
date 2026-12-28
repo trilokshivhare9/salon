@@ -96,6 +96,13 @@ export function getCutoffBypassAction(
   const act = String(actionType || '').toUpperCase();
 
   if (status === AppointmentStatus.BOOKED) {
+    if (act === AppointmentActionType.REMINDER_2H) {
+      return {
+        nextStatus: AppointmentStatus.CONFIRMED,
+        label: 'Skip Reminder',
+        reason: 'Salon staff confirmed booking ahead of reminder window',
+      };
+    }
     return {
       nextStatus: AppointmentStatus.CONFIRMED,
       label: 'Confirm Slot',

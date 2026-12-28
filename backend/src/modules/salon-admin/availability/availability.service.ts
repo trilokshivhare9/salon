@@ -326,17 +326,19 @@ export class AvailabilityService {
     };
     let excludedStartMin: number | null = null;
     let excludedDateStr: string | null = null;
+    let excludedStylistId: string | null = null;
 
     if (excludeAppointmentId) {
       apptWhere.id = { not: excludeAppointmentId };
       const excludedAppt = await this.prisma.appointment.findUnique({
         where: { id: excludeAppointmentId },
-        select: { startAt: true, appointmentDate: true },
+        select: { startAt: true, appointmentDate: true, stylistId: true },
       });
       if (excludedAppt) {
         const apptStartDt = DateTime.fromJSDate(excludedAppt.startAt).setZone(timezone);
         excludedStartMin = apptStartDt.hour * 60 + apptStartDt.minute;
-        excludedDateStr = DateTime.fromJSDate(excludedAppt.appointmentDate).setZone(timezone).toISODate();
+        excludedDateStr = apptStartDt.toISODate();
+        excludedStylistId = excludedAppt.stylistId || null;
       }
     }
 
@@ -534,10 +536,18 @@ export class AvailabilityService {
       }
     }
 
-    // Same-slot exclusion during rescheduling on the same day
+    // Same-slot exclusion during rescheduling on the same day (allow switching to another free stylist at the same time)
     if (excludeAppointmentId && excludedDateStr === dateStr && excludedStartMin !== null) {
       const excludedTimeKey = this.formatMinutesToTime(excludedStartMin);
-      slotsMap.delete(excludedTimeKey);
+      const excludedSlot = slotsMap.get(excludedTimeKey);
+      if (excludedSlot) {
+        if (excludedStylistId) {
+          excludedSlot.eligibleStylistIds.delete(excludedStylistId);
+        }
+        if (!excludedStylistId || excludedSlot.eligibleStylistIds.size === 0) {
+          slotsMap.delete(excludedTimeKey);
+        }
+      }
     }
 
     // Build deterministic sorted stylist ID list reference for stable ordering

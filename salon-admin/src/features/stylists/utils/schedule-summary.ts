@@ -9,6 +9,16 @@ import type {
 import { DAY_ORDER } from '@/features/stylists/schemas';
 import { formatTime12h } from '@/lib/utils/date-time';
 
+const FULL_DAY_LABEL: Record<DayOfWeek, string> = {
+  MONDAY: 'Monday',
+  TUESDAY: 'Tuesday',
+  WEDNESDAY: 'Wednesday',
+  THURSDAY: 'Thursday',
+  FRIDAY: 'Friday',
+  SATURDAY: 'Saturday',
+  SUNDAY: 'Sunday',
+};
+
 const SHORT_DAY_LABEL: Record<DayOfWeek, string> = {
   MONDAY: 'Mon',
   TUESDAY: 'Tue',
@@ -50,6 +60,8 @@ export interface StylistScheduleOverview {
   isSalonClosedToday: boolean;
   todayShiftLabel: string;
   todaySubLabel: string;
+  weeklyOffLabel: string | null;
+  hasPersonalWeeklyOff: boolean;
   activeLeaveToday: StylistLeaveRecord | null;
   dayPills: StylistDayPill[];
 }
@@ -199,6 +211,15 @@ export function computeStylistScheduleOverview(
     todaySubLabel = `${workingDaysCount} days active · ${Math.round(totalWeeklyHours)}h/wk`;
   }
 
+  const allOffPills = dayPills.filter((d) => !d.isWorking);
+  const hasPersonalWeeklyOff = allOffPills.some((d) => !d.salonIsClosed);
+  const weeklyOffLabel =
+    allOffPills.length === 0
+      ? null
+      : allOffPills.length === 1
+        ? `Off every ${FULL_DAY_LABEL[allOffPills[0].dayOfWeek]}`
+        : `Weekly off: ${allOffPills.map((d) => d.shortLabel).join(', ')}`;
+
   return {
     workingDaysCount,
     totalWeeklyHours: Math.round(totalWeeklyHours * 10) / 10,
@@ -208,6 +229,8 @@ export function computeStylistScheduleOverview(
     isSalonClosedToday,
     todayShiftLabel,
     todaySubLabel,
+    weeklyOffLabel,
+    hasPersonalWeeklyOff,
     activeLeaveToday,
     dayPills,
   };

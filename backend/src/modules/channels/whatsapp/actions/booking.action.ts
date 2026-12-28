@@ -8,7 +8,7 @@ import { WhatsAppSessionService } from '../services/whatsapp-session.service';
 import { WhatsAppService } from '../whatsapp.service';
 import { ConversationState, AppointmentStatus, BookingSource, ServiceGender } from '@prisma/client';
 import { TimeUtility } from '../../../../common/utils/time.utility';
-import { BOOKING_POLICY } from '../../../../common/constants/booking-policy.constants';
+import { BOOKING_POLICY, QUICK_BOOKING_POLICY } from '../../../../common/constants/booking-policy.constants';
 import { ActionContext, ActionResult } from './shared/action-context';
 import { ActionUtils } from './shared/action-utils';
 import { QuickBookingAction } from './quick-booking.action';
@@ -975,7 +975,7 @@ export class BookingAction {
     const minutesUntilSlot = (slotDateTime.getTime() - Date.now()) / (1000 * 60);
 
     try {
-      if (minutesUntilSlot < 15) {
+      if (minutesUntilSlot <= QUICK_BOOKING_POLICY.IMMEDIATE_WINDOW_MINUTES) {
         // Check if user already has an active pending quick booking request
         const existingPending = await this.prisma.appointment.findFirst({
           where: {

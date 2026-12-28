@@ -178,6 +178,7 @@ export const APPOINTMENT_STATUS_META: Record<AppointmentStatus, AppointmentStatu
       BookingAction.SKIP_CUTOFF,
       BookingAction.CHECK_IN,
       BookingAction.SEAT_NOW,
+      BookingAction.ADD_SERVICE,
       BookingAction.INSTANT_RESCHEDULE,
       BookingAction.PROPOSE_RESCHEDULE,
       BookingAction.CHANGE_STYLIST,

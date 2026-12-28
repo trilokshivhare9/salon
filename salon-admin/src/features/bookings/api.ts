@@ -71,12 +71,17 @@ export const bookingsApi = {
   async getAvailableSlots(params: {
     salonSlug: string;
     serviceId: string;
+    serviceIds?: string[];
     date: string;
     stylistId?: string;
     minLeadTimeMinutes?: number;
+    excludeAppointmentId?: string;
+    stepMinutes?: number;
   }): Promise<{
     slots: AvailabilitySlot[];
+    serviceDurationMinutes?: number;
     status?: string;
+    statusReason?: string;
     message?: string;
   }> {
     const query = parseWithContext(
@@ -87,22 +92,29 @@ export const bookingsApi = {
 
     const res = await apiRequest<{
       availableSlots?: AvailabilitySlot[];
+      serviceDurationMinutes?: number;
       status?: string;
+      statusReason?: string;
       message?: string;
     }>(
       ENDPOINTS.BOOKING.AVAILABILITY({
         slug: query.salonSlug,
         serviceId: query.serviceId,
+        serviceIds: query.serviceIds,
         date: query.date,
         staffId: query.stylistId,
         minLeadTimeMinutes: query.minLeadTimeMinutes,
+        excludeAppointmentId: query.excludeAppointmentId,
+        stepMinutes: query.stepMinutes,
       }),
       { method: 'GET' },
     );
 
     return {
       slots: Array.isArray(res?.availableSlots) ? res.availableSlots : [],
+      serviceDurationMinutes: res?.serviceDurationMinutes,
       status: res?.status,
+      statusReason: res?.statusReason,
       message: res?.message,
     };
   },

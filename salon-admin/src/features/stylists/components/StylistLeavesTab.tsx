@@ -15,6 +15,7 @@ import type { ApplyLeaveFormInput } from '@/features/stylists/schemas';
 import {
   buildLeaveCalendarGrid,
   computeLeaveStats,
+  findNextWorkingDateIso,
 } from '@/features/stylists/utils/break-and-leave-helpers';
 import { toIsoLocalDate } from '@/features/stylists/utils/schedule-summary';
 import { ApplyLeaveModal } from '@/features/stylists/components/ApplyLeaveModal';
@@ -33,7 +34,7 @@ interface StylistLeavesTabProps {
   allStylists?: StylistProfileRecord[];
   serviceNameMap?: Map<string, string>;
   busy?: boolean;
-  onOpenSalonHours: () => void;
+  onOpenSalonHours?: () => void;
   onApplyLeave: (
     staffId: string,
     payload: ApplyLeaveFormInput,
@@ -55,7 +56,6 @@ export function StylistLeavesTab({
   allStylists = [],
   serviceNameMap,
   busy = false,
-  onOpenSalonHours,
   onApplyLeave,
   onExtendLeave,
   onCancelLeave,
@@ -147,7 +147,13 @@ export function StylistLeavesTab({
   };
 
   const openMarkLeaveModal = (isoDate?: string, partial = false) => {
-    setApplyInitialDate(isoDate && isoDate >= todayIso ? isoDate : todayIso);
+    const baseIso = isoDate && isoDate >= todayIso ? isoDate : todayIso;
+    const resolvedIso = findNextWorkingDateIso(
+      baseIso,
+      stylistHours,
+      mergedClosures,
+    );
+    setApplyInitialDate(resolvedIso);
     setApplyInitialPartial(partial);
     setApplyOpen(true);
   };
@@ -157,14 +163,18 @@ export function StylistLeavesTab({
     payload: ApplyLeaveFormInput,
   ) => {
     const res = await onApplyLeave(staffId, payload);
-    setOutcome({ mode: 'apply', result: res });
+    if ((res.rescheduledBookings?.length ?? 0) > 0) {
+      setOutcome({ mode: 'apply', result: res });
+    }
     return res;
   };
 
   const handleConfirmExtend = async (leaveId: string, newEndDate: string) => {
     const res = await onExtendLeave(stylist.id, leaveId, newEndDate);
     setExtendTarget(null);
-    setOutcome({ mode: 'extend', result: res });
+    if ((res.rescheduledBookings?.length ?? 0) > 0) {
+      setOutcome({ mode: 'extend', result: res });
+    }
   };
 
   const handleConfirmCancel = async (lv: StylistLeaveRecord) => {
@@ -174,17 +184,17 @@ export function StylistLeavesTab({
 
   return (
     <div className="space-y-3">
-      {/* Compact Leave Insights Strip */}
-      <div className="grid grid-cols-3 gap-2 sm:gap-3">
-        <div className="rounded-2xl border border-hairline bg-surface px-3 py-2.5 shadow-2xs">
+      {/* Unified Flush Leave Insights Strip (Zero Mobile Truncation) */}
+      <div className="grid grid-cols-3 divide-x divide-hairline overflow-hidden rounded-2xl border border-hairline bg-surface shadow-sm">
+        <div className="bg-gradient-to-br from-indigo-500/[0.08] to-transparent px-3 py-2.5 sm:px-4 sm:py-3">
           <div className="flex items-center justify-between gap-1 text-[10px] font-bold uppercase tracking-wider text-ink-muted">
-            <span className="truncate">Upcoming Off</span>
+            <span>Upcoming</span>
             <CalendarOff
-              size={12}
+              size={11}
               className="shrink-0 text-indigo-600 dark:text-indigo-400"
             />
           </div>
-          <div className="mt-0.5 text-sm font-extrabold tabular-nums text-ink sm:text-base">
+          <div className="mt-0.5 text-sm font-extrabold tabular-nums text-indigo-700 dark:text-indigo-300 sm:text-base">
             {leaveStats.upcomingDays}{' '}
             <span className="text-[11px] font-semibold text-ink-muted">
               {leaveStats.upcomingDays === 1 ? 'day' : 'days'}
@@ -192,15 +202,15 @@ export function StylistLeavesTab({
           </div>
         </div>
 
-        <div className="rounded-2xl border border-hairline bg-surface px-3 py-2.5 shadow-2xs">
+        <div className="bg-gradient-to-br from-rose-500/[0.08] to-transparent px-3 py-2.5 sm:px-4 sm:py-3">
           <div className="flex items-center justify-between gap-1 text-[10px] font-bold uppercase tracking-wider text-ink-muted">
-            <span className="truncate">{monthShortLabel} Off</span>
+            <span>{monthShortLabel} Off</span>
             <CalendarDays
-              size={12}
+              size={11}
               className="shrink-0 text-rose-600 dark:text-rose-400"
             />
           </div>
-          <div className="mt-0.5 text-sm font-extrabold tabular-nums text-ink sm:text-base">
+          <div className="mt-0.5 text-sm font-extrabold tabular-nums text-rose-700 dark:text-rose-300 sm:text-base">
             {leaveStats.monthDays}{' '}
             <span className="text-[11px] font-semibold text-ink-muted">
               {leaveStats.monthDays === 1 ? 'day' : 'days'}
@@ -208,15 +218,15 @@ export function StylistLeavesTab({
           </div>
         </div>
 
-        <div className="rounded-2xl border border-hairline bg-surface px-3 py-2.5 shadow-2xs">
+        <div className="bg-gradient-to-br from-amber-500/[0.08] to-transparent px-3 py-2.5 sm:px-4 sm:py-3">
           <div className="flex items-center justify-between gap-1 text-[10px] font-bold uppercase tracking-wider text-ink-muted">
-            <span className="truncate">{calYear} Total</span>
+            <span>{calYear} Off</span>
             <Zap
-              size={12}
+              size={11}
               className="shrink-0 text-amber-600 dark:text-amber-300"
             />
           </div>
-          <div className="mt-0.5 text-sm font-extrabold tabular-nums text-ink sm:text-base">
+          <div className="mt-0.5 text-sm font-extrabold tabular-nums text-amber-700 dark:text-amber-300 sm:text-base">
             {leaveStats.yearDays}{' '}
             <span className="text-[11px] font-semibold text-ink-muted">
               {leaveStats.yearDays === 1 ? 'day' : 'days'}
@@ -226,15 +236,12 @@ export function StylistLeavesTab({
       </div>
 
       {/* Main Split Grid: Calendar + Records Panel */}
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
+      <div className="grid grid-cols-1 items-start gap-3.5 lg:grid-cols-12">
         <LeaveCalendarCard
           stylist={stylist}
-          stylistHours={stylistHours}
-          salonHours={salonHours}
           calYear={calYear}
           calMonth={calMonth}
           selectedIso={selectedIso}
-          todayIso={todayIso}
           calendarCells={calendarCells}
           busy={busy}
           onPrevMonth={prevMonth}
@@ -246,9 +253,6 @@ export function StylistLeavesTab({
           }}
           onSelectDate={setSelectedIso}
           onMarkLeaveDate={(iso, partial) => openMarkLeaveModal(iso, partial)}
-          onExtendLeave={(lv) => setExtendTarget(lv)}
-          onRequestCancelLeave={(lv) => setCancelTarget(lv)}
-          onOpenSalonHours={onOpenSalonHours}
         />
 
         <LeaveRecordsPanel
@@ -256,7 +260,6 @@ export function StylistLeavesTab({
           leaves={mergedLeaves}
           todayIso={todayIso}
           busy={busy}
-          onMarkLeave={() => openMarkLeaveModal(selectedIso, false)}
           onExtendLeave={(lv) => setExtendTarget(lv)}
           onRequestCancelLeave={(lv) => setCancelTarget(lv)}
         />

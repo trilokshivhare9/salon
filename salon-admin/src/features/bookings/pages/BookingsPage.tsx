@@ -1,29 +1,28 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { CalendarDays, Info, Loader2, RefreshCw } from 'lucide-react';
 import { useAuth } from '@/features/auth/hooks';
 import { useDeskRealtime } from '@/features/desk/hooks/useDeskRealtime';
 import type { DeskNextStatus } from '@/features/desk/utils/appointment-actions';
-import type {
-  BookingDatePreset,
-  BookingRecord,
-  BookingsViewMode,
-} from '@/features/bookings/types';
+import type { BookingRecord, BookingsViewMode } from '@/features/bookings/types';
 import { useBookingsData } from '@/features/bookings/hooks/useBookingsData';
 import { useBookingsMutations } from '@/features/bookings/hooks/useBookingsMutations';
+import { isTerminalAppointmentStatus } from '@/config/booking-enums';
 import {
   filterBookings,
   getNeedsActionBadgeSummary,
+  matchesBookingStatusBucket,
+  summarizeUpcomingBookings,
 } from '@/features/bookings/utils/booking-filters';
-import {
-  formatActiveRangeTag,
-  resolveBookingDateRange,
-} from '@/features/bookings/utils/date-presets';
+import { resolveBookingDateRange } from '@/features/bookings/utils/date-presets';
 import { Button } from '@/components/ui/Button';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { BookingAgendaCard } from '@/features/bookings/components/BookingAgendaCard';
 import { BookingGuideModal } from '@/features/bookings/components/BookingGuideModal';
-import { BookingsFilterHeader } from '@/features/bookings/components/BookingsFilterHeader';
+import {
+  BookingsFilterHeader,
+  type BookingsTimeScope,
+} from '@/features/bookings/components/BookingsFilterHeader';
 import { RescheduleModal } from '@/features/bookings/components/RescheduleModal';
 import { StylistScheduleGrid } from '@/features/bookings/components/StylistScheduleGrid';
 import { getLocalIsoDate } from '@/lib/utils/date-time';
@@ -33,9 +32,8 @@ export function BookingsPage() {
   const navigate = useNavigate();
   useDeskRealtime(user?.salonId);
 
-  const [datePreset, setDatePreset] = useState<BookingDatePreset>('day');
+  const [scope, setScope] = useState<BookingsTimeScope>('today');
   const [selectedDate, setSelectedDate] = useState(() => getLocalIsoDate());
-  const [customEnd, setCustomEnd] = useState(() => getLocalIsoDate());
   const [searchQuery, setSearchQuery] = useState('');
   const [stylistId, setStylistId] = useState('');
   const [statusBucket, setStatusBucket] = useState('ALL');
@@ -45,6 +43,8 @@ export function BookingsPage() {
   const [busyBookingId, setBusyBookingId] = useState<string | null>(null);
   const [guideOpen, setGuideOpen] = useState(false);
   const [sortTickMs, setSortTickMs] = useState(() => Date.now());
+  const userTouchedScopeRef = useRef(false);
+  const autoPickedScopeRef = useRef(false);
 
   useEffect(() => {
     const id = setInterval(() => {
@@ -55,13 +55,22 @@ export function BookingsPage() {
     return () => clearInterval(id);
   }, []);
 
-  const range = useMemo(
-    () => resolveBookingDateRange(datePreset, selectedDate, customEnd),
-    [datePreset, selectedDate, customEnd],
-  );
+  const todayIso = getLocalIsoDate();
+
+  const range = useMemo(() => {
+    if (scope === 'today') {
+      return { startDate: todayIso, endDate: todayIso };
+    }
+    if (scope === 'upcoming') {
+      return resolveBookingDateRange('upcoming30d', todayIso, todayIso);
+    }
+    const picked = selectedDate || todayIso;
+    return { startDate: picked, endDate: picked };
+  }, [scope, selectedDate, todayIso]);
+
   const isSingleDayRange = range.startDate === range.endDate;
 
-  const { appointmentsQuery, staffQuery } = useBookingsData({
+  const { appointmentsQuery, upcomingQuery, staffQuery } = useBookingsData({
     startDate: range.startDate,
     endDate: range.endDate,
   });
@@ -71,6 +80,67 @@ export function BookingsPage() {
   const liveBookings = useMemo(
     () => appointmentsQuery.data ?? [],
     [appointmentsQuery.data],
+  );
+  const upcomingPool = useMemo(
+    () => upcomingQuery.data ?? [],
+    [upcomingQuery.data],
+  );
+
+  const upcomingSummary = useMemo(
+    () =>
+      summarizeUpcomingBookings(
+        upcomingPool,
+        todayIso,
+        stylistId,
+        sortTickMs,
+      ),
+    [upcomingPool, todayIso, stylistId, sortTickMs],
+  );
+
+  // If Today has 0 bookings on initial load and Upcoming has future bookings, open Upcoming automatically once
+  useEffect(() => {
+    if (
+      userTouchedScopeRef.current ||
+      autoPickedScopeRef.current ||
+      appointmentsQuery.isLoading ||
+      upcomingQuery.isLoading
+    ) {
+      return;
+    }
+    if (
+      scope === 'today' &&
+      upcomingSummary.todayCount === 0 &&
+      upcomingSummary.totalActive > 0
+    ) {
+      autoPickedScopeRef.current = true;
+      setScope('upcoming');
+      setViewMode('agenda');
+    }
+  }, [
+    scope,
+    appointmentsQuery.isLoading,
+    upcomingQuery.isLoading,
+    upcomingSummary.todayCount,
+    upcomingSummary.totalActive,
+  ]);
+
+  // Inside the Upcoming scope's "All" tab, keep focus on active upcoming visits (exclude cancelled/completed clutter)
+  const scopedBookings = useMemo(() => {
+    if (scope === 'upcoming' && statusBucket === 'ALL') {
+      return liveBookings.filter((b) => !isTerminalAppointmentStatus(b.status));
+    }
+    return liveBookings;
+  }, [scope, statusBucket, liveBookings]);
+
+  const filteredBookings = useMemo(
+    () =>
+      filterBookings(scopedBookings, {
+        searchQuery,
+        statusBucket,
+        stylistId,
+        nowMs: sortTickMs,
+      }),
+    [scopedBookings, searchQuery, statusBucket, stylistId, sortTickMs],
   );
 
   const needsActionSummary = useMemo(
@@ -84,22 +154,43 @@ export function BookingsPage() {
     [liveBookings, stylistId, sortTickMs],
   );
 
-  const filteredBookings = useMemo(
+  const bookedCountInView = useMemo(
     () =>
-      filterBookings(liveBookings, {
-        searchQuery,
-        statusBucket,
-        stylistId,
-        nowMs: sortTickMs,
-      }),
-    [liveBookings, searchQuery, statusBucket, stylistId, sortTickMs],
+      liveBookings.filter(
+        (b) =>
+          (!stylistId || b.stylist?.id === stylistId) &&
+          matchesBookingStatusBucket(b.status, 'UPCOMING'),
+      ).length,
+    [liveBookings, stylistId],
   );
 
   if (!user?.salon) return null;
   const salonSlug = user.salon.slug;
-  const activeRangeTag = formatActiveRangeTag(datePreset, selectedDate, customEnd);
-  const todayIso = getLocalIsoDate();
-  const isShowingToday = datePreset === 'day' && selectedDate === todayIso;
+
+  const activeScopeTag =
+    scope === 'today'
+      ? 'Today'
+      : scope === 'upcoming'
+        ? 'Upcoming'
+        : selectedDate === todayIso
+          ? 'Today'
+          : new Date(`${selectedDate}T00:00:00`).toLocaleDateString('en-IN', {
+              day: 'numeric',
+              month: 'short',
+            });
+
+  const handleScopeChange = (nextScope: BookingsTimeScope) => {
+    userTouchedScopeRef.current = true;
+    setScope(nextScope);
+    if (nextScope === 'upcoming') {
+      setViewMode('agenda');
+      if (statusBucket === 'COMPLETED' || statusBucket === 'CANCELLED') {
+        setStatusBucket('ALL');
+      }
+    } else if (nextScope === 'date' && !selectedDate) {
+      setSelectedDate(todayIso);
+    }
+  };
 
   const handleOpenDetail = (booking: BookingRecord) => {
     navigate(`/admin/${salonSlug}/bookings/${booking.id}`, {
@@ -127,58 +218,41 @@ export function BookingsPage() {
           <h1 className="truncate text-lg font-extrabold tracking-tight text-ink sm:text-2xl">
             Appointments
           </h1>
-          <span className="inline-flex shrink-0 whitespace-nowrap rounded-full border border-mintborder bg-tint px-2 py-0.5 text-[11px] font-extrabold tabular-nums text-brand-text">
-            {liveBookings.length} • {activeRangeTag}
+          <span
+            className={`inline-flex shrink-0 whitespace-nowrap rounded-full border px-2 py-0.5 text-[11px] font-extrabold tabular-nums ${
+              scope === 'upcoming'
+                ? 'border-amber-400/60 bg-amber-500/14 text-amber-900 dark:border-amber-400/40 dark:bg-amber-500/18 dark:text-amber-200'
+                : 'border-emerald-500/45 bg-emerald-500/12 text-emerald-800 dark:border-emerald-400/40 dark:bg-emerald-500/18 dark:text-emerald-200'
+            }`}
+          >
+            {filteredBookings.length} • {activeScopeTag}
           </span>
         </div>
 
-        <div className="flex shrink-0 items-center gap-1.5">
-          {!isShowingToday ? (
-            <Button
-              variant="secondary"
-              size="sm"
-              onClick={() => {
-                setDatePreset('day');
-                setSelectedDate(todayIso);
-                setCustomEnd(todayIso);
-              }}
-              className="border-mintborder bg-tint text-brand-text"
-            >
-              Today
-            </Button>
-          ) : null}
-
-          <Button
-            variant="secondary"
-            size="sm"
-            onClick={() => setGuideOpen(true)}
-            aria-label="Booking stages and alerts guide"
-            title="Understand each booking status & timer"
-            className="border-sky-500/35 bg-sky-500/10 text-sky-700 hover:bg-sky-500/20 dark:text-sky-300"
-          >
-            <Info size={14} />
-            <span className="hidden sm:inline">Booking Guide</span>
-          </Button>
-        </div>
+        <Button
+          variant="secondary"
+          size="sm"
+          onClick={() => setGuideOpen(true)}
+          aria-label="Booking stages and alerts guide"
+          title="Understand each booking status & timer"
+          className="shrink-0 border-sky-500/35 bg-sky-500/10 text-sky-700 hover:bg-sky-500/20 dark:text-sky-300"
+        >
+          <Info size={14} />
+          <span className="hidden sm:inline">Booking Guide</span>
+        </Button>
       </div>
 
       <BookingsFilterHeader
-        datePreset={datePreset}
-        onDatePresetChange={(preset) => {
-          setDatePreset(preset);
-          if (preset === 'day') {
-            setSelectedDate((prev) => prev || getLocalIsoDate());
-          } else if (preset !== 'tomorrow' && preset !== 'custom') {
-            setViewMode('agenda');
-          }
-        }}
+        scope={scope}
+        onScopeChange={handleScopeChange}
         selectedDate={selectedDate}
-        customEnd={customEnd}
         onSelectedDateChange={(nextDate) => {
-          setSelectedDate(nextDate);
-          if (customEnd < nextDate) setCustomEnd(nextDate);
+          userTouchedScopeRef.current = true;
+          setSelectedDate(nextDate || todayIso);
+          setScope('date');
         }}
-        onCustomEndChange={setCustomEnd}
+        todayCount={upcomingSummary.todayCount}
+        upcomingCount={upcomingSummary.totalActive}
         searchQuery={searchQuery}
         onSearchChange={setSearchQuery}
         stylistId={stylistId}
@@ -190,6 +264,7 @@ export function BookingsPage() {
         isSingleDayRange={isSingleDayRange}
         staff={staff}
         needsActionSummary={needsActionSummary}
+        bookedCountInView={bookedCountInView}
       />
 
       {appointmentsQuery.isLoading ? (
@@ -220,7 +295,22 @@ export function BookingsPage() {
         <EmptyState
           icon={CalendarDays}
           title="No appointments match this view"
-          description="Try switching date, stylist, or status filter."
+          description={
+            scope === 'today' && upcomingSummary.totalActive > 0
+              ? `Nothing booked today — switch to Upcoming to view ${upcomingSummary.totalActive} scheduled appointment${upcomingSummary.totalActive === 1 ? '' : 's'}.`
+              : 'Try switching time scope, stylist, or status filter.'
+          }
+          action={
+            scope === 'today' && upcomingSummary.totalActive > 0 ? (
+              <Button
+                size="sm"
+                onClick={() => handleScopeChange('upcoming')}
+              >
+                <CalendarDays size={14} /> View {upcomingSummary.totalActive}{' '}
+                Upcoming
+              </Button>
+            ) : undefined
+          }
         />
       ) : (
         <>
@@ -271,15 +361,9 @@ export function BookingsPage() {
         booking={rescheduleTarget}
         salonSlug={salonSlug}
         staff={staff}
-        submitting={
-          mutations.instantRescheduleMutation.isPending ||
-          mutations.proposeRescheduleMutation.isPending
-        }
+        submitting={mutations.proposeRescheduleMutation.isPending}
         onClose={() => setRescheduleTarget(null)}
-        onInstantReschedule={(payload) =>
-          mutations.instantRescheduleMutation.mutateAsync(payload)
-        }
-        onProposeWhatsApp={(payload) =>
+        onReschedule={(payload) =>
           mutations.proposeRescheduleMutation.mutateAsync(payload)
         }
       />

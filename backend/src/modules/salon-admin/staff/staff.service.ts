@@ -86,6 +86,15 @@ export class StaffService {
         absences: {
           where: { status: 'ACTIVE' },
         },
+        _count: {
+          select: {
+            appointments: {
+              where: {
+                status: { notIn: ['CANCELLED', 'REJECTED'] },
+              },
+            },
+          },
+        },
       },
       orderBy: { createdAt: 'asc' },
     });
@@ -99,6 +108,7 @@ export class StaffService {
       const operational: any = this.statusEngine.attachOperationalStatus(st, statusMap.get(st.id));
       return {
         ...operational,
+        bookingsCount: st._count?.appointments ?? 0,
         breaks: (st.breaks || []).map((b) => ({
           ...b,
           dayOfWeek: b.days && b.days.length > 0 ? b.days[0] : null,

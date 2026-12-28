@@ -335,6 +335,7 @@ export class AppointmentAddonService {
       }
 
       const allowedStatuses: AppointmentStatus[] = [
+        AppointmentStatus.BOOKED,
         AppointmentStatus.CONFIRMED,
         AppointmentStatus.ON_THE_WAY,
         AppointmentStatus.CHECKED_IN,

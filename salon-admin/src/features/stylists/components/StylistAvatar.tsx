@@ -22,6 +22,8 @@ interface StylistAvatarProps {
   name: string;
   imageUrl?: string | null;
   size?: 'sm' | 'md' | 'lg' | 'xl';
+  circular?: boolean;
+  className?: string;
   indexHint?: number;
   statusDotClass?: string;
   editable?: boolean;
@@ -33,6 +35,8 @@ export function StylistAvatar({
   name,
   imageUrl,
   size = 'md',
+  circular = false,
+  className = '',
   indexHint,
   statusDotClass,
   editable = false,
@@ -59,6 +63,7 @@ export function StylistAvatar({
           : 'h-11 w-11 text-base';
 
   const hasValidPhoto = Boolean(imageUrl && !imgFailed);
+  const radiusClass = circular ? 'rounded-full' : 'rounded-2xl';
 
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -81,11 +86,17 @@ export function StylistAvatar({
           src={imageUrl!}
           alt={name}
           onError={() => setImgFailed(true)}
-          className={`${dimClass} rounded-2xl border border-mintborder/60 object-cover shadow-sm`}
+          onClick={editable ? () => inputRef.current?.click() : undefined}
+          className={`${dimClass} ${radiusClass} border border-mintborder/60 object-cover shadow-sm ${
+            editable ? 'cursor-pointer' : ''
+          } ${className}`}
         />
       ) : (
         <span
-          className={`${dimClass} flex items-center justify-center rounded-2xl border bg-gradient-to-br font-extrabold shadow-xs ${toneClass}`}
+          onClick={editable ? () => inputRef.current?.click() : undefined}
+          className={`${dimClass} ${radiusClass} flex items-center justify-center border bg-gradient-to-br font-extrabold shadow-xs ${toneClass} ${
+            editable ? 'cursor-pointer' : ''
+          } ${className}`}
         >
           {initial}
         </span>
@@ -111,7 +122,9 @@ export function StylistAvatar({
             onClick={() => inputRef.current?.click()}
             aria-label="Upload stylist profile photo"
             title="Upload profile photo"
-            className="absolute -bottom-1 -right-1 flex h-6 w-6 items-center justify-center rounded-full border border-hairline bg-surface text-ink shadow-md transition hover:border-brand hover:text-brand"
+            className={`absolute flex h-6 w-6 items-center justify-center rounded-full border border-hairline bg-surface text-ink shadow-md transition hover:border-brand hover:text-brand ${
+              circular ? 'bottom-0 right-0' : '-bottom-1 -right-1'
+            }`}
           >
             <Camera size={12} />
           </button>

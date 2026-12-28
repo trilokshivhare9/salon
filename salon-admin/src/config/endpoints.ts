@@ -183,17 +183,29 @@ export const ENDPOINTS = {
     AVAILABILITY: (params: {
       slug: string;
       serviceId: string;
+      serviceIds?: string[];
       date: string;
       staffId?: string;
       minLeadTimeMinutes?: number;
+      excludeAppointmentId?: string;
+      stepMinutes?: number;
     }) => {
       const qs = new URLSearchParams({
         serviceId: params.serviceId,
         date: params.date,
       });
+      if (params.serviceIds && params.serviceIds.length > 0) {
+        qs.set('serviceIds', params.serviceIds.join(','));
+      }
       if (params.staffId) qs.set('staffId', params.staffId);
       if (params.minLeadTimeMinutes !== undefined) {
         qs.set('minLeadTimeMinutes', String(params.minLeadTimeMinutes));
+      }
+      if (params.excludeAppointmentId) {
+        qs.set('excludeAppointmentId', params.excludeAppointmentId);
+      }
+      if (params.stepMinutes !== undefined) {
+        qs.set('stepMinutes', String(params.stepMinutes));
       }
       return `/booking/${encodeURIComponent(params.slug)}/availability?${qs.toString()}`;
     },

@@ -157,14 +157,26 @@ export class RescheduleService {
     }
 
     const targetStylistId = dto.stylistId || dto.staffId || appointment.stylistId;
+    const appointmentServiceIds: string[] = Array.from(
+      new Set(
+        [
+          ...(Array.isArray(appointment.services)
+            ? appointment.services.map((s: any) => s?.serviceId).filter(Boolean)
+            : []),
+          appointment.serviceId,
+        ].filter(Boolean),
+      ),
+    );
 
-    // Check availability
+    // Check availability across ALL booking services + exclude current appointment
     const availability = await this.availabilityService.getAvailableSlots(
       salonId,
-      appointment.serviceId,
+      appointmentServiceIds.length > 0 ? appointmentServiceIds : appointment.serviceId,
       dto.newDate,
       targetStylistId,
       appointmentId,
+      30,
+      BOOKING_POLICY.MIN_RESCHEDULE_LEAD_MINUTES,
     );
 
     const matchingSlot = availability.availableSlots.find(
@@ -336,28 +348,28 @@ export class RescheduleService {
             throw new ConflictException('Selected specialist is marked absent on the new date.');
           }
 
-          // Re-verify service status
-          const activeService = await tx.service.findFirst({
+          // Re-verify all service statuses
+          const activeServices = await tx.service.findMany({
             where: {
-              id: appointment.serviceId,
+              id: { in: appointmentServiceIds },
               salonId,
               status: ServiceStatus.ACTIVE,
             },
           });
-          if (!activeService) {
-            throw new ConflictException('Selected service is inactive or no longer available.');
+          if (activeServices.length !== appointmentServiceIds.length) {
+            throw new ConflictException('One or more selected services are inactive or no longer available.');
           }
 
-          // Re-verify stylist-service assignment
-          const activeAssignment = await tx.stylistService.findFirst({
+          // Re-verify stylist-service assignment across all booking services
+          const activeAssignments = await tx.stylistService.findMany({
             where: {
               salonId,
               stylistId: targetStylistId,
-              serviceId: appointment.serviceId,
+              serviceId: { in: appointmentServiceIds },
             },
           });
-          if (!activeAssignment) {
-            throw new ConflictException('Specialist is no longer assigned to perform this service.');
+          if (activeAssignments.length !== appointmentServiceIds.length) {
+            throw new ConflictException('Specialist is no longer assigned to perform all services in this booking.');
           }
 
           const currentSalonHours = await tx.salonWorkingHours.findUnique({

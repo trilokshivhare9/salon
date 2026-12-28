@@ -29,6 +29,11 @@ export function resolveBookingDateRange(
         startDate: todayIso,
         endDate: getLocalIsoDate(shiftDays(now, 6)),
       };
+    case 'upcoming30d':
+      return {
+        startDate: todayIso,
+        endDate: getLocalIsoDate(shiftDays(now, 30)),
+      };
     case 'past7d':
       return {
         startDate: getLocalIsoDate(shiftDays(now, -6)),
@@ -46,6 +51,7 @@ export const BOOKING_DATE_PRESETS: Array<{ value: BookingDatePreset; label: stri
   { value: 'day', label: 'Today / Pick Date' },
   { value: 'tomorrow', label: 'Tomorrow' },
   { value: 'next7d', label: 'Next 7 Days' },
+  { value: 'upcoming30d', label: 'All Upcoming (30d)' },
   { value: 'past7d', label: 'Past 7 Days' },
   { value: 'custom', label: 'Custom Range' },
 ];
@@ -68,6 +74,8 @@ export function formatActiveRangeTag(
       return 'Tomorrow';
     case 'next7d':
       return 'Next 7 Days';
+    case 'upcoming30d':
+      return 'All Upcoming';
     case 'past7d':
       return 'Past 7 Days';
     case 'custom': {

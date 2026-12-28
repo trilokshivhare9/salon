@@ -113,6 +113,8 @@ export class AppointmentsService {
         this.getCancellationService(),
         this.getQuickBookingService(),
         this.whatsappService,
+        undefined,
+        this.availabilityService,
       );
     }
     return this.statusService;

@@ -19,7 +19,7 @@ import {
 } from '@prisma/client';
 import { DateTime } from 'luxon';
 import { PrismaService } from '../../../../database/prisma.service';
-import { BOOKING_POLICY } from '../../../../common/constants/booking-policy.constants';
+import { BOOKING_POLICY, QUICK_BOOKING_POLICY } from '../../../../common/constants/booking-policy.constants';
 import { resolveSalonDirectionsUrl } from '../../../../common/utils/location.utility';
 import { TimeUtility } from '../../../../common/utils/time.utility';
 import { AvailabilityService } from '../../../salon-admin/availability/availability.service';
@@ -490,7 +490,7 @@ export class WhatsAppWebFlowService {
         throw new ConflictException('That time slot has already passed. Please select an upcoming slot.');
       }
 
-      const isUrgentWithin15Min = minutesUntilSlot < 15;
+      const isUrgentWithin15Min = minutesUntilSlot <= QUICK_BOOKING_POLICY.IMMEDIATE_WINDOW_MINUTES;
       let createdAppt: any;
 
       if (isUrgentWithin15Min) {

@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { CalendarX2, Plus } from 'lucide-react';
+import { CalendarDays, CalendarX2, Plus, Sparkles } from 'lucide-react';
 import { useAuth } from '@/features/auth/hooks';
 import { stylistsApi } from '@/features/stylists/api';
 import {
@@ -9,9 +9,9 @@ import {
 } from '@/features/stylists/hooks/useStylistsData';
 import { useStylistsMutations } from '@/features/stylists/hooks/useStylistsMutations';
 import type { SalonClosureRecord } from '@/features/stylists/types';
+import { findNextWorkingDateIso } from '@/features/stylists/utils/break-and-leave-helpers';
 import { buildSalonClosureCalendarGrid } from '@/features/stylists/utils/salon-closure-helpers';
 import { toIsoLocalDate } from '@/features/stylists/utils/schedule-summary';
-import { Button } from '@/components/ui/Button';
 import { SalonClosureCalendarCard } from '@/features/stylists/components/SalonClosureCalendarCard';
 import { SalonClosuresPanel } from '@/features/stylists/components/SalonClosuresPanel';
 import {
@@ -94,53 +94,128 @@ export function SalonClosuresPage() {
     [calYear, calMonth, salonHours, mergedClosures, festivals, staffLeaves, todayIso],
   );
 
+  const defaultOpenDate = useMemo(() => {
+    const asStylistHours = salonHours.map((h) => ({
+      dayOfWeek: h.dayOfWeek,
+      isWorking: !h.isClosed,
+      isCustomized: false,
+      startTime: h.startTime,
+      endTime: h.endTime,
+      salonIsClosed: h.isClosed,
+    }));
+    return findNextWorkingDateIso(todayIso, asStylistHours, mergedClosures);
+  }, [todayIso, salonHours, mergedClosures]);
+
   if (!user?.salon) return null;
 
   const upcomingCount = mergedClosures.filter(
     (c) => String(c.endDate || c.startDate).slice(0, 10) >= todayIso,
   ).length;
+  const monthClosedCount = cells.filter(
+    (c) =>
+      c.isoDate &&
+      (c.status === 'FULL_CLOSURE' || c.status === 'PARTIAL_CLOSURE'),
+  ).length;
+  const upcomingFestivalsCount = festivals.filter(
+    (f) => f.date >= todayIso,
+  ).length;
+  const monthShort = new Date(calYear, calMonth, 1).toLocaleDateString(
+    'en-IN',
+    { month: 'short' },
+  );
 
   const openModal = (preset?: ClosurePresetDraft) => {
-    setModalPreset(preset ?? null);
+    setModalPreset(
+      preset ?? {
+        type: 'HOLIDAY',
+        startDate: defaultOpenDate,
+        endDate: defaultOpenDate,
+        reason: '',
+      },
+    );
     setModalOpen(true);
   };
 
   return (
     <div className="min-w-0 space-y-3 sm:space-y-4">
-      {/* Compact Header (Single-Row CTA on Mobile & Desktop) */}
-      <div className="flex items-start justify-between gap-2.5">
+      {/* Compact Header */}
+      <div className="flex items-center justify-between gap-2.5">
         <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-2">
-            <h1 className="truncate text-lg font-extrabold tracking-tight text-ink sm:text-2xl">
-              Holidays &amp; Closures
-            </h1>
-            <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-rose-500/30 bg-rose-500/10 px-2 py-0.5 text-[10.5px] font-bold text-rose-700 dark:text-rose-200">
-              <CalendarX2 size={10} /> {upcomingCount} upcoming
-            </span>
-          </div>
-          <p className="mt-0.5 truncate text-[11px] text-ink-secondary sm:text-sm">
+          <h1 className="truncate text-lg font-extrabold tracking-tight text-ink sm:text-2xl">
+            Holidays &amp; Closures
+          </h1>
+          <p className="hidden text-xs font-medium text-ink-secondary sm:mt-0.5 sm:block sm:text-sm">
             Block festivals, vacations &amp; emergency closing hours on WhatsApp
           </p>
         </div>
 
-        <Button
-          size="sm"
+        <button
+          type="button"
           onClick={() => openModal()}
-          className="h-9 shrink-0 whitespace-nowrap"
+          className="inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl bg-brand px-3 text-xs font-bold text-white shadow-sm transition hover:opacity-95"
         >
-          <Plus size={14} />
-          <span className="sm:hidden">Close</span>
-          <span className="hidden sm:inline">Close Salon</span>
-        </Button>
+          <Plus size={14} strokeWidth={2.5} />
+          <span>Close Salon</span>
+        </button>
+      </div>
+
+      {/* Unified Flush 3-Column Metrics Strip */}
+      <div className="grid grid-cols-3 divide-x divide-hairline overflow-hidden rounded-2xl border border-hairline bg-surface shadow-sm">
+        <div className="bg-gradient-to-br from-rose-500/[0.08] to-transparent px-3 py-2.5 sm:px-4 sm:py-3">
+          <div className="flex items-center justify-between gap-1 text-[10px] font-bold uppercase tracking-wider text-ink-muted">
+            <span>Planned</span>
+            <CalendarX2
+              size={11}
+              className="shrink-0 text-rose-600 dark:text-rose-400"
+            />
+          </div>
+          <div className="mt-0.5 text-sm font-extrabold tabular-nums text-rose-700 dark:text-rose-300 sm:text-base">
+            {upcomingCount}{' '}
+            <span className="text-[11px] font-semibold text-ink-muted">
+              {upcomingCount === 1 ? 'entry' : 'entries'}
+            </span>
+          </div>
+        </div>
+
+        <div className="bg-gradient-to-br from-amber-500/[0.08] to-transparent px-3 py-2.5 sm:px-4 sm:py-3">
+          <div className="flex items-center justify-between gap-1 text-[10px] font-bold uppercase tracking-wider text-ink-muted">
+            <span>{monthShort} Closed</span>
+            <CalendarDays
+              size={11}
+              className="shrink-0 text-amber-600 dark:text-amber-300"
+            />
+          </div>
+          <div className="mt-0.5 text-sm font-extrabold tabular-nums text-amber-700 dark:text-amber-300 sm:text-base">
+            {monthClosedCount}{' '}
+            <span className="text-[11px] font-semibold text-ink-muted">
+              {monthClosedCount === 1 ? 'day' : 'days'}
+            </span>
+          </div>
+        </div>
+
+        <div className="bg-gradient-to-br from-violet-500/[0.08] to-transparent px-3 py-2.5 sm:px-4 sm:py-3">
+          <div className="flex items-center justify-between gap-1 text-[10px] font-bold uppercase tracking-wider text-ink-muted">
+            <span>Festivals</span>
+            <Sparkles
+              size={11}
+              className="shrink-0 text-violet-600 dark:text-violet-400"
+            />
+          </div>
+          <div className="mt-0.5 text-sm font-extrabold tabular-nums text-violet-700 dark:text-violet-300 sm:text-base">
+            {upcomingFestivalsCount}{' '}
+            <span className="text-[11px] font-semibold text-ink-muted">
+              ahead
+            </span>
+          </div>
+        </div>
       </div>
 
       {/* Main Responsive Split Grid: Monthly Calendar + Controls Panel */}
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
+      <div className="grid grid-cols-1 items-start gap-3.5 lg:grid-cols-12">
         <SalonClosureCalendarCard
           calYear={calYear}
           calMonth={calMonth}
           selectedIso={selectedIso}
-          todayIso={todayIso}
           cells={cells}
           busy={
             mutations.createClosureMutation.isPending ||
@@ -169,7 +244,6 @@ export function SalonClosuresPage() {
           }}
           onSelectDate={setSelectedIso}
           onOpenCloseModal={(preset) => openModal(preset)}
-          onRequestReopen={(c) => setReopenTarget(c)}
         />
 
         <SalonClosuresPanel

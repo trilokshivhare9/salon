@@ -177,6 +177,7 @@ export interface StylistProfileRecord {
     closureReason?: string;
   } | null;
   assignedServiceIds: string[];
+  bookingsCount?: number;
   workingHours: StylistDayWorkingHour[];
   breaks: StylistBreakRecord[];
   absences: StylistLeaveRecord[];

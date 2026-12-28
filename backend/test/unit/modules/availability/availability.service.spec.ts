@@ -475,5 +475,64 @@ describe('AvailabilityService (Unit Tests)', () => {
       expect(starts).not.toContain('16:30');
       expect(starts.length).toBeGreaterThan(0);
     });
+
+    it('calculates total duration across multiple services and prevents slots exceeding break or shift boundary', async () => {
+      jest.spyOn(prisma.salon, 'findUnique').mockResolvedValue(mockSalon as any);
+      jest.spyOn(prisma.service, 'findMany').mockResolvedValue([
+        { ...mockService1, durationMinutes: 45 },
+        { ...mockService2, durationMinutes: 30 },
+        { id: 'svc-3', salonId: mockSalonId, name: 'Threading', durationMinutes: 30, status: 'ACTIVE' },
+      ] as any);
+      jest.spyOn(prisma.salonWorkingHours, 'findUnique').mockResolvedValue(mockSalonWorkingHours as any);
+      jest.spyOn(prisma.salonClosure, 'findMany').mockResolvedValue([]);
+      jest.spyOn(prisma.stylist, 'findMany').mockResolvedValue([mockStylists[0]] as any);
+      jest.spyOn(prisma.stylistAbsence, 'findMany').mockResolvedValue([]);
+      jest.spyOn(prisma.appointment, 'findMany').mockResolvedValue([]);
+
+      const result = await service.getAvailableSlots(
+        mockSalonId,
+        [mockService1.id, mockService2.id, 'svc-3'],
+        testDateStr,
+      );
+
+      expect(result.serviceDurationMinutes).toBe(105);
+      const starts = result.availableSlots.map((s) => s.startTime);
+      // 10:00..13:00 (180m before 13:00 break) fits 10:00..11:45, NOT 11:45..13:30
+      expect(starts).toContain('10:00');
+      expect(starts).not.toContain('11:45');
+      // 14:00..20:00 fits 14:00, 15:45, 17:30 (19:15 closes before 20:00)
+      expect(starts).toContain('14:00');
+      expect(starts).toContain('15:45');
+      expect(starts).toContain('17:30');
+    });
+
+    it('excludes the rescheduled stylist original time slot while keeping another free stylist eligible at that time', async () => {
+      jest.spyOn(prisma.salon, 'findUnique').mockResolvedValue(mockSalon as any);
+      jest.spyOn(prisma.service, 'findMany').mockResolvedValue([mockService1] as any);
+      jest.spyOn(prisma.salonWorkingHours, 'findUnique').mockResolvedValue(mockSalonWorkingHours as any);
+      jest.spyOn(prisma.salonClosure, 'findMany').mockResolvedValue([]);
+      jest.spyOn(prisma.stylist, 'findMany').mockResolvedValue(mockStylists as any);
+      jest.spyOn(prisma.stylistAbsence, 'findMany').mockResolvedValue([]);
+      jest.spyOn(prisma.appointment, 'findMany').mockResolvedValue([]);
+      const excludedStart = DateTime.fromISO(`${testDateStr}T10:30:00`, { zone: 'Asia/Kolkata' }).toJSDate();
+      (prisma.appointment as any).findUnique = jest.fn().mockResolvedValue({
+        startAt: excludedStart,
+        appointmentDate: new Date(`${testDateStr}T00:00:00.000Z`),
+        stylistId: mockStylistId1,
+      });
+
+      const result = await service.getAvailableSlots(
+        mockSalonId,
+        mockService1.id,
+        testDateStr,
+        undefined,
+        'appt-resched-1',
+      );
+
+      const slot1030 = result.availableSlots.find((s) => s.startTime === '10:30');
+      expect(slot1030).toBeDefined();
+      expect(slot1030?.eligibleStaffIds).not.toContain(mockStylistId1);
+      expect(slot1030?.eligibleStaffIds).toContain(mockStylistId2);
+    });
   });
 });

@@ -87,19 +87,21 @@ export class BookingService {
 
   async getAvailability(
     slug: string,
-    serviceId: string,
+    serviceIdOrIds: string | string[],
     date: string,
     staffId?: string,
     minLeadTimeMinutes?: number,
+    excludeAppointmentId?: string,
+    candidateStepMinutes?: number,
   ) {
     const salon = await this.getSalonBySlug(slug);
     return this.availabilityService.getAvailableSlots(
       salon.id,
-      serviceId,
+      serviceIdOrIds,
       date,
       staffId,
-      undefined,
-      undefined,
+      excludeAppointmentId,
+      candidateStepMinutes,
       minLeadTimeMinutes,
     );
   }

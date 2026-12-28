@@ -110,32 +110,18 @@ export function NextActionBanner({
 
   return (
     <div
-      className={`rounded-xl border px-2.5 py-2 text-[11px] sm:px-3 ${
+      className={`rounded-xl border px-3 py-2.5 text-xs ${
         CONTAINER_TONES[clock.tone]
       } ${className}`}
     >
-      <div className="flex items-start justify-between gap-2">
-        <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-1.5">
-            {clock.urgent ? (
-              <AlertTriangle size={13} className="shrink-0 text-red-600 dark:text-red-400" />
-            ) : (
-              <Timer size={12} className="shrink-0" />
-            )}
-            <span className="truncate font-extrabold">
-              {clock.badgeLabel}
-              {!clock.helperHint ? ':' : ''}
-            </span>
-            {!clock.helperHint ? (
-              <span className="truncate font-medium opacity-90">{clock.titleLabel}</span>
-            ) : null}
-          </div>
-
-          {clock.helperHint ? (
-            <p className="mt-0.5 pl-[18px] text-[10.5px] font-medium leading-snug opacity-85">
-              {clock.titleLabel} • {clock.helperHint}
-            </p>
-          ) : null}
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex min-w-0 items-center gap-1.5">
+          {clock.urgent ? (
+            <AlertTriangle size={14} className="shrink-0 text-red-600 dark:text-red-400" />
+          ) : (
+            <Timer size={13} className="shrink-0 opacity-85" />
+          )}
+          <span className="font-extrabold">{clock.badgeLabel}</span>
         </div>
 
         <span
@@ -154,6 +140,11 @@ export function NextActionBanner({
             : clock.countdownText}
         </span>
       </div>
+
+      <p className="mt-1 text-[11px] font-medium leading-snug opacity-90">
+        {clock.titleLabel}
+        {clock.helperHint ? ` • ${clock.helperHint}` : ''}
+      </p>
 
       {hasControls ? (
         <div className="mt-2 flex flex-wrap items-center gap-1.5 border-t border-current/15 pt-1.5">

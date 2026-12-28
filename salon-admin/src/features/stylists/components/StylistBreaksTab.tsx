@@ -27,8 +27,8 @@ import {
   toMinutes,
 } from '@/features/stylists/utils/schedule-summary';
 import { Button } from '@/components/ui/Button';
-import { Card } from '@/components/ui/Card';
 import { Modal } from '@/components/ui/Modal';
+import { TimeSlotSelect } from '@/components/ui/TimeSlotSelect';
 
 interface StylistBreaksTabProps {
   stylistName: string;
@@ -60,6 +60,16 @@ const SHORT_DAYS: Record<DayOfWeek, string> = {
   SUNDAY: 'Sun',
 };
 
+const TWO_LETTER_DAYS: Record<DayOfWeek, string> = {
+  MONDAY: 'Mo',
+  TUESDAY: 'Tu',
+  WEDNESDAY: 'We',
+  THURSDAY: 'Th',
+  FRIDAY: 'Fr',
+  SATURDAY: 'Sa',
+  SUNDAY: 'Su',
+};
+
 const LETTER_DAYS: Record<DayOfWeek, string> = {
   MONDAY: 'M',
   TUESDAY: 'T',
@@ -71,14 +81,21 @@ const LETTER_DAYS: Record<DayOfWeek, string> = {
 };
 
 const QUICK_BREAK_PRESETS: Array<{
+  shortName: string;
   title: string;
   startTime: string;
   endTime: string;
 }> = [
-  { title: 'Lunch Break', startTime: '13:30', endTime: '14:30' },
-  { title: 'Afternoon Tea', startTime: '16:30', endTime: '17:00' },
-  { title: 'Evening Break', startTime: '18:00', endTime: '18:30' },
+  { shortName: 'Lunch', title: 'Lunch Break', startTime: '13:30', endTime: '14:30' },
+  { shortName: 'Tea', title: 'Afternoon Tea', startTime: '16:30', endTime: '17:00' },
+  { shortName: 'Evening', title: 'Evening Break', startTime: '18:00', endTime: '18:30' },
 ];
+
+function formatCompactRange(start: string, end: string): string {
+  const s = formatTimeCompact12h(start).replace(' AM', 'a').replace(' PM', 'p');
+  const e = formatTimeCompact12h(end).replace(' AM', 'a').replace(' PM', 'p');
+  return `${s}–${e}`;
+}
 
 export function StylistBreaksTab({
   stylistName,
@@ -196,213 +213,384 @@ export function StylistBreaksTab({
     setModalOpen(false);
   };
 
+  const coveredDaysCount = useMemo(
+    () => new Set(routineBreaks.flatMap((b) => b.days)).size,
+    [routineBreaks],
+  );
+  const totalWeeklyBreakMins = useMemo(
+    () =>
+      routineBreaks.reduce(
+        (acc, b) =>
+          acc +
+          Math.max(0, toMinutes(b.endTime) - toMinutes(b.startTime)) *
+            b.days.length,
+        0,
+      ),
+    [routineBreaks],
+  );
+
   return (
-    <div className="space-y-4">
-      <Card className="p-3 sm:p-5">
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex min-w-0 items-center gap-2">
-            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-amber-500/25 to-orange-500/15 text-amber-700 dark:text-amber-300 sm:h-8 sm:w-8 sm:rounded-xl">
-              <Coffee size={15} />
-            </span>
-            <div className="min-w-0">
-              <h2 className="truncate text-sm font-extrabold text-ink sm:text-base">
-                Scheduled Breaks ({routineBreaks.length})
-              </h2>
-              <p className="hidden text-[11px] text-ink-muted sm:block">
-                WhatsApp booking slots automatically skip these daily break times
-              </p>
+    <div className="space-y-3">
+      <div className="grid grid-cols-1 items-start gap-3.5 lg:grid-cols-[minmax(0,1fr)_310px]">
+        {/* Left / Main Panel: Scheduled Daily Breaks */}
+        <div className="overflow-hidden rounded-2xl border border-amber-500/25 bg-surface shadow-[0_6px_22px_-8px_rgba(245,158,11,0.16)]">
+          {/* Sleek Single-Line Header */}
+          <div className="flex items-center justify-between gap-2 border-b border-hairline/70 bg-gradient-to-r from-amber-500/[0.08] via-orange-500/[0.04] to-transparent px-3.5 py-2.5 sm:px-5 sm:py-3">
+            <div className="flex min-w-0 items-center gap-2">
+              <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-amber-500/15 text-amber-700 dark:text-amber-300">
+                <Coffee size={14} />
+              </span>
+              <div className="min-w-0">
+                <h2 className="truncate text-xs font-extrabold text-ink sm:text-sm">
+                  Daily Breaks ({routineBreaks.length})
+                </h2>
+                <p className="hidden text-[11px] font-medium text-ink-muted sm:block">
+                  WhatsApp booking slots automatically skip these break times
+                </p>
+              </div>
             </div>
-          </div>
 
-          <Button
-            size="sm"
-            onClick={() => openModalWithPreset()}
-            className="h-8 shrink-0"
-          >
-            <Plus size={14} /> Add Break
-          </Button>
-        </div>
-
-        {/* 1-Row Horizontal Scroll Quick Templates on Mobile, Wrap on Desktop */}
-        <div className="no-scrollbar mt-2.5 flex items-center gap-1.5 overflow-x-auto rounded-xl border border-hairline bg-canvas p-2 sm:flex-wrap">
-          <span className="inline-flex shrink-0 items-center gap-1 text-[10.5px] font-bold text-ink-muted">
-            <Sparkles size={11} className="text-brand" /> Quick:
-          </span>
-          {QUICK_BREAK_PRESETS.map((p) => (
             <button
-              key={p.title}
               type="button"
-              onClick={() => openModalWithPreset(p)}
-              className="shrink-0 rounded-lg border border-hairline bg-surface px-2.5 py-1 text-[11px] font-bold text-ink transition hover:border-amber-500/40 hover:bg-amber-500/10"
+              onClick={() => openModalWithPreset()}
+              className="inline-flex h-8 shrink-0 items-center gap-1 whitespace-nowrap rounded-lg bg-brand px-2.5 text-xs font-bold text-white shadow-2xs transition hover:opacity-95"
             >
-              + {p.title.replace(' Break', '')} ({formatTimeCompact12h(p.startTime)}–
-              {formatTimeCompact12h(p.endTime)})
+              <Plus size={13} strokeWidth={2.5} />
+              <span>Add Break</span>
             </button>
-          ))}
-        </div>
-
-        {/* Active Break Cards — Rich Multi-Color Depth & Visual Weekday Pills */}
-        {routineBreaks.length === 0 ? (
-          <div className="mt-3 rounded-2xl border border-dashed border-hairline bg-canvas px-4 py-10 text-center">
-            <Coffee size={22} className="mx-auto text-ink-muted" />
-            <p className="mt-2 text-xs font-bold text-ink">
-              No Daily Breaks Configured
-            </p>
-            <p className="mt-0.5 text-[11px] text-ink-muted">
-              Add a lunch or tea break above so clients don&apos;t book during rest hours.
-            </p>
           </div>
-        ) : (
-          <div className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-2">
-            {routineBreaks.map((brk) => {
-              const mins = Math.max(
-                0,
-                toMinutes(brk.endTime) - toMinutes(brk.startTime),
-              );
-              const isSalonInherited = Boolean(brk.salonBreakId);
-              const activeDaySet = new Set(brk.days);
 
-              return (
-                <div
-                  key={`${brk.id}-${brk.startTime}`}
-                  className={`flex flex-col justify-between gap-3 rounded-2xl border p-4 shadow-sm transition hover:shadow-md ${
-                    isSalonInherited
-                      ? 'border-indigo-500/35 bg-gradient-to-br from-indigo-500/[0.08] via-surface to-surface'
-                      : 'border-amber-500/35 bg-gradient-to-br from-amber-500/[0.09] via-surface to-surface'
-                  }`}
-                >
-                  {/* Top Row: Icon + Title/Source + Edit/Reset/Delete */}
-                  <div className="flex items-start justify-between gap-2.5">
-                    <div className="flex min-w-0 items-center gap-2.5">
-                      <span
-                        className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border ${
-                          isSalonInherited
-                            ? 'border-indigo-500/30 bg-indigo-500/15 text-indigo-700 dark:text-indigo-300'
-                            : 'border-amber-500/35 bg-amber-500/15 text-amber-700 dark:text-amber-300'
-                        }`}
-                      >
-                        <Coffee size={17} />
-                      </span>
-                      <div className="min-w-0">
-                        <h3 className="truncate text-sm font-extrabold text-ink">
-                          {brk.title}
-                        </h3>
-                        <span
-                          className={`mt-0.5 inline-block rounded-full px-2 py-0 text-[10px] font-bold leading-4 ${
-                            isSalonInherited
-                              ? 'bg-indigo-500/15 text-indigo-700 dark:text-indigo-300'
-                              : 'bg-amber-500/15 text-amber-800 dark:text-amber-300'
-                          }`}
-                        >
-                          {isSalonInherited
-                            ? brk.isCustomized
-                              ? 'Custom Override'
-                              : 'Salon Default Break'
-                            : 'Personal Break'}
+          <div className="space-y-3 p-3 sm:p-4">
+            {/* Mobile / Tablet Quick Add (Moved to Right Sidebar on Desktop lg+) */}
+            <div className="lg:hidden">
+              <div className="mb-1.5 flex items-center gap-1 text-[10.5px] font-bold uppercase tracking-wider text-ink-muted">
+                <Sparkles
+                  size={11}
+                  className="text-amber-600 dark:text-amber-400"
+                />
+                <span>Quick Add</span>
+              </div>
+              <div className="grid grid-cols-3 gap-1.5">
+                {QUICK_BREAK_PRESETS.map((p) => (
+                  <button
+                    key={p.title}
+                    type="button"
+                    onClick={() => openModalWithPreset(p)}
+                    className="flex flex-col items-start rounded-xl border border-hairline bg-canvas/70 px-2.5 py-2 text-left transition hover:border-amber-500/45 hover:bg-amber-500/[0.06]"
+                  >
+                    <span className="inline-flex items-center gap-1 text-[11px] font-extrabold text-ink">
+                      <Plus size={11} className="shrink-0 text-brand" />
+                      <span className="truncate">{p.shortName}</span>
+                    </span>
+                    <span className="mt-0.5 text-[10px] font-semibold tabular-nums text-ink-muted">
+                      {formatCompactRange(p.startTime, p.endTime)}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Break Cards List */}
+            {routineBreaks.length === 0 ? (
+              <div className="rounded-xl border border-dashed border-amber-500/30 bg-amber-500/[0.04] px-4 py-8 text-center">
+                <Coffee
+                  size={22}
+                  className="mx-auto text-amber-600/75 dark:text-amber-400/75"
+                />
+                <p className="mt-2 text-xs font-extrabold text-ink">
+                  No Daily Breaks Set
+                </p>
+                <p className="mt-0.5 text-[11px] font-medium text-ink-muted">
+                  Pick a quick template or click Add Break to block rest hours.
+                </p>
+              </div>
+            ) : (
+              <div className="space-y-2.5">
+                {routineBreaks.map((brk) => {
+                  const mins = Math.max(
+                    0,
+                    toMinutes(brk.endTime) - toMinutes(brk.startTime),
+                  );
+                  const isSalonInherited = Boolean(brk.salonBreakId);
+                  const activeDaySet = new Set(brk.days);
+
+                  return (
+                    <div
+                      key={`${brk.id}-${brk.startTime}`}
+                      className={`rounded-xl border p-3 transition sm:p-4 ${
+                        isSalonInherited
+                          ? 'border-indigo-500/30 bg-gradient-to-br from-indigo-500/[0.07] via-surface to-surface'
+                          : 'border-amber-500/30 bg-gradient-to-br from-amber-500/[0.07] via-surface to-surface'
+                      }`}
+                    >
+                      {/* Top Row: Title + Source Badge + Timing Pill (Desktop) + Actions */}
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex min-w-0 items-center gap-2.5">
+                          <span
+                            className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg sm:h-9 sm:w-9 ${
+                              isSalonInherited
+                                ? 'bg-indigo-500/15 text-indigo-700 dark:text-indigo-300'
+                                : 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                            }`}
+                          >
+                            <Coffee size={15} />
+                          </span>
+                          <div className="min-w-0">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <h3 className="truncate text-[13px] font-extrabold text-ink sm:text-sm">
+                                {brk.title}
+                              </h3>
+                              <span
+                                className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold leading-none ${
+                                  isSalonInherited
+                                    ? 'bg-indigo-500/12 text-indigo-700 dark:text-indigo-300'
+                                    : 'bg-amber-500/15 text-amber-800 dark:text-amber-300'
+                                }`}
+                              >
+                                {isSalonInherited
+                                  ? brk.isCustomized
+                                    ? 'Modified'
+                                    : 'Salon Default'
+                                  : 'Custom'}
+                              </span>
+                            </div>
+                            {/* Desktop subtle shift line */}
+                            <div className="mt-0.5 hidden items-center gap-2 text-xs font-bold tabular-nums text-ink-secondary sm:flex">
+                              <span className="inline-flex items-center gap-1 text-ink">
+                                <Clock
+                                  size={12}
+                                  className={
+                                    isSalonInherited
+                                      ? 'text-indigo-600 dark:text-indigo-400'
+                                      : 'text-amber-600 dark:text-amber-400'
+                                  }
+                                />
+                                {formatTimeCompact12h(brk.startTime)} –{' '}
+                                {formatTimeCompact12h(brk.endTime)}
+                              </span>
+                              <span className="rounded-md bg-canvas px-1.5 py-0.5 text-[10.5px] font-extrabold text-ink-muted">
+                                {mins}m
+                              </span>
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="flex shrink-0 items-center gap-1">
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => openEditBreak(brk)}
+                            title="Edit break timing"
+                            aria-label={`Edit ${brk.title}`}
+                            className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-hairline bg-surface text-ink-muted transition hover:border-mintborder hover:text-ink sm:h-8 sm:w-8"
+                          >
+                            <Pencil size={12} />
+                          </button>
+
+                          {brk.salonBreakId && brk.isCustomized ? (
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => void onResetBreak(brk.id)}
+                              title="Reset to salon break timing"
+                              aria-label={`Reset ${brk.title}`}
+                              className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-hairline bg-surface text-ink-muted transition hover:border-indigo-500/40 hover:text-indigo-600 sm:h-8 sm:w-8"
+                            >
+                              <RotateCcw size={12} />
+                            </button>
+                          ) : null}
+
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => void onDeleteBreak(brk.id)}
+                            title="Delete break"
+                            aria-label={`Delete ${brk.title}`}
+                            className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-hairline bg-surface text-ink-muted transition hover:border-red-500/40 hover:text-red-600 sm:h-8 sm:w-8"
+                          >
+                            <Trash2 size={12} />
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* Mobile Inline Time Window + Duration Pill */}
+                      <div className="mt-2.5 flex items-center justify-between gap-2 border-t border-hairline/60 pt-2 sm:hidden">
+                        <span className="inline-flex items-center gap-1.5 text-xs font-extrabold tabular-nums text-ink">
+                          <Clock
+                            size={12}
+                            className={
+                              isSalonInherited
+                                ? 'text-indigo-600 dark:text-indigo-400'
+                                : 'text-amber-600 dark:text-amber-400'
+                            }
+                          />
+                          {formatTimeCompact12h(brk.startTime)} –{' '}
+                          {formatTimeCompact12h(brk.endTime)}
+                        </span>
+                        <span className="rounded-md bg-canvas px-2 py-0.5 text-[10.5px] font-extrabold tabular-nums text-ink-secondary">
+                          {mins}m
                         </span>
                       </div>
+
+                      {/* Crisp Boxed 7-Day Repeat Strip */}
+                      <div className="mt-2 grid grid-cols-7 gap-1 sm:mt-3 sm:gap-1.5">
+                        {DAY_ORDER.map((day) => {
+                          const active = activeDaySet.has(day);
+                          return (
+                            <div
+                              key={day}
+                              title={`${SHORT_DAYS[day]}: ${
+                                active ? 'Break scheduled' : 'No break'
+                              }`}
+                              className={`flex h-6 items-center justify-center rounded-md border text-[10px] font-extrabold transition sm:h-7 sm:rounded-lg sm:text-[11px] ${
+                                active
+                                  ? isSalonInherited
+                                    ? 'border-indigo-500/45 bg-indigo-500/14 text-indigo-800 dark:text-indigo-200'
+                                    : 'border-amber-500/45 bg-amber-500/14 text-amber-900 dark:text-amber-200'
+                                  : 'border-hairline bg-canvas/80 text-ink-muted/70'
+                              }`}
+                            >
+                              <span className="sm:hidden">
+                                {LETTER_DAYS[day]}
+                              </span>
+                              <span className="hidden sm:inline">
+                                {SHORT_DAYS[day]}
+                              </span>
+                            </div>
+                          );
+                        })}
+                      </div>
                     </div>
+                  );
+                })}
+              </div>
+            )}
 
-                    <div className="flex shrink-0 items-center gap-1">
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() => openEditBreak(brk)}
-                        title="Edit break timing"
-                        className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-hairline bg-surface text-ink-muted transition hover:border-mintborder hover:text-ink"
-                      >
-                        <Pencil size={13} />
-                      </button>
-
-                      {brk.salonBreakId && brk.isCustomized ? (
-                        <button
-                          type="button"
-                          disabled={busy}
-                          onClick={() => void onResetBreak(brk.id)}
-                          title="Reset to salon break timing"
-                          className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-hairline bg-surface text-ink-muted transition hover:border-indigo-500/40 hover:text-indigo-600"
-                        >
-                          <RotateCcw size={13} />
-                        </button>
-                      ) : null}
-
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() => void onDeleteBreak(brk.id)}
-                        title="Delete break"
-                        className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-hairline bg-surface text-ink-muted transition hover:border-red-500/40 hover:text-red-600"
-                      >
-                        <Trash2 size={13} />
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* Middle: Highlighted Time Window Box */}
-                  <div className="flex items-center justify-between gap-2 rounded-xl border border-hairline/70 bg-canvas/80 px-3 py-2">
-                    <span className="inline-flex items-center gap-1.5 text-xs font-extrabold tabular-nums text-ink">
-                      <Clock size={13} className="text-sky-600 dark:text-sky-400" />
-                      {formatTimeCompact12h(brk.startTime)} –{' '}
-                      {formatTimeCompact12h(brk.endTime)}
-                    </span>
-                    <span className="rounded-lg bg-sky-500/12 px-2 py-0.5 text-[11px] font-bold tabular-nums text-sky-800 dark:text-sky-300">
-                      {mins} mins
-                    </span>
-                  </div>
-
-                  {/* Bottom: Visual 7-Day Repeat Pills */}
-                  <div className="grid grid-cols-7 gap-1">
-                    {DAY_ORDER.map((day) => {
-                      const active = activeDaySet.has(day);
-                      return (
-                        <div
-                          key={day}
-                          title={`${SHORT_DAYS[day]}: ${
-                            active ? 'Break scheduled' : 'No break'
-                          }`}
-                          className={`flex items-center justify-center rounded-lg border py-1 text-[10.5px] font-extrabold ${
-                            active
-                              ? isSalonInherited
-                                ? 'border-indigo-500/35 bg-indigo-500/15 text-indigo-800 dark:text-indigo-200'
-                                : 'border-amber-500/35 bg-amber-500/15 text-amber-900 dark:text-amber-200'
-                              : 'border-hairline/60 bg-canvas/60 text-ink-muted/60'
-                          }`}
-                        >
-                          {LETTER_DAYS[day]}
-                        </div>
-                      );
-                    })}
-                  </div>
+            {/* Mobile Inheritable Salon Breaks */}
+            {inheritableBreaks.length > 0 ? (
+              <div className="rounded-xl border border-indigo-500/25 bg-indigo-500/[0.06] p-3 lg:hidden">
+                <div className="mb-1.5 text-[11px] font-extrabold text-indigo-800 dark:text-indigo-200">
+                  Salon Default Breaks Not Added Yet:
                 </div>
-              );
-            })}
+                <div className="flex flex-wrap gap-1.5">
+                  {inheritableBreaks.map((sb) => (
+                    <button
+                      key={sb.id}
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void onInheritBreak(sb.id)}
+                      className="inline-flex items-center gap-1 rounded-lg border border-indigo-500/35 bg-surface px-2.5 py-1 text-[11px] font-bold text-indigo-700 transition hover:bg-indigo-500/15 dark:text-indigo-300"
+                    >
+                      <Plus size={11} />
+                      <span>
+                        {sb.title} ({formatCompactRange(sb.startTime, sb.endTime)})
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ) : null}
           </div>
-        )}
+        </div>
 
-        {/* Store Breaks Available to Copy */}
-        {inheritableBreaks.length > 0 ? (
-          <div className="mt-4 rounded-xl border border-indigo-500/25 bg-indigo-500/[0.06] p-3">
-            <div className="mb-1.5 text-[11px] font-extrabold text-indigo-800 dark:text-indigo-200">
-              Main Salon Breaks Not Yet Added for {stylistName}:
+        {/* Desktop Right Sidebar Rail: Quick Presets + Rest Summary */}
+        <div className="hidden lg:flex lg:flex-col lg:gap-3">
+          <div className="overflow-hidden rounded-2xl border border-indigo-500/25 bg-surface shadow-[0_6px_22px_-8px_rgba(99,102,241,0.14)]">
+            <div className="border-b border-hairline/70 bg-gradient-to-r from-indigo-500/[0.08] via-amber-500/[0.05] to-transparent px-4 py-3">
+              <div className="flex items-center gap-1.5 text-xs font-extrabold text-ink">
+                <Sparkles
+                  size={13}
+                  className="text-amber-600 dark:text-amber-400"
+                />
+                <span>Quick Add Presets</span>
+              </div>
+              <p className="mt-0.5 text-[11px] font-medium text-ink-muted">
+                1-click daily break templates
+              </p>
             </div>
-            <div className="flex flex-wrap gap-1.5">
-              {inheritableBreaks.map((sb) => (
-                <button
-                  key={sb.id}
-                  type="button"
-                  disabled={busy}
-                  onClick={() => void onInheritBreak(sb.id)}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-500/35 bg-surface px-2.5 py-1.5 text-[11px] font-bold text-indigo-700 transition hover:bg-indigo-500/15 dark:text-indigo-300"
-                >
-                  <Plus size={11} />
-                  Copy {sb.title} ({formatTimeCompact12h(sb.startTime)}–
-                  {formatTimeCompact12h(sb.endTime)})
-                </button>
-              ))}
+
+            <div className="space-y-1.5 p-3">
+              {QUICK_BREAK_PRESETS.map((p) => {
+                const presetMins = Math.max(
+                  0,
+                  toMinutes(p.endTime) - toMinutes(p.startTime),
+                );
+                return (
+                  <button
+                    key={p.title}
+                    type="button"
+                    onClick={() => openModalWithPreset(p)}
+                    className="flex w-full items-center justify-between gap-2 rounded-xl border border-hairline bg-canvas/65 px-3 py-2 text-left transition hover:border-amber-500/45 hover:bg-amber-500/[0.06]"
+                  >
+                    <div className="flex min-w-0 items-center gap-2">
+                      <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-brand/12 text-brand-text">
+                        <Plus size={12} strokeWidth={2.5} />
+                      </span>
+                      <span className="truncate text-xs font-extrabold text-ink">
+                        {p.title}
+                      </span>
+                    </div>
+                    <span className="shrink-0 text-[11px] font-bold tabular-nums text-ink-muted">
+                      {formatCompactRange(p.startTime, p.endTime)} · {presetMins}m
+                    </span>
+                  </button>
+                );
+              })}
             </div>
           </div>
-        ) : null}
-      </Card>
+
+          <div className="overflow-hidden rounded-2xl border border-hairline bg-surface p-3.5 shadow-sm">
+            <div className="text-[11px] font-extrabold uppercase tracking-wider text-ink-muted">
+              Break Coverage
+            </div>
+            <div className="mt-2 grid grid-cols-2 gap-2">
+              <div className="rounded-xl border border-hairline/75 bg-canvas/65 px-3 py-2">
+                <div className="text-[10px] font-bold uppercase text-ink-muted">
+                  Days Covered
+                </div>
+                <div className="mt-0.5 text-sm font-extrabold tabular-nums text-ink">
+                  {coveredDaysCount}/7 days
+                </div>
+              </div>
+              <div className="rounded-xl border border-hairline/75 bg-canvas/65 px-3 py-2">
+                <div className="text-[10px] font-bold uppercase text-ink-muted">
+                  Weekly Rest
+                </div>
+                <div className="mt-0.5 text-sm font-extrabold tabular-nums text-amber-700 dark:text-amber-300">
+                  {Math.round((totalWeeklyBreakMins / 60) * 10) / 10}h / wk
+                </div>
+              </div>
+            </div>
+
+            {inheritableBreaks.length > 0 ? (
+              <div className="mt-3 border-t border-hairline/70 pt-2.5">
+                <div className="mb-1.5 text-[11px] font-extrabold text-indigo-800 dark:text-indigo-200">
+                  Copy Salon Default Break
+                </div>
+                <div className="space-y-1.5">
+                  {inheritableBreaks.map((sb) => (
+                    <button
+                      key={sb.id}
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void onInheritBreak(sb.id)}
+                      className="flex w-full items-center justify-between gap-2 rounded-xl border border-indigo-500/35 bg-indigo-500/[0.06] px-2.5 py-1.5 text-left text-[11px] font-bold text-indigo-700 transition hover:bg-indigo-500/15 dark:text-indigo-300"
+                    >
+                      <span className="inline-flex items-center gap-1 truncate">
+                        <Plus size={11} className="shrink-0" />
+                        {sb.title}
+                      </span>
+                      <span className="shrink-0 tabular-nums">
+                        {formatCompactRange(sb.startTime, sb.endTime)}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ) : null}
+          </div>
+        </div>
+      </div>
 
       {/* Add / Edit Break Modal */}
       <Modal
@@ -414,9 +602,10 @@ export function StylistBreaksTab({
             : `Add Break · ${stylistName}`
         }
         subtitle="Select a 15-minute slot break window inside shift hours"
+        hideSubtitleOnMobile
         maxWidthClass="max-w-md"
       >
-        <form onSubmit={handleSubmit} className="space-y-4">
+        <form onSubmit={handleSubmit} className="space-y-3.5">
           <div>
             <label className="mb-1 block text-xs font-bold text-ink">
               Break Name *
@@ -427,7 +616,7 @@ export function StylistBreaksTab({
               onChange={(e) => setTitle(e.target.value)}
               placeholder="e.g. Lunch Break, Tea Break"
               maxLength={40}
-              className="h-10 w-full rounded-xl border border-hairline bg-canvas px-3 text-xs font-semibold text-ink outline-none focus:border-brand"
+              className="h-9 w-full rounded-xl border border-hairline bg-canvas px-3 text-xs font-semibold text-ink outline-none focus:border-brand sm:h-10"
             />
           </div>
 
@@ -436,33 +625,35 @@ export function StylistBreaksTab({
               <label className="mb-1 block text-xs font-bold text-ink">
                 Start Time
               </label>
-              <select
+              <TimeSlotSelect
+                label="Break start time"
                 value={startTime}
-                onChange={(e) => setStartTime(e.target.value)}
-                className="h-10 w-full rounded-xl border border-hairline bg-canvas px-2.5 text-xs font-semibold text-ink outline-none focus:border-brand"
-              >
-                {timeOptions.map((opt) => (
-                  <option key={opt.value} value={opt.value}>
-                    {opt.label}
-                  </option>
-                ))}
-              </select>
+                options={timeOptions}
+                onChange={(nextStart) => {
+                  setStartTime(nextStart);
+                  if (endTime <= nextStart) {
+                    const nextValidEnd = timeOptions.find(
+                      (o) => o.value > nextStart,
+                    );
+                    if (nextValidEnd) setEndTime(nextValidEnd.value);
+                  }
+                }}
+              />
             </div>
             <div>
               <label className="mb-1 block text-xs font-bold text-ink">
                 End Time
               </label>
-              <select
+              <TimeSlotSelect
+                label="Break end time"
                 value={endTime}
-                onChange={(e) => setEndTime(e.target.value)}
-                className="h-10 w-full rounded-xl border border-hairline bg-canvas px-2.5 text-xs font-semibold text-ink outline-none focus:border-brand"
-              >
-                {timeOptions.map((opt) => (
-                  <option key={opt.value} value={opt.value}>
-                    {opt.label}
-                  </option>
-                ))}
-              </select>
+                options={
+                  timeOptions.filter((o) => o.value > startTime).length > 0
+                    ? timeOptions.filter((o) => o.value > startTime)
+                    : timeOptions
+                }
+                onChange={setEndTime}
+              />
             </div>
           </div>
 
@@ -484,7 +675,8 @@ export function StylistBreaksTab({
                         : 'border-hairline bg-canvas text-ink-secondary'
                     }`}
                   >
-                    {SHORT_DAYS[day]}
+                    <span className="sm:hidden">{TWO_LETTER_DAYS[day]}</span>
+                    <span className="hidden sm:inline">{SHORT_DAYS[day]}</span>
                   </button>
                 );
               })}
