@@ -3,8 +3,13 @@ import {
   AppointmentStatus,
   BookingAction,
   hasBookingAction,
+  isTerminalAppointmentStatus,
   normalizeAppointmentStatus,
 } from '@/config/booking-enums';
+import {
+  sortBookingsForDesk,
+  type SortableBookingItem,
+} from '@/features/bookings/utils/booking-filters';
 
 export type DeskNextStatus =
   | AppointmentStatus.CONFIRMED
@@ -110,16 +115,85 @@ export function getCutoffBypassAction(
     };
   }
 
-  if (
-    status === AppointmentStatus.CONFIRMED &&
-    act === AppointmentActionType.CUTOFF_10M
-  ) {
-    return {
-      nextStatus: AppointmentStatus.ON_THE_WAY,
-      label: 'Mark On The Way',
-      reason: 'Salon staff confirmed client is on the way',
-    };
+  if (status === AppointmentStatus.CONFIRMED) {
+    if (act === AppointmentActionType.ARRIVAL_15M) {
+      return {
+        nextStatus: AppointmentStatus.ON_THE_WAY,
+        label: 'Skip Reminder',
+        reason: 'Salon staff confirmed arrival ahead of 15m reminder window',
+      };
+    }
+    if (act === AppointmentActionType.CUTOFF_10M) {
+      return {
+        nextStatus: AppointmentStatus.ON_THE_WAY,
+        label: 'Mark On The Way',
+        reason: 'Salon staff confirmed client is on the way',
+      };
+    }
   }
 
   return null;
+}
+
+/**
+ * Matches Desk Chair Queue status filter pills consistently for both
+ * Today queue items and Upcoming multi-day queue items.
+ */
+export function matchesDeskQueueStatusFilter(
+  rawStatus: string,
+  statusFilter: string,
+): boolean {
+  const status = normalizeAppointmentStatus(rawStatus);
+  switch (statusFilter) {
+    case 'ALL':
+      return true;
+    case 'IN_CHAIR':
+      return status === AppointmentStatus.SEATED_IN_CHAIR;
+    case 'CHECKED_IN':
+      return status === AppointmentStatus.CHECKED_IN;
+    case 'CONFIRMED':
+      return (
+        status === AppointmentStatus.BOOKED ||
+        status === AppointmentStatus.CONFIRMED ||
+        status === AppointmentStatus.ON_THE_WAY ||
+        status === AppointmentStatus.PENDING_ACCEPTANCE ||
+        status === AppointmentStatus.PENDING_RESCHEDULE
+      );
+    case 'COMPLETED':
+      return status === AppointmentStatus.COMPLETED;
+    case 'CANCELLED':
+      return (
+        status === AppointmentStatus.CANCELLED ||
+        status === AppointmentStatus.REJECTED
+      );
+    default:
+      return status === statusFilter;
+  }
+}
+
+export function filterDeskQueueItems<
+  T extends SortableBookingItem & { stylist?: { id: string } | null },
+>(
+  items: T[],
+  params: {
+    statusFilter: string;
+    stylistId?: string;
+    nowMs?: number;
+    excludePastOnUpcoming?: boolean;
+  },
+): T[] {
+  const { statusFilter, stylistId = '', nowMs = Date.now() } = params;
+  const filtered = items.filter((item) => {
+    if (stylistId && item.stylist?.id !== stylistId) return false;
+    if (!matchesDeskQueueStatusFilter(item.status, statusFilter)) return false;
+    if (
+      params.excludePastOnUpcoming &&
+      statusFilter === 'ALL' &&
+      isTerminalAppointmentStatus(item.status)
+    ) {
+      return false;
+    }
+    return true;
+  });
+  return sortBookingsForDesk(filtered, nowMs);
 }

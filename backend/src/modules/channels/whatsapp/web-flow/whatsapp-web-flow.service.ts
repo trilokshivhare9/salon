@@ -223,20 +223,22 @@ export class WhatsAppWebFlowService {
       };
     }
 
-    const categoriesMap = new Map<string, { id: string; name: string }>();
+    const categoriesMap = new Map<string, { id: string; name: string; icon?: string | null }>();
     for (const cat of salon.serviceCategories || []) {
-      categoriesMap.set(cat.id, { id: cat.id, name: cat.name });
+      categoriesMap.set(cat.id, { id: cat.id, name: cat.name, icon: cat.icon || null });
     }
 
     const formattedServices = (salon.services || []).map((svc: any) => {
       const catId = svc.categoryId || null;
+      const catEntry = catId ? categoriesMap.get(catId) : null;
       const catName =
-        (catId && categoriesMap.get(catId)?.name) ||
+        catEntry?.name ||
         svc.serviceCategory?.name ||
         svc.category ||
         'General';
+      const catIcon = catEntry?.icon || svc.serviceCategory?.icon || null;
       if (catId && !categoriesMap.has(catId)) {
-        categoriesMap.set(catId, { id: catId, name: catName });
+        categoriesMap.set(catId, { id: catId, name: catName, icon: catIcon });
       }
       return {
         id: svc.id,
@@ -246,6 +248,7 @@ export class WhatsAppWebFlowService {
         durationMinutes: Number(svc.durationMinutes) || 30,
         category: catName,
         categoryId: catId,
+        categoryIcon: catIcon,
         targetGender: (svc.targetGender || ServiceGender.UNISEX) as ServiceGender,
       };
     });

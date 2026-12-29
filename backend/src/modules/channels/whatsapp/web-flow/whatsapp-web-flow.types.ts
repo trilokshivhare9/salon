@@ -79,6 +79,7 @@ export interface WhatsAppWebFlowSessionResponse {
     categories: Array<{
       id: string;
       name: string;
+      icon?: string | null;
       description?: string | null;
     }>;
     services: Array<{
@@ -88,6 +89,7 @@ export interface WhatsAppWebFlowSessionResponse {
       price: number;
       durationMinutes: number;
       category: string;
+      categoryIcon?: string | null;
       categoryId: string | null;
       targetGender: ServiceGender;
     }>;

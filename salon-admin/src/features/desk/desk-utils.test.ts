@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { getQueueActionsForStatus } from '@/features/desk/utils/appointment-actions';
+import {
+  filterDeskQueueItems,
+  getQueueActionsForStatus,
+} from '@/features/desk/utils/appointment-actions';
 import {
   computeSetupReadiness,
   computeStylistFloor,
@@ -103,5 +106,103 @@ describe('desk queue actions and floor metrics', () => {
         startTime: '14:30',
       }).success,
     ).toBe(false);
+  });
+
+  it('filters Desk queue items across status pills, Upcoming exclusion, and stylist filter', () => {
+    const nowMs = new Date('2026-12-30T09:00:00Z').getTime();
+    const sample = [
+      {
+        id: 'a-booked',
+        status: 'BOOKED',
+        startAt: '2026-12-30T10:30:00Z',
+        stylist: { id: 'st-1', name: 'Aarav' },
+      },
+      {
+        id: 'a-confirmed',
+        status: 'CONFIRMED',
+        startAt: '2026-12-31T11:00:00Z',
+        stylist: { id: 'st-2', name: 'Rohan' },
+      },
+      {
+        id: 'a-pending',
+        status: 'PENDING_ACCEPTANCE',
+        startAt: '2026-12-30T09:10:00Z',
+        stylist: { id: 'st-1', name: 'Aarav' },
+      },
+      {
+        id: 'a-checked-in',
+        status: 'CHECKED_IN',
+        startAt: '2026-12-30T09:30:00Z',
+        stylist: { id: 'st-1', name: 'Aarav' },
+      },
+      {
+        id: 'a-in-chair',
+        status: 'SEATED_IN_CHAIR',
+        startAt: '2026-12-30T09:15:00Z',
+        stylist: { id: 'st-2', name: 'Rohan' },
+      },
+      {
+        id: 'a-done',
+        status: 'COMPLETED',
+        startAt: '2026-12-30T08:00:00Z',
+        stylist: { id: 'st-1', name: 'Aarav' },
+      },
+      {
+        id: 'a-rejected',
+        status: 'REJECTED',
+        startAt: '2026-12-30T08:30:00Z',
+        stylist: { id: 'st-2', name: 'Rohan' },
+      },
+    ];
+
+    expect(
+      filterDeskQueueItems(sample, {
+        statusFilter: 'ALL',
+        nowMs,
+        excludePastOnUpcoming: true,
+      }).map((x) => x.id),
+    ).not.toContain('a-done');
+
+    expect(
+      filterDeskQueueItems(sample, {
+        statusFilter: 'ALL',
+        nowMs,
+        excludePastOnUpcoming: true,
+      }).map((x) => x.id),
+    ).not.toContain('a-rejected');
+
+    expect(
+      filterDeskQueueItems(sample, { statusFilter: 'IN_CHAIR', nowMs }).map(
+        (x) => x.id,
+      ),
+    ).toEqual(['a-in-chair']);
+
+    expect(
+      filterDeskQueueItems(sample, { statusFilter: 'CHECKED_IN', nowMs }).map(
+        (x) => x.id,
+      ),
+    ).toEqual(['a-checked-in']);
+
+    expect(
+      filterDeskQueueItems(sample, {
+        statusFilter: 'CONFIRMED',
+        stylistId: 'st-1',
+        nowMs,
+      })
+        .map((x) => x.id)
+        .sort(),
+    ).toEqual(['a-booked', 'a-pending']);
+
+    expect(
+      filterDeskQueueItems(sample, { statusFilter: 'COMPLETED', nowMs }).map(
+        (x) => x.id,
+      ),
+    ).toEqual(['a-done']);
+
+    expect(
+      filterDeskQueueItems(sample, { statusFilter: 'CANCELLED', nowMs }).map(
+        (x) => x.id,
+      ),
+    ).toEqual(['a-rejected']);
   });
 });

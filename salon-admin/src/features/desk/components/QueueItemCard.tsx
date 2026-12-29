@@ -1,8 +1,11 @@
 import { useEffect, useState } from 'react';
 import {
   ArrowUpRight,
+  BellOff,
+  CalendarDays,
   Check,
   CheckCircle2,
+  Loader2,
   Phone,
   Plus,
   Scissors,
@@ -12,8 +15,8 @@ import {
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import {
+  AppointmentActionType,
   AppointmentStatus,
-  formatBookingSourceLabel,
   formatCancellationReason,
   isTerminalAppointmentStatus,
   normalizeAppointmentStatus,
@@ -24,9 +27,11 @@ import {
   getQueueActionsForStatus,
   type DeskNextStatus,
 } from '@/features/desk/utils/appointment-actions';
-import { resolveNextActionClock } from '@/features/bookings/utils/booking-filters';
+import {
+  getBookingDateBadgeMeta,
+  resolveNextActionClock,
+} from '@/features/bookings/utils/booking-filters';
 import { formatTime12h } from '@/lib/utils/date-time';
-import { Button } from '@/components/ui/Button';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { NextActionBanner } from '@/features/bookings/components/NextActionBanner';
 
@@ -70,8 +75,17 @@ export function QueueItemCard({
   const clock = resolveNextActionClock(item, nowMs);
   const cutoffBypass = getCutoffBypassAction(status, clock.actionType);
   const isTerminal = isTerminalAppointmentStatus(status);
+  const isCompleted = status === AppointmentStatus.COMPLETED;
+  const isClosed =
+    status === AppointmentStatus.CANCELLED || status === AppointmentStatus.REJECTED;
+  const isSeated = status === AppointmentStatus.SEATED_IN_CHAIR;
   const isPendingQuick = status === AppointmentStatus.PENDING_ACCEPTANCE;
   const isReschedule = status === AppointmentStatus.PENDING_RESCHEDULE;
+  const dateBadge = getBookingDateBadgeMeta(item.startAt);
+  const isSkipReminderAction =
+    cutoffBypass?.label === 'Skip Reminder' ||
+    clock.actionType === AppointmentActionType.REMINDER_2H ||
+    clock.actionType === AppointmentActionType.ARRIVAL_15M;
 
   useEffect(() => {
     if (!clock.targetMs || isTerminal) return;
@@ -79,24 +93,41 @@ export function QueueItemCard({
     return () => clearInterval(id);
   }, [clock.targetMs, isTerminal]);
 
-  const serviceLabel =
-    item.services.map((s) => s.name).join(' + ') || 'Salon Service';
-  const sourceLabel = formatBookingSourceLabel(item.source);
+  const primaryServiceName = item.services[0]?.name || 'Salon Service';
+  const extraServiceCount = Math.max(0, item.services.length - 1);
   const detailPath = salonSlug ? `/admin/${salonSlug}/bookings/${item.id}` : null;
 
   const leftBorder = clock.urgent
-    ? 'border-l-red-600'
-    : ACCENT_BY_STATUS[status] || 'border-l-brand';
+    ? 'border-l-rose-600'
+    : isSeated
+      ? 'border-l-violet-600'
+      : isPendingQuick || isReschedule
+        ? 'border-l-amber-500'
+        : !isTerminal && dateBadge?.isToday
+          ? 'border-l-emerald-500'
+          : !isTerminal && dateBadge
+            ? 'border-l-amber-500'
+            : ACCENT_BY_STATUS[status] || 'border-l-brand';
 
   const cardSurfaceClass = clock.urgent
-    ? 'border-red-500/45 bg-gradient-to-r from-red-500/[0.05] via-surface to-surface'
-    : isPendingQuick || isReschedule
-      ? 'border-amber-500/45 bg-gradient-to-r from-amber-500/[0.04] via-surface to-surface'
-      : status === AppointmentStatus.SEATED_IN_CHAIR
-        ? 'border-violet-500/35 bg-gradient-to-r from-violet-500/[0.04] via-surface to-surface'
-        : 'border-hairline bg-surface hover:border-mintborder';
+    ? 'border-rose-500/60 bg-gradient-to-br from-rose-500/[0.07] via-surface to-surface ring-1 ring-rose-500/20 shadow-[0_3px_14px_-4px_rgba(244,63,94,0.24)] hover:border-rose-500'
+    : isSeated
+      ? 'border-violet-500/45 bg-gradient-to-br from-violet-500/[0.07] via-surface to-surface ring-1 ring-violet-500/20 shadow-[0_3px_14px_-4px_rgba(139,92,246,0.22)]'
+      : isPendingQuick || isReschedule
+        ? 'border-amber-400/60 bg-gradient-to-br from-amber-500/[0.08] via-surface to-surface ring-1 ring-amber-400/25 shadow-[0_3px_14px_-4px_rgba(245,158,11,0.24)] hover:border-amber-500'
+        : isCompleted
+          ? 'border-emerald-500/35 bg-gradient-to-br from-emerald-500/[0.05] via-surface to-surface shadow-xs hover:border-emerald-500/55'
+          : isClosed
+            ? 'border-rose-400/40 bg-gradient-to-br from-rose-500/[0.05] via-surface to-surface shadow-xs hover:border-rose-400/60'
+            : !isTerminal && dateBadge?.isToday
+              ? 'border-emerald-500/50 bg-gradient-to-br from-emerald-500/[0.07] via-surface to-surface ring-1 ring-emerald-500/20 shadow-[0_3px_14px_-4px_rgba(16,150,72,0.22)] hover:border-emerald-500/80'
+              : !isTerminal && dateBadge
+                ? 'border-amber-400/60 bg-gradient-to-br from-amber-500/[0.08] via-surface to-emerald-500/[0.02] ring-1 ring-amber-400/20 shadow-[0_3px_14px_-4px_rgba(245,158,11,0.24)] hover:border-amber-500'
+                : 'border-hairline bg-surface hover:border-mintborder';
 
   const hasFooterActions =
+    isCompleted ||
+    isClosed ||
     (isPendingQuick && onAcceptQuick && onDeclineQuick) ||
     actions.primaryAction ||
     cutoffBypass ||
@@ -106,9 +137,10 @@ export function QueueItemCard({
 
   return (
     <div
-      className={`min-w-0 overflow-hidden rounded-2xl border border-l-4 p-3 shadow-xs transition sm:p-3.5 ${leftBorder} ${cardSurfaceClass}`}
+      className={`flex h-full min-w-0 flex-col justify-between overflow-hidden rounded-2xl border border-l-4 p-3 shadow-xs transition sm:p-3.5 ${leftBorder} ${cardSurfaceClass}`}
     >
-      {/* Top Meta Row: Time pill · #Code · Source | Status Badge */}
+      <div>
+      {/* Top Meta Row: Time · Semantic Date Pill | Status Badge */}
       <div className="flex items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-1.5">
           {clock.urgent || isPendingQuick ? (
@@ -125,15 +157,21 @@ export function QueueItemCard({
               />
             </span>
           ) : null}
-          <span className="shrink-0 rounded-lg border border-mintborder bg-tint px-2 py-0.5 text-[11px] font-extrabold tabular-nums text-brand-text">
+          <span className="shrink-0 rounded-lg border border-hairline bg-canvas px-2 py-0.5 text-[11px] font-extrabold tabular-nums text-ink">
             {formatTime12h(item.startAt)}
           </span>
-          <span className="truncate font-mono text-[10.5px] font-semibold text-ink-muted">
-            #{item.appointmentNumber}
-          </span>
-          <span className="hidden rounded-md bg-canvas px-1.5 py-0.5 text-[10px] font-semibold text-ink-muted sm:inline-block">
-            {sourceLabel}
-          </span>
+          {dateBadge ? (
+            <span
+              className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border px-2 py-0.5 text-[11px] font-extrabold ${dateBadge.badgeClass}`}
+            >
+              {dateBadge.isToday ? (
+                <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" aria-hidden="true" />
+              ) : (
+                <CalendarDays size={11} className="shrink-0" aria-hidden="true" />
+              )}
+              {dateBadge.label}
+            </span>
+          ) : null}
         </div>
 
         <StatusBadge status={item.status} className="shrink-0" />
@@ -160,18 +198,25 @@ export function QueueItemCard({
           </span>
         </div>
 
-        <div className="mt-1 flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5 text-xs text-ink-secondary">
+        <div className="mt-1 space-y-0.5 text-xs text-ink-secondary">
           <div className="flex min-w-0 items-center gap-1.5 font-medium">
             <Scissors size={12} className="shrink-0 text-brand" />
-            <span className="truncate">{serviceLabel}</span>
-            <span className="shrink-0 text-[11px] text-ink-muted">
+            <span className="min-w-0 truncate text-ink">{primaryServiceName}</span>
+            {extraServiceCount > 0 ? (
+              <span className="shrink-0 whitespace-nowrap rounded-md border border-mintborder bg-tint px-1.5 py-0 text-[10px] font-extrabold leading-4 text-brand-text">
+                +{extraServiceCount} more
+              </span>
+            ) : null}
+            <span className="shrink-0 whitespace-nowrap text-[11px] font-medium text-ink-muted">
               · {item.totalDurationMinutes || 30}m
             </span>
           </div>
-          <span className="inline-flex shrink-0 items-center gap-1 text-[11px] font-semibold text-ink-muted">
-            <User size={11} className="text-ink-muted" />
-            <span className="text-ink-secondary">{item.stylist?.name || 'Assigned'}</span>
-          </span>
+          <div className="flex items-center gap-1 text-[11px] font-semibold text-ink-muted">
+            <User size={11} className="shrink-0 text-ink-muted" />
+            <span className="truncate text-ink-secondary">
+              {item.stylist?.name || 'Assigned'}
+            </span>
+          </div>
         </div>
       </div>
 
@@ -186,50 +231,61 @@ export function QueueItemCard({
           {formatCancellationReason(item.cancellationReason)}
         </p>
       ) : null}
+      </div>
 
       {/* Single Clean Footer Action Strip */}
       {hasFooterActions ? (
-        <div className="mt-2.5 flex items-center gap-1.5 border-t border-hairline/70 pt-2">
-          <div className="flex min-w-0 flex-1 items-center gap-1.5">
+        <div className="mt-2 flex flex-wrap items-center justify-between gap-1.5 border-t border-hairline/70 pt-2">
+          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
             {isPendingQuick && onAcceptQuick && onDeclineQuick ? (
               <>
-                <Button
-                  size="sm"
-                  loading={busy}
+                <button
+                  type="button"
+                  disabled={busy}
                   onClick={() => onAcceptQuick(item.id)}
-                  className="h-8 flex-1 px-2.5 text-xs sm:flex-none"
+                  className="inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-lg bg-brand px-2.5 text-[11px] font-bold text-white shadow-2xs transition hover:bg-brand-hover disabled:cursor-not-allowed disabled:opacity-55 sm:h-8 sm:rounded-xl sm:px-3 sm:text-xs"
                 >
-                  <Check size={13} /> Accept
-                </Button>
-                <Button
-                  size="sm"
-                  variant="secondary"
+                  {busy ? <Loader2 size={11} className="animate-spin" /> : <Check size={11} />}
+                  Accept
+                </button>
+                <button
+                  type="button"
                   disabled={busy}
                   onClick={() => onDeclineQuick(item.id, 'Salon chair busy')}
-                  className="h-8 shrink-0 border-red-500/30 px-2.5 text-xs text-red-600 hover:bg-red-500/10 dark:text-red-400"
+                  className="inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border border-rose-500/35 bg-rose-500/10 px-2.5 text-[11px] font-bold text-rose-600 transition hover:bg-rose-500/20 disabled:cursor-not-allowed disabled:opacity-55 dark:text-rose-400 sm:h-8 sm:rounded-xl sm:px-3 sm:text-xs"
                 >
-                  <X size={13} /> Decline
-                </Button>
+                  <X size={11} /> Decline
+                </button>
               </>
+            ) : isCompleted ? (
+              <span className="inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-lg border border-emerald-500/30 bg-tint px-2.5 text-[11px] font-bold text-brand-text sm:h-8 sm:rounded-xl sm:text-xs">
+                <CheckCircle2 size={12} className="shrink-0" />
+                Visit Done
+              </span>
+            ) : isClosed ? (
+              <span className="inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-lg border border-rose-500/30 bg-rose-500/10 px-2.5 text-[11px] font-bold text-rose-600 dark:text-rose-400 sm:h-8 sm:rounded-xl sm:text-xs">
+                <XCircle size={12} className="shrink-0" />
+                {status === AppointmentStatus.REJECTED ? 'Declined' : 'Cancelled'}
+              </span>
             ) : (
               <>
                 {actions.primaryAction ? (
-                  <Button
-                    size="sm"
-                    loading={busy}
+                  <button
+                    type="button"
+                    disabled={busy}
                     onClick={() =>
                       onAdvanceStatus(item.id, actions.primaryAction!.nextStatus)
                     }
-                    className="h-8 flex-1 whitespace-nowrap px-2.5 text-xs sm:flex-none"
+                    className="inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-lg bg-brand px-2.5 text-[11px] font-bold text-white shadow-2xs transition hover:bg-brand-hover disabled:cursor-not-allowed disabled:opacity-55 sm:h-8 sm:rounded-xl sm:px-3 sm:text-xs"
                   >
+                    {busy ? <Loader2 size={11} className="animate-spin" /> : null}
                     {actions.primaryAction.label}
-                  </Button>
+                  </button>
                 ) : null}
 
                 {cutoffBypass ? (
-                  <Button
-                    size="sm"
-                    variant="secondary"
+                  <button
+                    type="button"
                     disabled={busy}
                     onClick={() =>
                       onAdvanceStatus(
@@ -238,47 +294,59 @@ export function QueueItemCard({
                         cutoffBypass.reason,
                       )
                     }
-                    className="h-8 shrink-0 whitespace-nowrap border-amber-500/35 bg-amber-500/10 px-2.5 text-[11px] font-bold text-amber-800 hover:bg-amber-500/20 dark:text-amber-300"
+                    title={
+                      isSkipReminderAction
+                        ? 'Skip reminder & mark ready for visit'
+                        : 'Confirm slot directly'
+                    }
+                    className={`inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border px-2.5 text-[11px] font-bold shadow-2xs transition disabled:cursor-not-allowed disabled:opacity-55 sm:h-8 sm:gap-1.5 sm:rounded-xl sm:px-3 sm:text-xs ${
+                      isSkipReminderAction
+                        ? 'border-sky-500/45 bg-sky-500/14 text-sky-800 hover:bg-sky-500/22 dark:border-sky-400/40 dark:bg-sky-500/18 dark:text-sky-200'
+                        : 'border-amber-500/50 bg-amber-500/16 text-amber-900 hover:bg-amber-500/24 dark:border-amber-400/45 dark:bg-amber-500/18 dark:text-amber-200'
+                    }`}
                   >
-                    <CheckCircle2 size={12} />
+                    {isSkipReminderAction ? (
+                      <BellOff size={11} className="shrink-0 sm:h-3 sm:w-3" />
+                    ) : (
+                      <CheckCircle2 size={11} className="shrink-0 sm:h-3 sm:w-3" />
+                    )}
                     {cutoffBypass.label}
-                  </Button>
+                  </button>
                 ) : actions.secondarySeatAction ? (
-                  <Button
-                    size="sm"
-                    variant="secondary"
+                  <button
+                    type="button"
                     disabled={busy}
                     onClick={() =>
                       onAdvanceStatus(item.id, actions.secondarySeatAction!.nextStatus)
                     }
-                    className="h-8 shrink-0 whitespace-nowrap px-2.5 text-xs"
+                    className="inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border border-hairline bg-surface px-2.5 text-[11px] font-bold text-ink transition hover:border-mintborder hover:text-brand-text disabled:cursor-not-allowed disabled:opacity-55 sm:h-8 sm:rounded-xl sm:px-3 sm:text-xs"
                   >
                     {actions.secondarySeatAction.label}
-                  </Button>
+                  </button>
                 ) : isReschedule && detailPath ? (
                   <Link
                     to={detailPath}
                     state={{ booking: item }}
-                    className="inline-flex h-8 items-center gap-1 whitespace-nowrap rounded-xl border border-amber-500/35 bg-amber-500/10 px-2.5 text-xs font-bold text-amber-800 transition hover:bg-amber-500/20 dark:text-amber-300"
+                    className="inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-lg border border-amber-500/35 bg-amber-500/10 px-2.5 text-[11px] font-bold text-amber-800 transition hover:bg-amber-500/20 dark:text-amber-300 sm:h-8 sm:rounded-xl sm:text-xs"
                   >
-                    View Slot <ArrowUpRight size={13} />
+                    View Slot <ArrowUpRight size={12} />
                   </Link>
                 ) : null}
               </>
             )}
           </div>
 
-          {/* Utility Icon Buttons on Right: Call · Add Service · Cancel */}
-          <div className="flex shrink-0 items-center gap-1">
+          {/* Utility Icon Buttons on Right: Call · Add Service · Cancel / Details */}
+          <div className="flex shrink-0 items-center gap-1.5">
             {item.customer?.phone ? (
               <a
                 href={`tel:${item.customer.phone}`}
                 title={`Call ${item.customer.phone}`}
                 aria-label={`Call ${item.customer.name || 'client'}`}
-                className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-hairline bg-canvas text-ink-secondary transition hover:border-mintborder hover:bg-tint hover:text-brand-text sm:w-auto sm:gap-1 sm:px-2.5"
+                className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-hairline bg-canvas text-ink-secondary transition hover:border-mintborder hover:bg-tint hover:text-brand-text sm:h-8 sm:w-8 sm:rounded-xl 2xl:w-auto 2xl:gap-1 2xl:px-2.5"
               >
-                <Phone size={13} className="text-brand" />
-                <span className="hidden text-[11px] font-bold sm:inline">Call</span>
+                <Phone size={12} className="text-brand" />
+                <span className="hidden text-[11px] font-bold 2xl:inline">Call</span>
               </a>
             ) : null}
 
@@ -289,10 +357,10 @@ export function QueueItemCard({
                 onClick={() => onOpenAddons(item)}
                 title="Add service to this visit"
                 aria-label="Add service"
-                className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-hairline bg-surface text-ink-secondary transition hover:border-mintborder hover:text-ink disabled:opacity-50 sm:w-auto sm:gap-1 sm:px-2.5"
+                className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-hairline bg-surface text-ink-secondary transition hover:border-mintborder hover:text-ink disabled:opacity-50 sm:h-8 sm:w-8 sm:rounded-xl 2xl:w-auto 2xl:gap-1 2xl:px-2.5"
               >
-                <Plus size={14} />
-                <span className="hidden text-[11px] font-bold sm:inline">Service</span>
+                <Plus size={13} />
+                <span className="hidden text-[11px] font-bold 2xl:inline">Service</span>
               </button>
             ) : null}
 
@@ -303,11 +371,19 @@ export function QueueItemCard({
                 onClick={() => onOpenCancel(item)}
                 title="Cancel booking"
                 aria-label="Cancel booking"
-                className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-transparent text-red-600 transition hover:bg-red-500/10 disabled:opacity-50 dark:text-red-400 sm:w-auto sm:gap-1 sm:px-2"
+                className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-rose-500/30 bg-rose-500/[0.06] text-rose-600 transition hover:border-rose-500/50 hover:bg-rose-500/15 disabled:opacity-50 dark:text-rose-400 sm:h-8 sm:w-8 sm:rounded-xl 2xl:w-auto 2xl:gap-1 2xl:px-2"
               >
-                <XCircle size={14} />
-                <span className="hidden text-[11px] font-bold sm:inline">Cancel</span>
+                <XCircle size={13} />
+                <span className="hidden text-[11px] font-bold 2xl:inline">Cancel</span>
               </button>
+            ) : isTerminal && detailPath ? (
+              <Link
+                to={detailPath}
+                state={{ booking: item }}
+                className="inline-flex h-7 items-center gap-0.5 whitespace-nowrap rounded-lg border border-hairline bg-canvas px-2.5 text-[11px] font-bold text-ink-secondary transition hover:border-mintborder hover:bg-tint hover:text-brand-text sm:h-8 sm:rounded-xl sm:text-xs"
+              >
+                Details →
+              </Link>
             ) : null}
           </div>
         </div>

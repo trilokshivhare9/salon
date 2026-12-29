@@ -1,5 +1,5 @@
 import React from 'react';
-import { ArrowRight, ChevronDown, ChevronUp } from 'lucide-react';
+import { ArrowRight, ChevronDown, ChevronUp, Zap } from 'lucide-react';
 import styles from '../styles/booking-flow.module.css';
 import { formatDuration, formatPrice, formatTime12h } from '../utils/booking-helpers';
 
@@ -11,6 +11,7 @@ export function StickyFooterBar({
   onRemoveService,
   onProceedToStep2,
   selectedStartTime,
+  isQuickSlotSelected = false,
   isSubmitting,
   onConfirmBooking,
 }) {
@@ -49,18 +50,18 @@ export function StickyFooterBar({
           >
             <div className={styles.footerMainText}>
               {count === 0 ? (
-                'Add services to book'
+                'Select services above'
               ) : (
                 <>
-                  {count} Service{count > 1 ? 's' : ''} • {formatPrice(totalPrice)}
-                  {cartOpen ? <ChevronDown size={15} /> : <ChevronUp size={15} />}
+                  {count} Selected • {formatPrice(totalPrice)}
+                  {cartOpen ? <ChevronDown size={14} /> : <ChevronUp size={14} />}
                 </>
               )}
             </div>
             <div className={styles.footerSubText}>
               {count > 0
-                ? `${formatDuration(totalDuration)} • Pay at salon after visit`
-                : 'Pay at salon after visit'}
+                ? `${formatDuration(totalDuration)} total • Pay at salon`
+                : 'No online payment needed'}
             </div>
           </button>
 
@@ -70,7 +71,7 @@ export function StickyFooterBar({
             disabled={count === 0}
             onClick={onProceedToStep2}
           >
-            Pick Slot <ArrowRight size={16} />
+            Pick Slot <ArrowRight size={15} />
           </button>
         </div>
       </footer>
@@ -80,26 +81,40 @@ export function StickyFooterBar({
   return (
     <footer className={styles.stickyFooter}>
       <div className={styles.footerRow}>
-        <div>
+        <div style={{ minWidth: 0 }}>
           <div className={styles.footerMainText}>
             {formatPrice(totalPrice)} • {formatDuration(totalDuration)}
           </div>
           <div className={styles.footerSubText}>
-            {selectedStartTime
-              ? `Slot: ${formatTime12h(selectedStartTime)} • Pay at salon`
-              : 'Pick a time slot above'}
+            {selectedStartTime ? (
+              isQuickSlotSelected ? (
+                <span className={styles.footerQuickText}>
+                  <Zap size={10.5} /> {formatTime12h(selectedStartTime)} • Quick (~5m reply)
+                </span>
+              ) : (
+                `Slot: ${formatTime12h(selectedStartTime)} • Pay at salon`
+              )
+            ) : (
+              'Tap a time slot above'
+            )}
           </div>
         </div>
 
         <button
           type="button"
-          className={styles.primaryCtaBtn}
+          className={`${styles.primaryCtaBtn} ${
+            selectedStartTime && isQuickSlotSelected ? styles.quickCtaBtn : ''
+          }`}
           disabled={!selectedStartTime || isSubmitting}
           onClick={onConfirmBooking}
         >
-          {isSubmitting ? 'Confirming…' : (
+          {isSubmitting ? 'Booking…' : isQuickSlotSelected ? (
             <>
-              Confirm Booking <ArrowRight size={16} />
+              Quick Book <ArrowRight size={15} />
+            </>
+          ) : (
+            <>
+              Confirm Booking <ArrowRight size={15} />
             </>
           )}
         </button>

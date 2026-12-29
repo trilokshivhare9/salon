@@ -124,13 +124,25 @@ export function BookingsPage() {
     upcomingSummary.totalActive,
   ]);
 
+  // Upcoming shows strictly future appointments (after Today) so Today visits never repeat here
+  const scopePoolBookings = useMemo(() => {
+    if (scope !== 'upcoming') return liveBookings;
+    return liveBookings.filter((b) => {
+      const dt = new Date(b.startAt);
+      const localIso = Number.isNaN(dt.getTime())
+        ? String(b.startAt).slice(0, 10)
+        : getLocalIsoDate(dt);
+      return localIso > todayIso;
+    });
+  }, [scope, liveBookings, todayIso]);
+
   // Inside the Upcoming scope's "All" tab, keep focus on active upcoming visits (exclude cancelled/completed clutter)
   const scopedBookings = useMemo(() => {
     if (scope === 'upcoming' && statusBucket === 'ALL') {
-      return liveBookings.filter((b) => !isTerminalAppointmentStatus(b.status));
+      return scopePoolBookings.filter((b) => !isTerminalAppointmentStatus(b.status));
     }
-    return liveBookings;
-  }, [scope, statusBucket, liveBookings]);
+    return scopePoolBookings;
+  }, [scope, statusBucket, scopePoolBookings]);
 
   const filteredBookings = useMemo(
     () =>
@@ -147,21 +159,21 @@ export function BookingsPage() {
     () =>
       getNeedsActionBadgeSummary(
         stylistId
-          ? liveBookings.filter((b) => b.stylist?.id === stylistId)
-          : liveBookings,
+          ? scopePoolBookings.filter((b) => b.stylist?.id === stylistId)
+          : scopePoolBookings,
         sortTickMs,
       ),
-    [liveBookings, stylistId, sortTickMs],
+    [scopePoolBookings, stylistId, sortTickMs],
   );
 
   const bookedCountInView = useMemo(
     () =>
-      liveBookings.filter(
+      scopePoolBookings.filter(
         (b) =>
           (!stylistId || b.stylist?.id === stylistId) &&
           matchesBookingStatusBucket(b.status, 'UPCOMING'),
       ).length,
-    [liveBookings, stylistId],
+    [scopePoolBookings, stylistId],
   );
 
   if (!user?.salon) return null;
@@ -328,8 +340,8 @@ export function BookingsPage() {
           <div
             className={
               isSingleDayRange && viewMode === 'grid'
-                ? 'grid grid-cols-1 gap-3 md:hidden'
-                : 'grid grid-cols-1 gap-3 lg:grid-cols-2'
+                ? 'grid grid-cols-1 gap-2.5 md:hidden'
+                : 'grid grid-cols-1 gap-2.5 md:grid-cols-2 xl:grid-cols-3'
             }
           >
             {filteredBookings.map((booking) => (

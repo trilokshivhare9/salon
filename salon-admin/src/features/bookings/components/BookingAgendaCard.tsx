@@ -25,6 +25,7 @@ import {
 import type { BookingRecord } from '@/features/bookings/types';
 import {
   canRescheduleBooking,
+  getBookingDateBadgeMeta,
   resolveNextActionClock,
 } from '@/features/bookings/utils/booking-filters';
 import {
@@ -32,7 +33,7 @@ import {
   getQueueActionsForStatus,
   type DeskNextStatus,
 } from '@/features/desk/utils/appointment-actions';
-import { formatTime12h, getLocalIsoDate } from '@/lib/utils/date-time';
+import { formatTime12h } from '@/lib/utils/date-time';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { BookingProgressBar } from '@/features/bookings/components/BookingProgressBar';
 import { NextActionBanner } from '@/features/bookings/components/NextActionBanner';
@@ -45,47 +46,6 @@ interface BookingAgendaCardProps {
   onAdvanceStatus: (id: string, nextStatus: DeskNextStatus, reason?: string) => void;
   onAcceptQuick?: (id: string) => void;
   onDeclineQuick?: (id: string) => void;
-}
-
-function getBookingDateBadgeMeta(iso: string): {
-  label: string;
-  isToday: boolean;
-  badgeClass: string;
-} | null {
-  const dt = new Date(iso);
-  if (Number.isNaN(dt.getTime())) return null;
-
-  const dateIso = getLocalIsoDate(dt);
-  const todayIso = getLocalIsoDate();
-
-  if (dateIso === todayIso) {
-    return {
-      label: 'Today',
-      isToday: true,
-      badgeClass:
-        'border-emerald-500/40 bg-emerald-500/12 text-emerald-700 dark:border-emerald-400/35 dark:bg-emerald-500/15 dark:text-emerald-300',
-    };
-  }
-
-  const shortDate = dt.toLocaleDateString('en-IN', {
-    day: 'numeric',
-    month: 'short',
-  });
-
-  if (dateIso > todayIso) {
-    return {
-      label: shortDate,
-      isToday: false,
-      badgeClass:
-        'border-amber-500/45 bg-amber-500/14 text-amber-800 dark:border-amber-400/40 dark:bg-amber-500/15 dark:text-amber-200',
-    };
-  }
-
-  return {
-    label: shortDate,
-    isToday: false,
-    badgeClass: 'border-hairline bg-canvas text-ink-muted',
-  };
 }
 
 export function BookingAgendaCard({
@@ -120,11 +80,16 @@ export function BookingAgendaCard({
 
   const actions = getQueueActionsForStatus(status);
   const reschedSpec = canRescheduleBooking(status);
-  const serviceSummary =
-    booking.services.map((s) => s.name).join(' + ') || 'Salon Service';
+  const primaryServiceName = booking.services[0]?.name || 'Salon Service';
+  const extraServiceCount = Math.max(0, booking.services.length - 1);
+
+  const isSkipReminderAction =
+    cutoffBypass?.label === 'Skip Reminder' ||
+    clock.actionType === AppointmentActionType.REMINDER_2H ||
+    clock.actionType === AppointmentActionType.ARRIVAL_15M;
 
   const shortBypassLabel =
-    cutoffBypass?.nextStatus === AppointmentStatus.ON_THE_WAY
+    cutoffBypass?.label === 'Mark On The Way'
       ? 'On The Way'
       : cutoffBypass?.label;
 
@@ -139,10 +104,6 @@ export function BookingAgendaCard({
           : !isTerminal && dateBadge
             ? 'border-amber-400/60 border-l-4 border-l-amber-500 bg-gradient-to-br from-amber-500/[0.08] via-surface to-emerald-500/[0.02] ring-1 ring-amber-400/20 shadow-[0_3px_14px_-4px_rgba(245,158,11,0.24)] hover:border-amber-500 hover:shadow-[0_4px_16px_-3px_rgba(245,158,11,0.32)]'
             : `border-hairline border-l-4 bg-surface shadow-xs hover:border-mintborder ${statusMeta.stripeClass}`;
-
-  const isSkipReminderAction =
-    cutoffBypass?.label === 'Skip Reminder' ||
-    clock.actionType === AppointmentActionType.REMINDER_2H;
 
   return (
     <div
@@ -199,19 +160,25 @@ export function BookingAgendaCard({
             </span>
           </div>
 
-          <div className="mt-1 flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5 text-xs text-ink-secondary">
-            <div className="flex min-w-0 items-center gap-1.5 font-medium">
+          <div className="mt-1.5 flex items-center justify-between gap-2 text-xs text-ink-secondary">
+            <div className="flex min-w-0 items-center gap-1.5 font-semibold text-ink">
               <Scissors size={12} className="shrink-0 text-brand" />
-              <span className="truncate">{serviceSummary}</span>
-              <span className="shrink-0 text-[11px] text-ink-muted">
-                · {booking.totalDurationMinutes}m
-              </span>
+              <span className="truncate">{primaryServiceName}</span>
+              {extraServiceCount > 0 ? (
+                <span className="shrink-0 rounded-md border border-mintborder bg-tint px-1.5 py-0.5 text-[10px] font-extrabold leading-none text-brand-text">
+                  +{extraServiceCount} more
+                </span>
+              ) : null}
             </div>
-            <span className="inline-flex shrink-0 items-center gap-1 text-[11px] font-semibold text-ink-muted">
-              <User size={11} />
-              <span className="text-ink-secondary">
-                {booking.stylist?.name || 'Assigned'}
-              </span>
+            <span className="shrink-0 text-[11px] font-semibold tabular-nums text-ink-muted">
+              {booking.totalDurationMinutes}m
+            </span>
+          </div>
+
+          <div className="mt-1 flex items-center gap-1 text-[11px] font-medium text-ink-muted">
+            <User size={11} className="shrink-0" />
+            <span className="truncate text-ink-secondary">
+              {booking.stylist?.name || 'Assigned'}
             </span>
           </div>
 

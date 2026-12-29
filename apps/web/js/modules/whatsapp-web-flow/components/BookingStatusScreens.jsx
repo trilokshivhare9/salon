@@ -9,7 +9,7 @@ import {
   ShieldAlert,
 } from 'lucide-react';
 import styles from '../styles/booking-flow.module.css';
-import { formatDuration, formatPrice } from '../utils/booking-helpers';
+import { formatDuration, formatPrice, formatSalonDisplayName } from '../utils/booking-helpers';
 
 export function BookingStatusScreens({ view, session, receipt, errorMessage }) {
   if (view === 'LOADING') {
@@ -65,7 +65,8 @@ export function BookingStatusScreens({ view, session, receipt, errorMessage }) {
           </div>
           <h2 className={styles.statusTitle}>Active Appointment Exists</h2>
           <p className={styles.statusDesc}>
-            You already have an upcoming visit at <strong>{apt?.salonName}</strong> on{' '}
+            You already have an upcoming visit at{' '}
+            <strong>{formatSalonDisplayName(apt?.salonName)}</strong> on{' '}
             <strong>{apt?.displayDate}</strong> at <strong>{apt?.displayTime}</strong>.
             Manage or reschedule it directly in WhatsApp.
           </p>
@@ -91,8 +92,8 @@ export function BookingStatusScreens({ view, session, receipt, errorMessage }) {
           </h2>
           <p className={styles.statusDesc}>
             {isPending
-              ? `Sent to ${receipt.salonName}. You will receive confirmation in WhatsApp momentarily.`
-              : `Your visit at ${receipt.salonName} is locked. Confirmation sent to your WhatsApp chat.`}
+              ? `Sent to ${formatSalonDisplayName(receipt.salonName)}. You will receive confirmation in WhatsApp momentarily.`
+              : `Your visit at ${formatSalonDisplayName(receipt.salonName)} is locked. Confirmation sent to your WhatsApp chat.`}
           </p>
         </div>
 

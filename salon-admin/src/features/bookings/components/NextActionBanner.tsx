@@ -83,9 +83,6 @@ export function NextActionBanner({
             <Timer size={12} className="shrink-0 opacity-85" />
           )}
           <span className="truncate font-bold">{clock.badgeLabel}</span>
-          <span className="hidden truncate text-[10.5px] opacity-80 sm:inline">
-            · {clock.titleLabel}
-          </span>
         </div>
 
         <span

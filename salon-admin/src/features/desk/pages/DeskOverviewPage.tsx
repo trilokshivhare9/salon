@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Bell,
   CalendarDays,
@@ -20,8 +20,14 @@ import { useDeskData } from '@/features/desk/hooks/useDeskData';
 import { useDeskMutations } from '@/features/desk/hooks/useDeskMutations';
 import { useDeskRealtime } from '@/features/desk/hooks/useDeskRealtime';
 import type { QueueItem } from '@/features/desk/types';
-import type { DeskNextStatus } from '@/features/desk/utils/appointment-actions';
-import { sortBookingsForDesk } from '@/features/bookings/utils/booking-filters';
+import {
+  filterDeskQueueItems,
+  type DeskNextStatus,
+} from '@/features/desk/utils/appointment-actions';
+import {
+  sortBookingsForDesk,
+  summarizeUpcomingBookings,
+} from '@/features/bookings/utils/booking-filters';
 import {
   computeSetupReadiness,
   computeStylistFloor,
@@ -31,6 +37,7 @@ import { Button } from '@/components/ui/Button';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { useToast } from '@/components/ui/Toast';
 import { UrgentAttentionPanel } from '@/features/bookings/components/UrgentAttentionPanel';
+import type { BookingsTimeScope } from '@/features/bookings/components/BookingsFilterHeader';
 import { AddonServicesModal } from '@/features/desk/components/AddonServicesModal';
 import { CancelBookingModal } from '@/features/desk/components/CancelBookingModal';
 import { DeskKpiStrip } from '@/features/desk/components/DeskKpiStrip';
@@ -49,12 +56,16 @@ export function DeskOverviewPage() {
   const { user } = useAuth();
   const { showToast } = useToast();
 
+  const todayIso = getLocalIsoDate();
+  const [scope, setScope] = useState<BookingsTimeScope>('today');
   const [selectedDate, setSelectedDate] = useState(() => getLocalIsoDate());
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [stylistFilter, setStylistFilter] = useState('');
   const [mobilePane, setMobilePane] = useState<'queue' | 'floor'>('queue');
   const [showAllQueue, setShowAllQueue] = useState(false);
   const [showClosedHistory, setShowClosedHistory] = useState(false);
+  const userTouchedScopeRef = useRef(false);
+  const autoPickedScopeRef = useRef(false);
 
   const [walkInOpen, setWalkInOpen] = useState(false);
   const [walkInStylistId, setWalkInStylistId] = useState('');
@@ -75,12 +86,20 @@ export function DeskOverviewPage() {
     return () => clearInterval(id);
   }, []);
 
-  const { summaryQuery, queueQuery, profileQuery, staffQuery, servicesQuery } =
-    useDeskData({
-      date: selectedDate,
-      statusFilter,
-      stylistIdFilter: stylistFilter,
-    });
+  const effectiveFloorDate = scope === 'date' ? selectedDate || todayIso : todayIso;
+
+  const {
+    summaryQuery,
+    queueQuery,
+    upcomingQuery,
+    profileQuery,
+    staffQuery,
+    servicesQuery,
+  } = useDeskData({
+    date: effectiveFloorDate,
+    statusFilter,
+    stylistIdFilter: stylistFilter,
+  });
 
   const mutations = useDeskMutations();
   const streamState = useDeskRealtime(user?.salonId);
@@ -93,9 +112,90 @@ export function DeskOverviewPage() {
     () => sortBookingsForDesk(queueQuery.data?.items ?? [], sortTickMs),
     [queueQuery.data?.items, sortTickMs],
   );
+  const upcomingPool = useMemo(
+    () => upcomingQuery.data ?? [],
+    [upcomingQuery.data],
+  );
+  const upcomingSummary = useMemo(
+    () =>
+      summarizeUpcomingBookings(
+        upcomingPool,
+        todayIso,
+        stylistFilter,
+        sortTickMs,
+      ),
+    [upcomingPool, todayIso, stylistFilter, sortTickMs],
+  );
   const summary = summaryQuery.data;
 
+  // Automatically open Upcoming bookings once on load when Today has zero active visits
+  useEffect(() => {
+    if (
+      userTouchedScopeRef.current ||
+      autoPickedScopeRef.current ||
+      queueQuery.isLoading ||
+      upcomingQuery.isLoading
+    ) {
+      return;
+    }
+    const hasTodayActive = queueItems.some(
+      (item) => !isTerminalAppointmentStatus(item.status),
+    );
+    if (
+      scope === 'today' &&
+      !hasTodayActive &&
+      upcomingSummary.todayCount === 0 &&
+      upcomingSummary.totalActive > 0
+    ) {
+      autoPickedScopeRef.current = true;
+      setScope('upcoming');
+    }
+  }, [
+    scope,
+    queueQuery.isLoading,
+    upcomingQuery.isLoading,
+    queueItems,
+    upcomingSummary.todayCount,
+    upcomingSummary.totalActive,
+  ]);
+
+  const handleScopeChange = (nextScope: BookingsTimeScope) => {
+    userTouchedScopeRef.current = true;
+    setScope(nextScope);
+    setShowAllQueue(false);
+    if (nextScope === 'today') {
+      setSelectedDate(todayIso);
+    }
+  };
+
+  const handleDateChange = (nextDate: string) => {
+    userTouchedScopeRef.current = true;
+    setSelectedDate(nextDate || todayIso);
+    setScope('date');
+    setShowAllQueue(false);
+  };
+
   const { activeQueueItems, closedQueueItems } = useMemo(() => {
+    if (scope === 'upcoming') {
+      const futureOnly = upcomingPool.filter((item) => {
+        const dt = new Date(item.startAt);
+        const localIso = Number.isNaN(dt.getTime())
+          ? String(item.startAt).slice(0, 10)
+          : getLocalIsoDate(dt);
+        return localIso > todayIso;
+      });
+      const filteredUpcoming = filterDeskQueueItems(futureOnly, {
+        statusFilter,
+        stylistId: stylistFilter,
+        nowMs: sortTickMs,
+        excludePastOnUpcoming: true,
+      });
+      return {
+        activeQueueItems: filteredUpcoming,
+        closedQueueItems: [] as QueueItem[],
+      };
+    }
+
     if (statusFilter !== 'ALL') {
       return { activeQueueItems: queueItems, closedQueueItems: [] as QueueItem[] };
     }
@@ -109,7 +209,7 @@ export function DeskOverviewPage() {
       }
     }
     return { activeQueueItems: active, closedQueueItems: closed };
-  }, [queueItems, statusFilter]);
+  }, [scope, upcomingPool, todayIso, statusFilter, stylistFilter, sortTickMs, queueItems]);
 
   const pendingQuickRequests = useMemo(() => {
     const fromSummary = summary?.quickRequests ?? [];
@@ -124,7 +224,7 @@ export function DeskOverviewPage() {
       return queueItems;
     }
     const fromSummary = summary?.todayAppointments;
-    if (Array.isArray(fromSummary) && summary?.date === selectedDate) {
+    if (Array.isArray(fromSummary) && summary?.date === effectiveFloorDate) {
       return sortBookingsForDesk(fromSummary, sortTickMs);
     }
     return queueItems;
@@ -134,7 +234,7 @@ export function DeskOverviewPage() {
     queueItems,
     summary?.todayAppointments,
     summary?.date,
-    selectedDate,
+    effectiveFloorDate,
     sortTickMs,
   ]);
 
@@ -153,9 +253,9 @@ export function DeskOverviewPage() {
         staff,
         appointments: unfilteredDayItems,
         isClosedToday: Boolean(summary?.storeAlert?.isClosedToday),
-        selectedDate,
+        selectedDate: effectiveFloorDate,
       }),
-    [staff, unfilteredDayItems, summary?.storeAlert?.isClosedToday, selectedDate],
+    [staff, unfilteredDayItems, summary?.storeAlert?.isClosedToday, effectiveFloorDate],
   );
 
   const readiness = useMemo(
@@ -335,8 +435,12 @@ export function DeskOverviewPage() {
           }`}
         >
           <QueueFiltersBar
-            date={selectedDate}
-            onDateChange={setSelectedDate}
+            scope={scope}
+            onScopeChange={handleScopeChange}
+            date={effectiveFloorDate}
+            onDateChange={handleDateChange}
+            todayCount={upcomingSummary.todayCount}
+            upcomingCount={upcomingSummary.totalActive}
             statusFilter={statusFilter}
             onStatusChange={setStatusFilter}
             stylistId={stylistFilter}
@@ -344,7 +448,7 @@ export function DeskOverviewPage() {
             staff={staff}
           />
 
-          {queueQuery.isLoading ? (
+          {(scope === 'upcoming' ? upcomingQuery.isLoading : queueQuery.isLoading) ? (
             <div className="flex items-center justify-center gap-2 rounded-2xl border border-hairline bg-surface py-12 text-xs font-semibold text-ink-muted">
               <Loader2 size={18} className="animate-spin text-brand" />
               Loading live chair queue...
@@ -354,40 +458,57 @@ export function DeskOverviewPage() {
               icon={CalendarDays}
               title={
                 statusFilter === 'ALL'
-                  ? 'No active chairs right now'
+                  ? scope === 'upcoming'
+                    ? 'No upcoming bookings scheduled'
+                    : 'No active chairs right now'
                   : 'No bookings match this filter'
               }
               description={
                 statusFilter === 'ALL'
-                  ? 'Active walk-ins, arrived clients, and upcoming slots appear here first.'
+                  ? scope === 'upcoming'
+                    ? 'Future client appointments from tomorrow onwards will appear here.'
+                    : 'Active walk-ins, arrived clients, and upcoming slots appear here first.'
                   : 'Try another status filter or switch date.'
               }
               action={
-                <Button size="sm" onClick={() => openWalkIn('')}>
-                  <Plus size={14} /> Add Walk-In
-                </Button>
+                <div className="flex flex-wrap items-center justify-center gap-2">
+                  {scope === 'today' && upcomingSummary.totalActive > 0 ? (
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      onClick={() => handleScopeChange('upcoming')}
+                    >
+                      Show {upcomingSummary.totalActive} Upcoming
+                    </Button>
+                  ) : null}
+                  <Button size="sm" onClick={() => openWalkIn('')}>
+                    <Plus size={14} /> Add Walk-In
+                  </Button>
+                </div>
               }
             />
           ) : (
             <div className="space-y-2.5">
-              {(showAllQueue
-                ? activeQueueItems
-                : activeQueueItems.slice(0, DEFAULT_VISIBLE_QUEUE_COUNT)
-              ).map((item) => (
-                <QueueItemCard
-                  key={item.id}
-                  item={item}
-                  salonSlug={salonSlug}
-                  busy={busyApptId === item.id}
-                  onAdvanceStatus={handleAdvanceStatus}
-                  onAcceptQuick={(id) => mutations.acceptQuickMutation.mutateAsync(id)}
-                  onDeclineQuick={(id, reason) =>
-                    mutations.declineQuickMutation.mutateAsync({ id, reason })
-                  }
-                  onOpenAddons={(appt) => setAddonAppt(appt)}
-                  onOpenCancel={(appt) => setCancelAppt(appt)}
-                />
-              ))}
+              <div className="grid gap-2.5 xl:grid-cols-2">
+                {(showAllQueue
+                  ? activeQueueItems
+                  : activeQueueItems.slice(0, DEFAULT_VISIBLE_QUEUE_COUNT)
+                ).map((item) => (
+                  <QueueItemCard
+                    key={item.id}
+                    item={item}
+                    salonSlug={salonSlug}
+                    busy={busyApptId === item.id}
+                    onAdvanceStatus={handleAdvanceStatus}
+                    onAcceptQuick={(id) => mutations.acceptQuickMutation.mutateAsync(id)}
+                    onDeclineQuick={(id, reason) =>
+                      mutations.declineQuickMutation.mutateAsync({ id, reason })
+                    }
+                    onOpenAddons={(appt) => setAddonAppt(appt)}
+                    onOpenCancel={(appt) => setCancelAppt(appt)}
+                  />
+                ))}
+              </div>
 
               {activeQueueItems.length > DEFAULT_VISIBLE_QUEUE_COUNT ? (
                 <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-hairline bg-surface px-3.5 py-2.5 shadow-2xs">
@@ -445,7 +566,7 @@ export function DeskOverviewPage() {
               </button>
 
               {showClosedHistory ? (
-                <div className="space-y-2.5 border-t border-hairline bg-canvas/60 p-3">
+                <div className="grid gap-2.5 border-t border-hairline bg-canvas/60 p-3 xl:grid-cols-2">
                   {closedQueueItems.map((item) => (
                     <QueueItemCard
                       key={item.id}

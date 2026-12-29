@@ -1,5 +1,10 @@
+import { useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
+import { bookingsApi } from '@/features/bookings/api';
+import { bookingsQueryKeys } from '@/features/bookings/hooks/useBookingsData';
+import { resolveBookingDateRange } from '@/features/bookings/utils/date-presets';
 import { deskApi } from '@/features/desk/api';
+import { getLocalIsoDate } from '@/lib/utils/date-time';
 
 export const deskQueryKeys = {
   all: ['desk'] as const,
@@ -16,6 +21,12 @@ export function useDeskData(params: {
   statusFilter: string;
   stylistIdFilter: string;
 }) {
+  const todayIso = getLocalIsoDate();
+  const upcomingWindow = useMemo(
+    () => resolveBookingDateRange('upcoming30d', todayIso, todayIso),
+    [todayIso],
+  );
+
   const summaryQuery = useQuery({
     queryKey: deskQueryKeys.summary(params.date),
     queryFn: () => deskApi.getDashboardSummary(params.date),
@@ -35,6 +46,19 @@ export function useDeskData(params: {
         page: 1,
         limit: 50,
       }),
+  });
+
+  const upcomingQuery = useQuery({
+    queryKey: bookingsQueryKeys.upcomingLookahead(
+      upcomingWindow.startDate,
+      upcomingWindow.endDate,
+    ),
+    queryFn: () =>
+      bookingsApi.getAppointmentsRange({
+        startDate: upcomingWindow.startDate,
+        endDate: upcomingWindow.endDate,
+      }),
+    staleTime: 30_000,
   });
 
   const profileQuery = useQuery({
@@ -58,6 +82,7 @@ export function useDeskData(params: {
   return {
     summaryQuery,
     queueQuery,
+    upcomingQuery,
     profileQuery,
     staffQuery,
     servicesQuery,

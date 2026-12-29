@@ -213,8 +213,8 @@ export interface UpcomingBookingsSummary {
 }
 
 /**
- * Summarizes all active future-and-today appointments across upcoming dates
- * so Today & Upcoming scope tabs display exact, consistent counts.
+ * Summarizes today's active count alongside strictly future (after Today)
+ * appointments so Today & Upcoming scope tabs never overlap or duplicate Today.
  */
 export function summarizeUpcomingBookings(
   items: BookingRecord[],
@@ -223,7 +223,7 @@ export function summarizeUpcomingBookings(
   nowMs = Date.now(),
 ): UpcomingBookingsSummary {
   const countsByDate = new Map<string, number>();
-  const activeScoped: BookingRecord[] = [];
+  const futureScoped: BookingRecord[] = [];
   let todayCount = 0;
   let bookedCount = 0;
 
@@ -238,11 +238,13 @@ export function summarizeUpcomingBookings(
       : getLocalIsoDate(dt);
     if (localIso < todayIso) continue;
 
-    activeScoped.push(b);
-    countsByDate.set(localIso, (countsByDate.get(localIso) ?? 0) + 1);
     if (localIso === todayIso) {
       todayCount += 1;
+      continue;
     }
+
+    futureScoped.push(b);
+    countsByDate.set(localIso, (countsByDate.get(localIso) ?? 0) + 1);
     if (matchesBookingStatusBucket(status, 'UPCOMING')) {
       bookedCount += 1;
     }
@@ -252,22 +254,72 @@ export function summarizeUpcomingBookings(
     .sort(([a], [b]) => a.localeCompare(b))
     .map(([isoDate, count]) => ({
       isoDate,
-      label:
-        isoDate === todayIso
-          ? 'Today'
-          : new Date(`${isoDate}T00:00:00`).toLocaleDateString('en-IN', {
-              day: 'numeric',
-              month: 'short',
-            }),
+      label: new Date(`${isoDate}T00:00:00`).toLocaleDateString('en-IN', {
+        day: 'numeric',
+        month: 'short',
+      }),
       count,
     }));
 
   return {
-    totalActive: activeScoped.length,
+    totalActive: futureScoped.length,
     todayCount,
     bookedCount,
-    needsAction: getNeedsActionBadgeSummary(activeScoped, nowMs),
+    needsAction: getNeedsActionBadgeSummary(futureScoped, nowMs),
     dates,
+  };
+}
+
+export interface BookingDateBadgeMeta {
+  label: string;
+  isToday: boolean;
+  isUpcoming: boolean;
+  badgeClass: string;
+}
+
+/**
+ * Shared semantic date badge styling for booking & chair queue cards:
+ * - Today -> emerald green
+ * - Upcoming future date -> warm golden amber
+ * - Past date -> muted neutral
+ */
+export function getBookingDateBadgeMeta(iso: string): BookingDateBadgeMeta | null {
+  const dt = new Date(iso);
+  if (Number.isNaN(dt.getTime())) return null;
+
+  const dateIso = getLocalIsoDate(dt);
+  const todayIso = getLocalIsoDate();
+
+  if (dateIso === todayIso) {
+    return {
+      label: 'Today',
+      isToday: true,
+      isUpcoming: false,
+      badgeClass:
+        'border-emerald-500/40 bg-emerald-500/12 text-emerald-700 dark:border-emerald-400/35 dark:bg-emerald-500/15 dark:text-emerald-300',
+    };
+  }
+
+  const shortDate = dt.toLocaleDateString('en-IN', {
+    day: 'numeric',
+    month: 'short',
+  });
+
+  if (dateIso > todayIso) {
+    return {
+      label: shortDate,
+      isToday: false,
+      isUpcoming: true,
+      badgeClass:
+        'border-amber-500/45 bg-amber-500/14 text-amber-800 dark:border-amber-400/40 dark:bg-amber-500/15 dark:text-amber-200',
+    };
+  }
+
+  return {
+    label: shortDate,
+    isToday: false,
+    isUpcoming: false,
+    badgeClass: 'border-hairline bg-canvas text-ink-muted',
   };
 }
 

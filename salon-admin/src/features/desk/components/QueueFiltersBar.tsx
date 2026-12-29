@@ -1,6 +1,7 @@
-import { CalendarDays, ChevronDown, RotateCcw } from 'lucide-react';
+import { CalendarDays, ChevronDown } from 'lucide-react';
 import type { StaffMember } from '@/features/desk/types';
 import { getLocalIsoDate } from '@/lib/utils/date-time';
+import type { BookingsTimeScope } from '@/features/bookings/components/BookingsFilterHeader';
 
 export const QUEUE_STATUS_FILTERS = [
   {
@@ -25,7 +26,7 @@ export const QUEUE_STATUS_FILTERS = [
   },
   {
     key: 'CONFIRMED',
-    label: 'Upcoming',
+    label: 'Booked',
     activeClass: 'border-emerald-600 bg-emerald-600 text-white',
     pillClass:
       'border-emerald-500/40 bg-emerald-500/12 text-emerald-700 dark:text-emerald-300',
@@ -45,9 +46,13 @@ export const QUEUE_STATUS_FILTERS = [
   },
 ] as const;
 
-interface QueueFiltersBarProps {
+export interface QueueFiltersBarProps {
+  scope: BookingsTimeScope;
+  onScopeChange: (nextScope: BookingsTimeScope) => void;
   date: string;
   onDateChange: (nextDate: string) => void;
+  todayCount: number;
+  upcomingCount: number;
   statusFilter: string;
   onStatusChange: (nextStatus: string) => void;
   stylistId: string;
@@ -63,8 +68,12 @@ function formatCompactDateLabel(isoDate: string, todayIso: string): string {
 }
 
 export function QueueFiltersBar({
+  scope,
+  onScopeChange,
   date,
   onDateChange,
+  todayCount,
+  upcomingCount,
   statusFilter,
   onStatusChange,
   stylistId,
@@ -72,113 +81,228 @@ export function QueueFiltersBar({
   staff,
 }: QueueFiltersBarProps) {
   const todayIso = getLocalIsoDate();
-  const isToday = date === todayIso;
+  const compactDateLabel = formatCompactDateLabel(date, todayIso);
   const activeMeta =
     QUEUE_STATUS_FILTERS.find((f) => f.key === statusFilter) ??
     QUEUE_STATUS_FILTERS[0];
-  const compactDateLabel = formatCompactDateLabel(date, todayIso);
 
   return (
     <>
-      {/* Mobile Single-Row Compact Filter Bar (~44px total height) */}
-      <div className="flex min-w-0 items-center gap-1.5 rounded-2xl border border-hairline bg-surface p-1.5 shadow-2xs sm:hidden">
-        {/* Status Dropdown Pill */}
-        <div className="relative shrink-0">
-          <select
-            aria-label="Filter queue by status"
-            value={statusFilter}
-            onChange={(e) => onStatusChange(e.target.value)}
-            className={`h-8 appearance-none rounded-xl border pl-2.5 pr-6 text-[11px] font-extrabold outline-none transition ${activeMeta.pillClass}`}
-          >
-            {QUEUE_STATUS_FILTERS.map((tab) => (
-              <option key={tab.key} value={tab.key}>
-                {tab.label}
-              </option>
-            ))}
-          </select>
-          <ChevronDown
-            size={12}
-            className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 opacity-75"
-          />
-        </div>
-
-        {/* Stylist Dropdown Pill */}
-        <div className="relative min-w-0 flex-1">
-          <select
-            aria-label="Filter by stylist"
-            value={stylistId}
-            onChange={(e) => onStylistChange(e.target.value)}
-            className="h-8 w-full min-w-0 appearance-none truncate rounded-xl border border-hairline bg-canvas pl-2.5 pr-6 text-[11px] font-semibold text-ink outline-none focus:border-brand"
-          >
-            <option value="">All Staff</option>
-            {staff.map((st) => (
-              <option key={st.id} value={st.id}>
-                {st.name}
-              </option>
-            ))}
-          </select>
-          <ChevronDown
-            size={12}
-            className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-ink-muted"
-          />
-        </div>
-
-        {/* Compact Date Tap Pill (Native Picker) */}
-        <div className="flex shrink-0 items-center gap-1">
-          <div
-            className={`relative inline-flex h-8 items-center gap-1 rounded-xl border px-2.5 text-[11px] font-bold transition ${
-              isToday
-                ? 'border-hairline bg-canvas text-ink'
-                : 'border-mintborder bg-tint text-brand-text'
+      {/* Mobile 2-Row Compact Filter Bar (Today · Upcoming · Pick Date + Status/Staff) */}
+      <div className="space-y-1.5 rounded-2xl border border-hairline bg-surface p-2 shadow-2xs sm:hidden">
+        <div
+          role="tablist"
+          aria-label="Chair queue time scope"
+          className="grid h-9 grid-cols-3 items-center gap-1 rounded-xl border border-hairline bg-canvas p-0.5"
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={scope === 'today'}
+            onClick={() => onScopeChange('today')}
+            className={`flex h-full items-center justify-center gap-1 rounded-[9px] border px-1.5 text-[11px] font-bold transition ${
+              scope === 'today'
+                ? 'border-emerald-500/45 bg-emerald-500/14 text-emerald-800 shadow-2xs dark:border-emerald-400/40 dark:bg-emerald-500/18 dark:text-emerald-200'
+                : 'border-transparent text-ink-muted hover:text-ink'
             }`}
           >
-            <CalendarDays size={12} className="shrink-0 text-brand" />
-            <span className="whitespace-nowrap">{compactDateLabel}</span>
+            <span>Today</span>
+            <span
+              className={`rounded-full px-1.5 py-0 text-[10px] font-extrabold tabular-nums leading-4 ${
+                scope === 'today'
+                  ? 'bg-emerald-600 text-white'
+                  : todayCount > 0
+                    ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                    : 'bg-surface/80 text-ink-muted'
+              }`}
+            >
+              {todayCount}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            role="tab"
+            aria-selected={scope === 'upcoming'}
+            onClick={() => onScopeChange('upcoming')}
+            className={`flex h-full items-center justify-center gap-1 rounded-[9px] border px-1.5 text-[11px] font-bold transition ${
+              scope === 'upcoming'
+                ? 'border-amber-400/60 bg-amber-500/16 text-amber-900 shadow-2xs dark:border-amber-400/45 dark:bg-amber-500/18 dark:text-amber-200'
+                : 'border-transparent text-ink-muted hover:text-ink'
+            }`}
+          >
+            <span>Upcoming</span>
+            <span
+              className={`rounded-full px-1.5 py-0 text-[10px] font-extrabold tabular-nums leading-4 ${
+                scope === 'upcoming'
+                  ? 'bg-amber-500 text-white'
+                  : upcomingCount > 0
+                    ? 'bg-amber-500/18 text-amber-800 dark:bg-amber-500/20 dark:text-amber-200'
+                    : 'bg-surface/80 text-ink-muted'
+              }`}
+            >
+              {upcomingCount}
+            </span>
+          </button>
+
+          <div
+            className={`relative flex h-full cursor-pointer items-center justify-center gap-1 rounded-[9px] border px-1.5 text-[11px] font-bold transition ${
+              scope === 'date'
+                ? 'border-hairline bg-surface text-ink shadow-2xs'
+                : 'border-transparent text-ink-muted hover:text-ink'
+            }`}
+          >
+            <CalendarDays size={11.5} className="shrink-0 text-brand" />
+            <span className="truncate">
+              {scope === 'date' ? compactDateLabel : 'Pick Date'}
+            </span>
             <input
-              aria-label="Queue date"
+              aria-label="Pick queue date"
               type="date"
               value={date}
-              onChange={(e) => onDateChange(e.target.value)}
+              onClick={() => onScopeChange('date')}
+              onChange={(e) => {
+                if (e.target.value) {
+                  onDateChange(e.target.value);
+                  onScopeChange('date');
+                }
+              }}
               className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
             />
           </div>
+        </div>
 
-          {!isToday ? (
-            <button
-              type="button"
-              onClick={() => onDateChange(todayIso)}
-              title="Back to Today"
-              aria-label="Reset date to Today"
-              className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-mintborder bg-tint text-brand-text transition hover:bg-brand hover:text-white"
+        <div className="flex min-w-0 items-center gap-1.5">
+          {/* Status Dropdown Pill */}
+          <div className="relative shrink-0">
+            <select
+              aria-label="Filter queue by status"
+              value={statusFilter}
+              onChange={(e) => onStatusChange(e.target.value)}
+              className={`h-8 appearance-none rounded-xl border pl-2.5 pr-6 text-[11px] font-extrabold outline-none transition ${activeMeta.pillClass}`}
             >
-              <RotateCcw size={12} />
-            </button>
-          ) : null}
+              {QUEUE_STATUS_FILTERS.map((tab) => (
+                <option key={tab.key} value={tab.key}>
+                  {tab.label}
+                </option>
+              ))}
+            </select>
+            <ChevronDown
+              size={12}
+              className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 opacity-75"
+            />
+          </div>
+
+          {/* Stylist Dropdown Pill */}
+          <div className="relative min-w-0 flex-1">
+            <select
+              aria-label="Filter by stylist"
+              value={stylistId}
+              onChange={(e) => onStylistChange(e.target.value)}
+              className="h-8 w-full min-w-0 appearance-none truncate rounded-xl border border-hairline bg-canvas pl-2.5 pr-6 text-[11px] font-semibold text-ink outline-none focus:border-brand"
+            >
+              <option value="">All Staff</option>
+              {staff.map((st) => (
+                <option key={st.id} value={st.id}>
+                  {st.name}
+                </option>
+              ))}
+            </select>
+            <ChevronDown
+              size={12}
+              className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-ink-muted"
+            />
+          </div>
         </div>
       </div>
 
       {/* Tablet & Desktop Full Filter Bar */}
       <div className="hidden min-w-0 w-full space-y-2.5 overflow-hidden rounded-2xl border border-hairline bg-surface p-3 shadow-2xs sm:block">
         <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <input
-            aria-label="Queue date"
-            type="date"
-            value={date}
-            onChange={(e) => onDateChange(e.target.value)}
-            className="h-9 rounded-xl border border-hairline bg-canvas px-3 text-xs font-bold text-ink outline-none focus:border-brand"
-          />
-
-          {!isToday ? (
+          <div
+            role="tablist"
+            aria-label="Chair queue time scope"
+            className="grid h-9 min-w-[280px] flex-1 grid-cols-3 items-center gap-1 rounded-xl border border-hairline bg-canvas p-0.5"
+          >
             <button
               type="button"
-              onClick={() => onDateChange(todayIso)}
-              className="h-9 shrink-0 rounded-xl border border-mintborder bg-tint px-2.5 text-[11px] font-extrabold text-brand-text transition hover:bg-brand hover:text-white"
+              role="tab"
+              aria-selected={scope === 'today'}
+              onClick={() => onScopeChange('today')}
+              className={`flex h-full items-center justify-center gap-1.5 rounded-[10px] border px-2 text-xs font-bold transition ${
+                scope === 'today'
+                  ? 'border-emerald-500/45 bg-emerald-500/14 text-emerald-800 shadow-2xs dark:border-emerald-400/40 dark:bg-emerald-500/18 dark:text-emerald-200'
+                  : 'border-transparent text-ink-muted hover:text-ink'
+              }`}
             >
-              Today
+              <span>Today</span>
+              <span
+                className={`rounded-full px-1.5 py-0 text-[10px] font-extrabold tabular-nums leading-4 ${
+                  scope === 'today'
+                    ? 'bg-emerald-600 text-white'
+                    : todayCount > 0
+                      ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                      : 'bg-surface/80 text-ink-muted'
+                }`}
+              >
+                {todayCount}
+              </span>
             </button>
+
+            <button
+              type="button"
+              role="tab"
+              aria-selected={scope === 'upcoming'}
+              onClick={() => onScopeChange('upcoming')}
+              className={`flex h-full items-center justify-center gap-1.5 rounded-[10px] border px-2 text-xs font-bold transition ${
+                scope === 'upcoming'
+                  ? 'border-amber-400/60 bg-amber-500/16 text-amber-900 shadow-2xs dark:border-amber-400/45 dark:bg-amber-500/18 dark:text-amber-200'
+                  : 'border-transparent text-ink-muted hover:text-ink'
+              }`}
+            >
+              <span>Upcoming</span>
+              <span
+                className={`rounded-full px-1.5 py-0 text-[10px] font-extrabold tabular-nums leading-4 ${
+                  scope === 'upcoming'
+                    ? 'bg-amber-500 text-white'
+                    : upcomingCount > 0
+                      ? 'bg-amber-500/18 text-amber-800 dark:bg-amber-500/20 dark:text-amber-200'
+                      : 'bg-surface/80 text-ink-muted'
+                }`}
+              >
+                {upcomingCount}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              role="tab"
+              aria-selected={scope === 'date'}
+              onClick={() => onScopeChange('date')}
+              className={`flex h-full items-center justify-center gap-1 rounded-[10px] border px-2 text-xs font-bold transition ${
+                scope === 'date'
+                  ? 'border-hairline bg-surface text-ink shadow-2xs'
+                  : 'border-transparent text-ink-muted hover:text-ink'
+              }`}
+            >
+              <CalendarDays size={13} className="shrink-0 text-brand" />
+              <span className="truncate">
+                {scope === 'date' ? compactDateLabel : 'Pick Date'}
+              </span>
+            </button>
+          </div>
+
+          {scope === 'date' ? (
+            <input
+              aria-label="Queue date"
+              type="date"
+              value={date}
+              onChange={(e) => onDateChange(e.target.value)}
+              className="h-9 w-[138px] shrink-0 rounded-xl border border-mintborder bg-tint/50 px-2.5 text-xs font-bold tabular-nums text-ink outline-none focus:border-brand"
+            />
           ) : null}
 
-          <div className="relative min-w-0 w-[190px]">
+          <div className="relative w-[176px] min-w-0 shrink-0">
             <select
               aria-label="Filter by stylist"
               value={stylistId}

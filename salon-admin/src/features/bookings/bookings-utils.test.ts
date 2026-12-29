@@ -286,6 +286,8 @@ describe('bookings normalization & filters', () => {
     expect(getCutoffBypassAction('BOOKED', 'REMINDER_2H')?.label).toBe('Skip Reminder');
     expect(getCutoffBypassAction('BOOKED', 'CUTOFF_60M')?.nextStatus).toBe('CONFIRMED');
     expect(getCutoffBypassAction('BOOKED', 'CUTOFF_60M')?.label).toBe('Confirm Slot');
+    expect(getCutoffBypassAction('CONFIRMED', 'ARRIVAL_15M')?.nextStatus).toBe('ON_THE_WAY');
+    expect(getCutoffBypassAction('CONFIRMED', 'ARRIVAL_15M')?.label).toBe('Skip Reminder');
     expect(getCutoffBypassAction('CONFIRMED', 'CUTOFF_10M')?.nextStatus).toBe('ON_THE_WAY');
     expect(getCutoffBypassAction('CONFIRMED', 'CUTOFF_10M')?.label).toBe('Mark On The Way');
     expect(getCutoffBypassAction('COMPLETED', 'NONE')).toBeNull();
@@ -512,6 +514,16 @@ describe('bookings normalization & filters', () => {
 
     const filteredByStylist = summarizeUpcomingBookings(items, '2026-12-28', 'st-1');
     expect(filteredByStylist.totalActive).toBe(2);
+
+    // When today IS 2026-12-30, Today's 2 bookings count only in todayCount and are excluded from Upcoming
+    const onDec30 = summarizeUpcomingBookings(items, '2026-12-30');
+    expect(onDec30.todayCount).toBe(2);
+    expect(onDec30.totalActive).toBe(1);
+    expect(onDec30.bookedCount).toBe(1);
+    expect(onDec30.needsAction.total).toBe(0);
+    expect(onDec30.dates.map((d) => [d.isoDate, d.count])).toEqual([
+      ['2027-01-01', 1],
+    ]);
   });
 
   it('counts down PENDING_ACCEPTANCE from createdAt when expiresAt is absent instead of freezing at 5m 00s', () => {

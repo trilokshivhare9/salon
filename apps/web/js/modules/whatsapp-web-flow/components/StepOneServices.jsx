@@ -1,8 +1,9 @@
-import React, { useMemo } from 'react';
-import { CheckCircle2, Lock, Search, X } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Check, ChevronDown, Search, X } from 'lucide-react';
 import styles from '../styles/booking-flow.module.css';
 import {
   AUDIENCE_OPTIONS,
+  formatCategoryEmoji,
   formatCategoryLabel,
   isServiceAllowedForAudience,
 } from '../utils/booking-helpers';
@@ -10,7 +11,6 @@ import { ServiceCard } from './ServiceCard';
 
 export function StepOneServices({
   salon,
-  maskedPhone,
   availableGenders,
   selectedGender,
   onSelectGender,
@@ -25,6 +25,20 @@ export function StepOneServices({
   notice,
   onDismissNotice,
 }) {
+  const [catMenuOpen, setCatMenuOpen] = useState(false);
+  const catPickerRef = useRef(null);
+
+  useEffect(() => {
+    if (!catMenuOpen) return undefined;
+    const handleOutside = (e) => {
+      if (catPickerRef.current && !catPickerRef.current.contains(e.target)) {
+        setCatMenuOpen(false);
+      }
+    };
+    document.addEventListener('pointerdown', handleOutside);
+    return () => document.removeEventListener('pointerdown', handleOutside);
+  }, [catMenuOpen]);
+
   const allServices = salon?.services || [];
   const selectedSet = useMemo(() => new Set(selectedServiceIds), [selectedServiceIds]);
 
@@ -41,7 +55,12 @@ export function StepOneServices({
       const catId = cat.id || cat.name;
       const count = audienceServices.filter((s) => (s.categoryId || s.category) === catId).length;
       if (count > 0) {
-        map.set(catId, { id: catId, label: formatCategoryLabel(cat.name), count });
+        map.set(catId, {
+          id: catId,
+          label: formatCategoryLabel(cat.name),
+          emoji: formatCategoryEmoji(cat.icon, cat.name),
+          count,
+        });
       }
     }
     for (const svc of audienceServices) {
@@ -50,6 +69,7 @@ export function StepOneServices({
         map.set(catId, {
           id: catId,
           label: formatCategoryLabel(svc.category || 'General'),
+          emoji: formatCategoryEmoji(svc.categoryIcon, svc.category || 'General'),
           count: audienceServices.filter((s) => (s.categoryId || s.category || 'General') === catId).length,
         });
       }
@@ -61,6 +81,11 @@ export function StepOneServices({
     if (activeCategoryId === 'ALL') return 'ALL';
     return categories.some((c) => c.id === activeCategoryId) ? activeCategoryId : 'ALL';
   }, [activeCategoryId, categories]);
+
+  const selectedCategory = useMemo(
+    () => categories.find((c) => c.id === effectiveCategoryId) || null,
+    [categories, effectiveCategoryId],
+  );
 
   const filteredServices = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -86,19 +111,6 @@ export function StepOneServices({
   return (
     <>
       <div className={styles.controlsCard}>
-        <div className={styles.trustStrip}>
-          <span className={styles.trustBadge}>
-            <CheckCircle2 size={13} />
-            Pay at Salon • Instant Booking
-          </span>
-          {maskedPhone ? (
-            <span className={styles.phoneBadge}>
-              <Lock size={11} />
-              {maskedPhone}
-            </span>
-          ) : null}
-        </div>
-
         {visibleGenders.length > 1 ? (
           <div className={styles.segmentedBar} role="tablist" aria-label="Booking For">
             {visibleGenders.map((g) => (
@@ -112,63 +124,125 @@ export function StepOneServices({
                 }`}
                 onClick={() => onSelectGender(g.id)}
               >
-                {g.label}
+                <span aria-hidden="true">{g.badge}</span>
+                <span>{g.label}</span>
               </button>
             ))}
           </div>
         ) : null}
 
-        <div className={styles.searchWrap}>
-          <Search size={16} className={styles.searchIcon} />
-          <input
-            type="search"
-            className={styles.searchInput}
-            placeholder="Search haircut, beard, facial..."
-            value={searchQuery}
-            onChange={(e) => onSearchChange(e.target.value)}
-            aria-label="Search salon services"
-          />
-          {searchQuery ? (
-            <button
-              type="button"
-              className={styles.searchClearBtn}
-              onClick={() => onSearchChange('')}
-              aria-label="Clear search"
-            >
-              <X size={14} />
-            </button>
-          ) : null}
-        </div>
+        <div className={styles.searchFilterRow}>
+          <div className={styles.searchWrap}>
+            <Search size={14} className={styles.searchIcon} />
+            <input
+              type="search"
+              className={styles.searchInput}
+              placeholder="Search services..."
+              value={searchQuery}
+              onChange={(e) => onSearchChange(e.target.value)}
+              aria-label="Search salon services"
+            />
+            {searchQuery ? (
+              <button
+                type="button"
+                className={styles.searchClearBtn}
+                onClick={() => onSearchChange('')}
+                aria-label="Clear search"
+              >
+                <X size={12} />
+              </button>
+            ) : null}
+          </div>
 
-        <nav className={styles.catTabs} aria-label="Service Categories">
-          <button
-            type="button"
-            className={`${styles.catTab} ${
-              effectiveCategoryId === 'ALL' && !searchQuery.trim() ? styles.catTabActive : ''
-            }`}
-            onClick={() => {
-              onSearchChange('');
-              onSelectCategory('ALL');
-            }}
-          >
-            All
-          </button>
-          {categories.map((cat) => (
+          <div className={styles.catDropdownWrap} ref={catPickerRef}>
             <button
-              key={cat.id}
               type="button"
-              className={`${styles.catTab} ${
-                effectiveCategoryId === cat.id && !searchQuery.trim() ? styles.catTabActive : ''
+              className={`${styles.catDropdownBtn} ${
+                effectiveCategoryId !== 'ALL' ? styles.catDropdownBtnActive : ''
               }`}
-              onClick={() => {
-                onSearchChange('');
-                onSelectCategory(cat.id);
-              }}
+              onClick={() => setCatMenuOpen((v) => !v)}
+              aria-expanded={catMenuOpen}
+              aria-haspopup="listbox"
             >
-              {cat.label}
+              <span className={styles.catDropdownEmoji} aria-hidden="true">
+                {selectedCategory ? selectedCategory.emoji : '✨'}
+              </span>
+              <span className={styles.catDropdownLabel}>
+                {selectedCategory ? selectedCategory.label : 'All Categories'}
+              </span>
+              <ChevronDown
+                size={13}
+                className={`${styles.catChevron} ${
+                  catMenuOpen ? styles.catChevronOpen : ''
+                }`}
+              />
             </button>
-          ))}
-        </nav>
+
+            {catMenuOpen ? (
+              <div className={styles.catDropdownMenu} role="listbox" aria-label="Service Categories">
+                <button
+                  type="button"
+                  role="option"
+                  aria-selected={effectiveCategoryId === 'ALL'}
+                  className={`${styles.catMenuItem} ${
+                    effectiveCategoryId === 'ALL' ? styles.catMenuItemActive : ''
+                  }`}
+                  onClick={() => {
+                    onSearchChange('');
+                    onSelectCategory('ALL');
+                    setCatMenuOpen(false);
+                  }}
+                >
+                  <span className={styles.catMenuLeft}>
+                    <span className={styles.catEmojiBox} aria-hidden="true">
+                      ✨
+                    </span>
+                    <span className={styles.catMenuName}>All Categories</span>
+                  </span>
+                  <span className={styles.catMenuRight}>
+                    <span className={styles.catMenuCount}>{audienceServices.length}</span>
+                    {effectiveCategoryId === 'ALL' ? (
+                      <Check size={13} className={styles.catMenuCheck} />
+                    ) : null}
+                  </span>
+                </button>
+
+                {categories.map((cat) => {
+                  const active = effectiveCategoryId === cat.id;
+                  return (
+                    <button
+                      key={cat.id}
+                      type="button"
+                      role="option"
+                      aria-selected={active}
+                      className={`${styles.catMenuItem} ${
+                        active ? styles.catMenuItemActive : ''
+                      }`}
+                      onClick={() => {
+                        onSearchChange('');
+                        onSelectCategory(cat.id);
+                        setCatMenuOpen(false);
+                      }}
+                    >
+                      <span className={styles.catMenuLeft}>
+                        <span className={styles.catEmojiBox} aria-hidden="true">
+                          {cat.emoji}
+                        </span>
+                        <span className={styles.catMenuName}>{cat.label}</span>
+                      </span>
+                      <span className={styles.catMenuRight}>
+                        <span className={styles.catMenuCount}>{cat.count}</span>
+                        {active ? (
+                          <Check size={13} className={styles.catMenuCheck} />
+                        ) : null}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            ) : null}
+          </div>
+        </div>
       </div>
 
       {notice ? (
@@ -200,14 +274,17 @@ export function StepOneServices({
         ) : filteredServices.length === 0 ? (
           <div className={styles.emptyBox}>
             No services match your filter.
-            {searchQuery ? (
+            {searchQuery || effectiveCategoryId !== 'ALL' ? (
               <div>
                 <button
                   type="button"
                   className={styles.emptyResetBtn}
-                  onClick={() => onSearchChange('')}
+                  onClick={() => {
+                    onSearchChange('');
+                    onSelectCategory('ALL');
+                  }}
                 >
-                  Clear search
+                  Show all services
                 </button>
               </div>
             ) : null}

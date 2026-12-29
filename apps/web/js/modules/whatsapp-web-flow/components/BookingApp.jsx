@@ -4,6 +4,7 @@ import styles from '../styles/booking-flow.module.css';
 import {
   buildDateOptions,
   isServiceAllowedForAudience,
+  isSlotWithinMinutes,
   MAX_SELECTED_SERVICES,
   resolveAvailableGenders,
 } from '../utils/booking-helpers';
@@ -245,6 +246,16 @@ export function BookingApp({ token, salonSlug = null }) {
   };
 
   const isBookingStep = view === 'STEP1' || view === 'STEP2';
+  const isQuickSlotSelected = useMemo(
+    () =>
+      isSlotWithinMinutes(
+        selectedDate,
+        selectedStartTime,
+        session?.salon?.timezone || 'Asia/Kolkata',
+        15,
+      ),
+    [selectedDate, selectedStartTime, session?.salon?.timezone],
+  );
 
   return (
     <div className={styles.wfViewport}>
@@ -260,7 +271,6 @@ export function BookingApp({ token, salonSlug = null }) {
             {view === 'STEP1' ? (
               <StepOneServices
                 salon={session?.salon}
-                maskedPhone={session?.maskedPhone}
                 availableGenders={availableGenders}
                 selectedGender={selectedGender}
                 onSelectGender={handleSelectGender}
@@ -313,6 +323,7 @@ export function BookingApp({ token, salonSlug = null }) {
               onRemoveService={handleToggleService}
               onProceedToStep2={handleProceedToStep2}
               selectedStartTime={selectedStartTime}
+              isQuickSlotSelected={isQuickSlotSelected}
               isSubmitting={isSubmitting}
               onConfirmBooking={handleConfirmBooking}
             />

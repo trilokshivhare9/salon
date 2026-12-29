@@ -77,8 +77,14 @@ export function BookingProgressBar({
                     className={`h-1.5 w-1.5 shrink-0 rounded-full ${step.dotClass}`}
                   />
                 ) : null}
-                <span className="truncate sm:hidden">{step.shortLabel}</span>
-                <span className="hidden truncate sm:inline">{step.label}</span>
+                {isMd ? (
+                  <>
+                    <span className="truncate sm:hidden">{step.shortLabel}</span>
+                    <span className="hidden truncate sm:inline">{step.label}</span>
+                  </>
+                ) : (
+                  <span className="truncate">{step.shortLabel}</span>
+                )}
               </div>
             </div>
           );
