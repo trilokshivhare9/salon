@@ -143,6 +143,15 @@ export class AppointmentCreationService {
 
     const timezone = salon.timezone || 'Asia/Kolkata';
     const requestedStylistId = dto.stylistId || dto.staffId;
+    const effectiveDate =
+      dto.date ||
+      (dto.source === BookingSource.WALK_IN
+        ? DateTime.now().setZone(timezone).toISODate()!
+        : '');
+
+    if (!effectiveDate) {
+      throw new BadRequestException('Appointment date is required.');
+    }
 
     // 1. Resolve Services (Multi-service support)
     const serviceIds =
@@ -177,9 +186,23 @@ export class AppointmentCreationService {
 
     // 2. Resolve Customer & SalonUser Identity and Enforce Blocked Customer Policy
     const cleanPhone = sanitizePhone(dto.customerPhone);
+    const noPlusPhone = cleanPhone.replace(/^\+/, '');
+    const rawDigits = dto.customerPhone.replace(/\D/g, '');
+    const last10Digits = rawDigits.length >= 10 ? rawDigits.slice(-10) : cleanPhone;
+
     let user = await this.prisma.user.findUnique({
       where: { phone: cleanPhone },
     });
+    if (!user && typeof this.prisma.user.findFirst === 'function') {
+      user = await this.prisma.user.findFirst({
+        where: {
+          phone: {
+            in: Array.from(new Set([cleanPhone, noPlusPhone, last10Digits])),
+          },
+        },
+        orderBy: { createdAt: 'asc' },
+      });
+    }
 
     if (!user) {
       user = await this.prisma.user.create({
@@ -215,14 +238,21 @@ export class AppointmentCreationService {
       );
     }
 
-    // 3. Verify availability
+    // 3. Verify availability (Walk-Ins share the 15-minute slot step used by walk-in availability lookup)
+    const effectiveCandidateStep =
+      options?.candidateStepMinutes !== undefined
+        ? options.candidateStepMinutes
+        : dto.source === BookingSource.WALK_IN
+          ? 15
+          : undefined;
+
     const availability = await this.availabilityService.getAvailableSlots(
       salonId,
       serviceIds,
-      dto.date,
+      effectiveDate,
       requestedStylistId,
       undefined,
-      options?.candidateStepMinutes,
+      effectiveCandidateStep,
     );
 
     const matchingSlot = availability.availableSlots.find(
@@ -237,7 +267,7 @@ export class AppointmentCreationService {
 
     // Calculate start and end times in local salon timezone
     const [startH, startM] = dto.startTime.split(':').map((v) => parseInt(v, 10));
-    const startDt = DateTime.fromISO(dto.date, { zone: timezone }).set({
+    const startDt = DateTime.fromISO(effectiveDate, { zone: timezone }).set({
       hour: startH,
       minute: startM,
       second: 0,
@@ -248,7 +278,7 @@ export class AppointmentCreationService {
     let effectiveDuration = totalDuration;
     if (matchingSlot.endTime) {
       const [endH, endM] = matchingSlot.endTime.split(':').map((v) => parseInt(v, 10));
-      let slotEndDt = DateTime.fromISO(dto.date, { zone: timezone }).set({
+      let slotEndDt = DateTime.fromISO(effectiveDate, { zone: timezone }).set({
         hour: endH,
         minute: endM,
         second: 0,
@@ -271,12 +301,22 @@ export class AppointmentCreationService {
     }
 
     // Canonical ISO date string for lock identity & date queries
-    const dateStr = dto.date.includes('T') ? dto.date.split('T')[0] : dto.date;
+    const dateStr = effectiveDate.includes('T') ? effectiveDate.split('T')[0] : effectiveDate;
 
     // 4. Global 3-Level Lock Hierarchy & Atomic Transaction
     const key1 = hashToSignedInt32(`salon:${salonId}`);
     const scheduleKey2 = hashToSignedInt32(`schedule:${dayOfWeek}`);
-    const customerKey2 = hashToSignedInt32(`cust:${salonUser.id}:${dateStr}`);
+    const customerKey2 = hashToSignedInt32(`cust:${salonUser.id}`);
+
+    const activeBookingStatuses: AppointmentStatus[] = [
+      AppointmentStatus.PENDING_ACCEPTANCE,
+      AppointmentStatus.BOOKED,
+      AppointmentStatus.CONFIRMED,
+      AppointmentStatus.ON_THE_WAY,
+      AppointmentStatus.CHECKED_IN,
+      AppointmentStatus.SEATED_IN_CHAIR,
+      AppointmentStatus.PENDING_RESCHEDULE,
+    ];
 
     try {
       const createdAppt = await this.prisma.$transaction(
@@ -286,23 +326,59 @@ export class AppointmentCreationService {
             `SELECT pg_advisory_xact_lock_shared(${key1}, ${scheduleKey2})`,
           );
 
-          // Level 2: Acquire customer resource lock
+          // Level 2: Acquire customer resource lock (serialized across all dates for this customer)
           await tx.$executeRawUnsafe(
             `SELECT pg_advisory_xact_lock(${key1}, ${customerKey2})`,
           );
 
-          // Check for salon-scoped customer overlap
-          const customerOverlap = await tx.appointment.findFirst({
+          // Enforce 1 active booking at a time per customer at this salon (walk-in, web & WhatsApp parity)
+          const existingActiveBooking = await tx.appointment.findFirst({
             where: {
               salonId,
               salonUserId: salonUser.id,
-              status: { in: [AppointmentStatus.BOOKED, AppointmentStatus.CONFIRMED, AppointmentStatus.ON_THE_WAY, AppointmentStatus.CHECKED_IN, AppointmentStatus.SEATED_IN_CHAIR] },
-              AND: [
-                { startAt: { lt: endDt.toJSDate() } },
-                { endAt: { gt: startDt.toJSDate() } },
-              ],
+              status: { in: activeBookingStatuses },
+            },
+            orderBy: { startAt: 'asc' },
+            select: {
+              id: true,
+              appointmentNumber: true,
+              status: true,
+              startAt: true,
             },
           });
+
+          if (existingActiveBooking) {
+            const clientName = (user?.name || dto.customerName || '').trim();
+            const whoLabel = clientName ? clientName : 'This client';
+
+            let whenLabel = '';
+            if (existingActiveBooking.startAt) {
+              const apptDt = DateTime.fromJSDate(
+                new Date(existingActiveBooking.startAt),
+                { zone: timezone },
+              );
+              const todayDt = DateTime.now().setZone(timezone).startOf('day');
+              const apptDayStr = apptDt.toISODate();
+              const todayStr = todayDt.toISODate();
+              const tmrwStr = todayDt.plus({ days: 1 }).toISODate();
+              const timeStr = TimeUtility.formatTime12h(
+                existingActiveBooking.startAt,
+                timezone,
+              ).replace(/^0/, '');
+
+              if (apptDayStr === todayStr) {
+                whenLabel = ` today at ${timeStr}`;
+              } else if (apptDayStr === tmrwStr) {
+                whenLabel = ` tomorrow at ${timeStr}`;
+              } else {
+                whenLabel = ` on ${apptDt.toFormat('ccc, d LLL')} at ${timeStr}`;
+              }
+            }
+
+            throw new ConflictException(
+              `${whoLabel} already has a booking${whenLabel}. Please complete or cancel it before adding another.`,
+            );
+          }
 
           // Fetch salon working hours for leave interval evaluation
           const salonWorkingHours = await tx.salonWorkingHours.findUnique({
@@ -338,11 +414,12 @@ export class AppointmentCreationService {
             }
 
             // Re-verify requested stylist has no active leave overlapping this appointment window
-            const targetDateObj = new Date(`${dateStr}T00:00:00.000Z`);
+            const targetDateObj = TimeUtility.toDbDate(dateStr);
             const activeAbsences = await tx.stylistAbsence.findMany({
               where: {
                 salonId,
                 stylistId: requestedStylistId,
+                status: AbsenceStatus.ACTIVE,
                 startDate: { lte: targetDateObj },
                 endDate: { gte: targetDateObj },
               },
@@ -388,11 +465,12 @@ export class AppointmentCreationService {
 
                 if (!overlap) {
                   // Re-verify candidate has no active absence overlapping this appointment window
-                  const targetDateObj = new Date(`${dateStr}T00:00:00.000Z`);
+                  const targetDateObj = TimeUtility.toDbDate(dateStr);
                   const candidateAbsences = await tx.stylistAbsence.findMany({
                     where: {
                       salonId,
                       stylistId: candidateId,
+                      status: AbsenceStatus.ACTIVE,
                       startDate: { lte: targetDateObj },
                       endDate: { gte: targetDateObj },
                     },
@@ -439,13 +517,15 @@ export class AppointmentCreationService {
             throw new ConflictException('Selected specialist is inactive or no longer available.');
           }
 
-          // Re-verify stylist absence status under lock
+          // Re-verify active full-day stylist absence under lock (active leaves only, using resolved dateStr)
+          const lockDateObj = TimeUtility.toDbDate(dateStr);
           const activeAbsence = await tx.stylistAbsence.findFirst({
             where: {
               salonId,
               stylistId: assignedStylistId!,
-              startDate: { lte: new Date(`${dto.date}T00:00:00.000Z`) },
-              endDate: { gte: new Date(`${dto.date}T00:00:00.000Z`) },
+              status: AbsenceStatus.ACTIVE,
+              startDate: { lte: lockDateObj },
+              endDate: { gte: lockDateObj },
             },
           });
           if (activeAbsence && !activeAbsence.isPartialDay) {
@@ -539,6 +619,19 @@ export class AppointmentCreationService {
             bookingType = (initialStatus === AppointmentStatus.PENDING_ACCEPTANCE || dto.source === BookingSource.QUICK_BOOK)
               ? BookingType.QUICK
               : BookingType.NORMAL;
+          } else if (dto.source === BookingSource.WALK_IN) {
+            // Desk / Walk-In bookings never go into QUICK_BOOK PENDING_ACCEPTANCE:
+            //   <= 15m from now -> CHECKED_IN (Arrived immediately -> Seat in Chair)
+            //   15m..2h from now -> CONFIRMED (15m arrival reminder active)
+            //   > 2h from now -> BOOKED (2h + 15m reminders active)
+            bookingType = BookingType.NORMAL;
+            if (isImmediateQuickWindow) {
+              initialStatus = AppointmentStatus.CHECKED_IN;
+            } else if (leadTimeMinutes > 120) {
+              initialStatus = AppointmentStatus.BOOKED;
+            } else {
+              initialStatus = AppointmentStatus.CONFIRMED;
+            }
           } else if (isImmediateQuickWindow) {
             bookingType = BookingType.QUICK;
             initialStatus = AppointmentStatus.PENDING_ACCEPTANCE;
@@ -566,7 +659,7 @@ export class AppointmentCreationService {
               serviceNameSnapshot,
               durationMinutes: effectiveDuration,
               price: totalPrice,
-              appointmentDate: TimeUtility.toDbDate(dto.date),
+              appointmentDate: TimeUtility.toDbDate(effectiveDate),
               startAt: startDt.toJSDate(),
               endAt: endDt.toJSDate(),
               bookingType,
@@ -599,7 +692,12 @@ export class AppointmentCreationService {
               appointmentId: appointment.id,
               userId: user.id,
               recipientPhone: cleanPhone,
-              messageBody: `Your appointment #${appointment.appointmentNumber} for ${serviceNameSnapshot} is confirmed for ${dto.date} at ${dto.startTime}.`,
+              messageBody:
+                dto.source === BookingSource.WALK_IN
+                  ? initialStatus === AppointmentStatus.CHECKED_IN
+                    ? `Walk-in check-in #${appointment.appointmentNumber} for ${serviceNameSnapshot} scheduled today at ${dto.startTime}.`
+                    : `Your booking #${appointment.appointmentNumber} for ${serviceNameSnapshot} is scheduled for ${effectiveDate} at ${dto.startTime}.`
+                  : `Your appointment #${appointment.appointmentNumber} for ${serviceNameSnapshot} is confirmed for ${effectiveDate} at ${dto.startTime}.`,
               status: 'PENDING',
             },
           });

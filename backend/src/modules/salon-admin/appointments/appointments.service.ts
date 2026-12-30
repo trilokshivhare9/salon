@@ -33,6 +33,8 @@ import {
 } from './conflicts/schedule-conflict-resolution.engine';
 import { AppointmentStatus, BookingSource, ClientEtaStatus } from '@prisma/client';
 import { Observable } from 'rxjs';
+import { DateTime } from 'luxon';
+import { TimeUtility } from '../../../common/utils/time.utility';
 import {
   appointmentInclude,
   formatAppointment,
@@ -239,6 +241,110 @@ export class AppointmentsService {
 
   async getSalonAppointments(salonId: string, dateStr?: string, status?: AppointmentStatus) {
     return this.getAppointments(salonId, { startDate: dateStr, status });
+  }
+
+  async getWalkInAvailability(
+    salonId: string,
+    serviceIds: string[],
+    stylistId?: string,
+    requestedDate?: string,
+  ) {
+    this.ensureInitializedServices();
+    const salon = await this.prisma.salon.findUnique({
+      where: { id: salonId },
+      select: { id: true, status: true, timezone: true, maxAdvanceDays: true },
+    });
+    if (!salon || salon.status !== 'ACTIVE') {
+      throw new NotFoundException('Salon is inactive or not found.');
+    }
+
+    const timezone = salon.timezone || TimeUtility.DEFAULT_TIMEZONE;
+    const todayDt = DateTime.now().setZone(timezone).startOf('day');
+    const todayStr = todayDt.toISODate()!;
+    const targetDate = requestedDate && /^\d{4}-\d{2}-\d{2}$/.test(requestedDate)
+      ? requestedDate
+      : todayStr;
+
+    const dayCount = Math.max(1, Math.min(Number(salon.maxAdvanceDays || 3), 7));
+    const availableDates = Array.from({ length: dayCount }, (_, offset) => {
+      const d = todayDt.plus({ days: offset });
+      return {
+        date: d.toISODate()!,
+        label: offset === 0 ? 'Today' : offset === 1 ? 'Tmrw' : d.toFormat('ccc'),
+        subLabel: d.toFormat('d LLL'),
+      };
+    });
+
+    const [qualifiedStylists, availability] = await Promise.all([
+      this.availabilityService!.getQualifiedStylists(salonId, serviceIds, {
+        targetDate,
+        enrichStatus: true,
+      }),
+      this.availabilityService!.getAvailableSlots(
+        salonId,
+        serviceIds,
+        targetDate,
+        undefined,
+        undefined,
+        15,
+        0,
+      ),
+    ]);
+
+    const earliestSlotMap = new Map<string, string>();
+    for (const slot of availability.availableSlots || []) {
+      for (const id of slot.eligibleStaffIds || []) {
+        if (!earliestSlotMap.has(id)) {
+          earliestSlotMap.set(id, slot.startTime);
+        }
+      }
+    }
+
+    const filteredSlots = stylistId
+      ? (availability.availableSlots || []).filter((slot) =>
+          (slot.eligibleStaffIds || []).includes(stylistId),
+        )
+      : availability.availableSlots || [];
+
+    let effectiveStatus = availability.status;
+    let effectiveStatusReason = availability.statusReason;
+
+    if (stylistId && filteredSlots.length === 0) {
+      const matchedStylist = qualifiedStylists.find((st: any) => st.id === stylistId);
+      if (matchedStylist) {
+        if (matchedStylist.operationalStatus === 'ON_LEAVE') {
+          effectiveStatus = 'STAFF_UNAVAILABLE';
+          effectiveStatusReason =
+            matchedStylist.statusReason ||
+            `${matchedStylist.name} is on leave on this date.`;
+        } else if (matchedStylist.operationalStatus === 'WEEKLY_OFF') {
+          effectiveStatus = 'STAFF_UNAVAILABLE';
+          effectiveStatusReason = `${matchedStylist.name} has a weekly off or no remaining slots on this date.`;
+        } else if (effectiveStatus === 'AVAILABLE') {
+          effectiveStatus = 'STAFF_UNAVAILABLE';
+          effectiveStatusReason = `No free slots remaining for ${matchedStylist.name} on this date.`;
+        }
+      }
+    }
+
+    return {
+      date: targetDate,
+      todayDate: todayStr,
+      salonTimezone: timezone,
+      availableDates,
+      serviceDurationMinutes: availability.serviceDurationMinutes,
+      status: effectiveStatus,
+      statusReason: effectiveStatusReason,
+      qualifiedStylists: qualifiedStylists.map((st: any) => ({
+        id: st.id,
+        name: st.name,
+        operationalStatus: st.operationalStatus || 'AVAILABLE',
+        statusLabel: st.statusLabel || null,
+        statusReason: st.statusReason || null,
+        earliestSlotTime: earliestSlotMap.get(st.id) || null,
+      })),
+      availableSlots: filteredSlots,
+    };
   }
 
   async getAppointmentById(salonId: string, appointmentId: string) {

@@ -163,6 +163,23 @@ export const ENDPOINTS = {
       return `/appointments/queue${str ? `?${str}` : ''}`;
     },
     CREATE: '/appointments',
+    WALK_IN_AVAILABILITY: (params: {
+      serviceIds: string[];
+      stylistId?: string;
+      date?: string;
+    }) => {
+      const qs = new URLSearchParams();
+      if (params.serviceIds.length > 0) {
+        qs.set('serviceIds', params.serviceIds.join(','));
+      }
+      if (params.stylistId) {
+        qs.set('stylistId', params.stylistId);
+      }
+      if (params.date) {
+        qs.set('date', params.date);
+      }
+      return `/appointments/walk-in/availability?${qs.toString()}`;
+    },
     DETAIL: (id: string) => `/appointments/${encodeURIComponent(id)}`,
     STATUS: (id: string) => `/appointments/${encodeURIComponent(id)}/status`,
     RESCHEDULE: (id: string) => `/appointments/${encodeURIComponent(id)}/reschedule`,

@@ -5,6 +5,7 @@ import {
   IsNotEmpty,
   IsOptional,
   IsString,
+  ValidateIf,
 } from 'class-validator';
 import { AppointmentStatus, BookingSource, CancelledBy } from '@prisma/client';
 
@@ -24,9 +25,10 @@ export class CreateAppointmentDto {
   @IsOptional()
   staffId?: string; // backwards compatibility
 
+  @ValidateIf((o) => o.source !== BookingSource.WALK_IN || o.date !== undefined)
   @IsDateString()
   @IsNotEmpty()
-  date: string; // "YYYY-MM-DD"
+  date?: string; // "YYYY-MM-DD" (resolved to salon today automatically for WALK_IN)
 
   @IsString()
   @IsNotEmpty()

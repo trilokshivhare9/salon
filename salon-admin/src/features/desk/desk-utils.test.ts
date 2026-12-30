@@ -205,4 +205,28 @@ describe('desk queue actions and floor metrics', () => {
       ),
     ).toEqual(['a-rejected']);
   });
+
+  it('validates service-first walkInSchema without requiring manual date input', () => {
+    const valid = walkInSchema.safeParse({
+      customerPhone: '9876543210',
+      customerName: 'Rahul',
+      serviceIds: ['srv-1'],
+      startTime: '14:15',
+    });
+    expect(valid.success).toBe(true);
+
+    const missingSlot = walkInSchema.safeParse({
+      customerPhone: '9876543210',
+      serviceIds: ['srv-1'],
+      startTime: '',
+    });
+    expect(missingSlot.success).toBe(false);
+
+    const checkedInActions = getQueueActionsForStatus('CHECKED_IN');
+    expect(checkedInActions.primaryAction).toEqual({
+      label: 'Seat in Chair',
+      nextStatus: 'SEATED_IN_CHAIR',
+    });
+    expect(checkedInActions.secondarySeatAction).toBeNull();
+  });
 });

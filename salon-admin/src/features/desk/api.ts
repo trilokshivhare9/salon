@@ -9,6 +9,7 @@ import type {
   QueuePayload,
   SalonProfile,
   StaffMember,
+  WalkInAvailabilityResponse,
 } from '@/features/desk/types';
 
 function unwrapArray<T>(raw: unknown): T[] {
@@ -51,12 +52,23 @@ export const deskApi = {
     return unwrapArray<CatalogService>(res);
   },
 
+  getWalkInAvailability(
+    serviceIds: string[],
+    stylistId?: string,
+    date?: string,
+  ): Promise<WalkInAvailabilityResponse> {
+    return apiRequest<WalkInAvailabilityResponse>(
+      ENDPOINTS.APPOINTMENTS.WALK_IN_AVAILABILITY({ serviceIds, stylistId, date }),
+      { method: 'GET' },
+    );
+  },
+
   createWalkIn(payload: {
     customerPhone: string;
     customerName?: string;
     serviceIds: string[];
     stylistId?: string;
-    date: string;
+    date?: string;
     startTime: string;
     notes?: string;
   }): Promise<QueueItem> {
@@ -68,7 +80,7 @@ export const deskApi = {
         serviceIds: payload.serviceIds,
         serviceId: payload.serviceIds[0],
         stylistId: payload.stylistId || undefined,
-        date: payload.date,
+        ...(payload.date ? { date: payload.date } : {}),
         startTime: payload.startTime,
         source: 'WALK_IN',
         notes: payload.notes || undefined,

@@ -32,6 +32,7 @@ import { RolesGuard } from '../../../common/guards/roles.guard';
 import { CurrentSalonId } from '../../../common/decorators/tenant.decorator';
 import { CurrentUser, AuthenticatedUser } from '../../../common/decorators/current-user.decorator';
 import { Public } from '../../../common/decorators/public.decorator';
+import { Roles } from '../../../common/decorators/roles.decorator';
 import { AppointmentStatus, AdminRole } from '@prisma/client';
 import { Observable, interval, merge } from 'rxjs';
 import { map } from 'rxjs/operators';
@@ -140,6 +141,34 @@ export class AppointmentsController {
     @Query() query: GetQueueQueryDto,
   ) {
     return this.queueService.getQueue(salonId, query);
+  }
+
+  @Roles(AdminRole.SALON_OWNER, AdminRole.SUPER_ADMIN)
+  @Get('walk-in/availability')
+  async getWalkInAvailability(
+    @CurrentSalonId() salonId: string,
+    @Query('serviceIds') serviceIds?: string | string[],
+    @Query('stylistId') stylistId?: string,
+    @Query('staffId') staffId?: string,
+    @Query('date') date?: string,
+  ) {
+    const rawList = Array.isArray(serviceIds)
+      ? serviceIds
+      : typeof serviceIds === 'string'
+        ? serviceIds.split(',')
+        : [];
+    const parsedServiceIds = Array.from(
+      new Set(rawList.map((id) => id.trim()).filter(Boolean)),
+    );
+    if (parsedServiceIds.length === 0) {
+      throw new BadRequestException('At least one serviceId is required.');
+    }
+    return this.appointmentsService.getWalkInAvailability(
+      salonId,
+      parsedServiceIds,
+      (stylistId || staffId)?.trim() || undefined,
+      date?.trim() || undefined,
+    );
   }
 
   @Get(':id')

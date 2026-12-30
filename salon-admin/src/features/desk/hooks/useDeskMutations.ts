@@ -112,9 +112,16 @@ export function useDeskMutations() {
 
   const walkInMutation = useMutation({
     mutationFn: deskApi.createWalkIn,
-    onSuccess: () => {
+    onSuccess: (created) => {
       invalidateDesk();
-      showToast('Walk-in added to today’s schedule!', 'success');
+      const status = String(created?.status || '').toUpperCase();
+      if (status === 'CHECKED_IN') {
+        showToast('Walk-in arrived — ready to seat in chair!', 'success');
+      } else if (status === 'CONFIRMED') {
+        showToast('Slot confirmed — 15m arrival reminder active!', 'success');
+      } else {
+        showToast('Slot booked — 2h & 15m reminders scheduled!', 'success');
+      }
     },
     onError: (err: unknown) => {
       showToast(err instanceof Error ? err.message : 'Could not create walk-in.', 'error');

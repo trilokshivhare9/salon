@@ -102,7 +102,14 @@ export interface CatalogService {
   id: string;
   name: string;
   category?: string | null;
+  categoryId?: string | null;
+  serviceCategory?: {
+    id?: string;
+    name?: string;
+    icon?: string | null;
+  } | null;
   gender?: string | null;
+  targetGender?: string | null;
   durationMinutes: number;
   price: number | string;
   status?: string;
@@ -206,4 +213,42 @@ export interface DashboardSummary {
     remaining: number;
     percentUsed: number;
   };
+}
+
+export interface WalkInQualifiedStylist {
+  id: string;
+  name: string;
+  operationalStatus: string;
+  statusLabel: string | null;
+  statusReason: string | null;
+  earliestSlotTime?: string | null;
+}
+
+export interface WalkInAvailableSlot {
+  startTime: string;
+  endTime: string;
+  isoStartTime: string;
+  isoEndTime: string;
+  availableStaffCount: number;
+  eligibleStaffIds: string[];
+  isSqueezed?: boolean;
+  squeezedMinutes?: number;
+}
+
+export interface WalkInDateOption {
+  date: string;
+  label: string;
+  subLabel: string;
+}
+
+export interface WalkInAvailabilityResponse {
+  date: string;
+  todayDate?: string;
+  salonTimezone: string;
+  availableDates?: WalkInDateOption[];
+  serviceDurationMinutes: number;
+  status: string;
+  statusReason?: string;
+  qualifiedStylists: WalkInQualifiedStylist[];
+  availableSlots: WalkInAvailableSlot[];
 }
