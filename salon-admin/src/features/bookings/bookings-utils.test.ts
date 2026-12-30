@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { resolveBookingDateRange } from '@/features/bookings/utils/date-presets';
 import {
   bookingMatchesNeedsAction,
@@ -462,68 +462,74 @@ describe('bookings normalization & filters', () => {
 
   it('summarizes upcoming future bookings across dates for quick jump navigation', () => {
     const fixedNow = new Date(2026, 11, 28, 12, 0, 0);
-    expect(resolveBookingDateRange('upcoming30d', '', '', fixedNow)).toEqual({
-      startDate: '2026-12-28',
-      endDate: '2027-01-27',
-    });
+    vi.useFakeTimers();
+    vi.setSystemTime(fixedNow);
+    try {
+      expect(resolveBookingDateRange('upcoming30d', '', '', fixedNow)).toEqual({
+        startDate: '2026-12-28',
+        endDate: '2027-01-27',
+      });
 
-    const items = [
-      normalizeAppointmentRecord({
-        id: 'u-1',
-        status: 'PENDING_ACCEPTANCE',
-        startAt: '2026-12-30T10:30:00+05:30',
-        endAt: '2026-12-30T11:15:00+05:30',
-        stylist: { id: 'st-1', name: 'Trilok' },
-        user: { id: 'c1', name: 'Ananya' },
-      }),
-      normalizeAppointmentRecord({
-        id: 'u-2',
-        status: 'BOOKED',
-        startAt: '2026-12-30T15:30:00+05:30',
-        endAt: '2026-12-30T16:00:00+05:30',
-        stylist: { id: 'st-2', name: 'Aarav' },
-        user: { id: 'c2', name: 'Kabir' },
-      }),
-      normalizeAppointmentRecord({
-        id: 'u-3',
-        status: 'CONFIRMED',
-        startAt: '2027-01-01T11:30:00+05:30',
-        endAt: '2027-01-01T12:30:00+05:30',
-        stylist: { id: 'st-1', name: 'Trilok' },
-        user: { id: 'c3', name: 'Riya' },
-      }),
-      normalizeAppointmentRecord({
-        id: 'u-cancelled',
-        status: 'CANCELLED',
-        startAt: '2027-01-01T14:00:00+05:30',
-        endAt: '2027-01-01T14:30:00+05:30',
-        stylist: { id: 'st-1', name: 'Trilok' },
-        user: { id: 'c4', name: 'Skip' },
-      }),
-    ];
+      const items = [
+        normalizeAppointmentRecord({
+          id: 'u-1',
+          status: 'PENDING_ACCEPTANCE',
+          startAt: '2026-12-30T10:30:00+05:30',
+          endAt: '2026-12-30T11:15:00+05:30',
+          stylist: { id: 'st-1', name: 'Trilok' },
+          user: { id: 'c1', name: 'Ananya' },
+        }),
+        normalizeAppointmentRecord({
+          id: 'u-2',
+          status: 'BOOKED',
+          startAt: '2026-12-30T15:30:00+05:30',
+          endAt: '2026-12-30T16:00:00+05:30',
+          stylist: { id: 'st-2', name: 'Aarav' },
+          user: { id: 'c2', name: 'Kabir' },
+        }),
+        normalizeAppointmentRecord({
+          id: 'u-3',
+          status: 'CONFIRMED',
+          startAt: '2027-01-01T11:30:00+05:30',
+          endAt: '2027-01-01T12:30:00+05:30',
+          stylist: { id: 'st-1', name: 'Trilok' },
+          user: { id: 'c3', name: 'Riya' },
+        }),
+        normalizeAppointmentRecord({
+          id: 'u-cancelled',
+          status: 'CANCELLED',
+          startAt: '2027-01-01T14:00:00+05:30',
+          endAt: '2027-01-01T14:30:00+05:30',
+          stylist: { id: 'st-1', name: 'Trilok' },
+          user: { id: 'c4', name: 'Skip' },
+        }),
+      ];
 
-    const summary = summarizeUpcomingBookings(items, '2026-12-28');
-    expect(summary.totalActive).toBe(3);
-    expect(summary.todayCount).toBe(0);
-    expect(summary.bookedCount).toBe(2);
-    expect(summary.needsAction.total).toBe(1);
-    expect(summary.dates.map((d) => [d.isoDate, d.count])).toEqual([
-      ['2026-12-30', 2],
-      ['2027-01-01', 1],
-    ]);
+      const summary = summarizeUpcomingBookings(items, '2026-12-28');
+      expect(summary.totalActive).toBe(3);
+      expect(summary.todayCount).toBe(0);
+      expect(summary.bookedCount).toBe(2);
+      expect(summary.needsAction.total).toBe(1);
+      expect(summary.dates.map((d) => [d.isoDate, d.count])).toEqual([
+        ['2026-12-30', 2],
+        ['2027-01-01', 1],
+      ]);
 
-    const filteredByStylist = summarizeUpcomingBookings(items, '2026-12-28', 'st-1');
-    expect(filteredByStylist.totalActive).toBe(2);
+      const filteredByStylist = summarizeUpcomingBookings(items, '2026-12-28', 'st-1');
+      expect(filteredByStylist.totalActive).toBe(2);
 
-    // When today IS 2026-12-30, Today's 2 bookings count only in todayCount and are excluded from Upcoming
-    const onDec30 = summarizeUpcomingBookings(items, '2026-12-30');
-    expect(onDec30.todayCount).toBe(2);
-    expect(onDec30.totalActive).toBe(1);
-    expect(onDec30.bookedCount).toBe(1);
-    expect(onDec30.needsAction.total).toBe(0);
-    expect(onDec30.dates.map((d) => [d.isoDate, d.count])).toEqual([
-      ['2027-01-01', 1],
-    ]);
+      // When today IS 2026-12-30, Today's 2 bookings count only in todayCount and are excluded from Upcoming
+      const onDec30 = summarizeUpcomingBookings(items, '2026-12-30');
+      expect(onDec30.todayCount).toBe(2);
+      expect(onDec30.totalActive).toBe(1);
+      expect(onDec30.bookedCount).toBe(1);
+      expect(onDec30.needsAction.total).toBe(0);
+      expect(onDec30.dates.map((d) => [d.isoDate, d.count])).toEqual([
+        ['2027-01-01', 1],
+      ]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('counts down PENDING_ACCEPTANCE from createdAt when expiresAt is absent instead of freezing at 5m 00s', () => {

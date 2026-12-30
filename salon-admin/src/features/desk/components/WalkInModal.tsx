@@ -389,8 +389,14 @@ export function WalkInModal({
     retry: 1,
   });
 
-  const qualifiedStylists = availabilityQuery.data?.qualifiedStylists ?? [];
-  const availableSlots = availabilityQuery.data?.availableSlots ?? [];
+  const qualifiedStylists = useMemo(
+    () => availabilityQuery.data?.qualifiedStylists ?? [],
+    [availabilityQuery.data?.qualifiedStylists],
+  );
+  const availableSlots = useMemo(
+    () => availabilityQuery.data?.availableSlots ?? [],
+    [availabilityQuery.data?.availableSlots],
+  );
   const serverDate = availabilityQuery.data?.date || selectedDate;
 
   const dateOptions = useMemo(() => {
