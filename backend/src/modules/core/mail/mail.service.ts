@@ -1,5 +1,6 @@
 import { Injectable, Logger, ServiceUnavailableException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { randomUUID } from 'crypto';
 import * as nodemailer from 'nodemailer';
 
 @Injectable()
@@ -9,21 +10,41 @@ export class MailService {
   private isConfigured = false;
   private readonly fromAddress: string;
   private readonly supportEmail: string;
+  private readonly senderEmail: string;
+  private readonly senderDomain: string;
+  private readonly replyToAddress: string;
 
   constructor(private configService: ConfigService) {
     const host = this.configService.get<string>('SMTP_HOST') || process.env.SMTP_HOST;
     const port = Number(this.configService.get<string>('SMTP_PORT') || process.env.SMTP_PORT || 465);
     const secure = (this.configService.get<string>('SMTP_SECURE') || process.env.SMTP_SECURE) !== 'false';
-    const user = this.configService.get<string>('SMTP_USER') || process.env.SMTP_USER;
-    const pass = this.configService.get<string>('SMTP_PASS') || process.env.SMTP_PASS;
-    this.supportEmail =
+    const user = (this.configService.get<string>('SMTP_USER') || process.env.SMTP_USER || '').trim();
+    const pass = (this.configService.get<string>('SMTP_PASS') || process.env.SMTP_PASS || '').trim();
+    this.supportEmail = (
       this.configService.get<string>('SUPPORT_EMAIL') ||
       process.env.SUPPORT_EMAIL ||
-      'support@styleslot.in';
-    this.fromAddress =
+      'support@styleslot.in'
+    ).trim();
+
+    const configuredFrom = (
       this.configService.get<string>('SMTP_FROM') ||
       process.env.SMTP_FROM ||
-      `"StyleSlot" <${this.supportEmail}>`;
+      ''
+    ).trim();
+
+    // Align the From mailbox with SMTP_USER by default so Gmail/SMTP relays do not fail SPF/DMARC alignment.
+    this.fromAddress =
+      configuredFrom ||
+      (user ? `"StyleSlot" <${user}>` : `"StyleSlot" <${this.supportEmail}>`);
+
+    const angleMatch = this.fromAddress.match(/<([^>]+)>/);
+    this.senderEmail = (angleMatch?.[1] || user || this.supportEmail).trim();
+    this.senderDomain = (this.senderEmail.split('@')[1] || 'styleslot.in').toLowerCase();
+    const supportDomain = (this.supportEmail.split('@')[1] || '').toLowerCase();
+    this.replyToAddress =
+      supportDomain && supportDomain === this.senderDomain
+        ? this.supportEmail
+        : this.senderEmail;
 
     if (user && pass) {
       try {
@@ -121,58 +142,138 @@ export class MailService {
 </html>`;
   }
 
-  private buildOtpCardHtml(otp: string, label: string): string {
-    const safeOtp = this.escapeHtml(otp);
-    const safeLabel = this.escapeHtml(label);
-    return `
-      <div style="background-color:#ECFDF5;border:1.5px solid #109648;border-radius:14px;padding:22px 16px;text-align:center;margin:20px 0;">
-        <div style="font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:0.1em;color:#0B7A3B;margin-bottom:8px;">
-          ${safeLabel}
-        </div>
-        <div style="font-family:'SFMono-Regular',Consolas,'Liberation Mono',Menlo,monospace;font-size:34px;font-weight:900;letter-spacing:0.26em;color:#0F172A;">
-          ${safeOtp}
-        </div>
-      </div>
-    `;
+  /**
+   * Dispatches mail with consistent transactional headers, unique Message-ID, and domain-aligned Reply-To.
+   */
+  private async sendTransactionalMail(options: {
+    to: string;
+    subject: string;
+    html: string;
+    text: string;
+  }): Promise<void> {
+    if (!this.transporter) {
+      throw new Error('SMTP transporter is not initialized');
+    }
+    const refId = randomUUID();
+    await this.transporter.sendMail({
+      from: this.fromAddress,
+      to: options.to,
+      replyTo: this.replyToAddress,
+      subject: options.subject,
+      html: options.html,
+      text: options.text,
+      messageId: `<${refId}@${this.senderDomain}>`,
+      headers: {
+        'X-Entity-Ref-ID': refId,
+        'Auto-Submitted': 'auto-generated',
+        'X-Auto-Response-Suppress': 'All',
+      },
+    });
   }
 
   /**
-   * Dispatches a 6-digit OTP email to verify salon owner's email during public registration.
+   * Minimal, lightweight transactional HTML layout for OTP codes.
+   * Avoids heavy marketing styling, external links, and mismatched domain URLs that trigger Gmail spam filters.
    */
-  async sendRegistrationEmailOtp(
-    toEmail: string,
-    otp: string,
-    recipientName = 'Salon Owner',
-  ): Promise<boolean> {
-    const subject = `Verify your email for StyleSlot — OTP: ${otp}`;
-    const safeOwner = this.escapeHtml(recipientName || 'Salon Owner');
-    const bodyHtml = `
-      <p style="margin:0 0 14px;font-size:15px;color:#0F172A;">Hi <strong>${safeOwner}</strong>,</p>
-      <p style="margin:0;font-size:14px;line-height:1.6;color:#334155;">
-        Enter this 6-digit verification code on the StyleSlot registration page to confirm your owner email address:
-      </p>
-      ${this.buildOtpCardHtml(otp, 'Email Verification Code')}
-      <ul style="margin:16px 0 0;padding-left:18px;font-size:13px;line-height:1.7;color:#475569;">
-        <li><strong>Valid for 10 minutes:</strong> Use this code right away to unlock registration.</li>
-        <li><strong>Your verified login ID:</strong> You will use this email to sign in and reset passwords.</li>
-        <li><strong>Didn&apos;t try to register?</strong> You can safely ignore this email.</li>
-      </ul>
-    `;
+  private buildTransactionalOtpHtml(params: {
+    subject: string;
+    recipientName: string;
+    introLine: string;
+    otp: string;
+    codeLabel: string;
+    securityNote: string;
+  }): string {
+    const safeSubject = this.escapeHtml(params.subject);
+    const safeOwner = this.escapeHtml(params.recipientName || 'Salon Owner');
+    const safeIntro = this.escapeHtml(params.introLine);
+    const safeOtp = this.escapeHtml(params.otp);
+    const safeLabel = this.escapeHtml(params.codeLabel);
+    const safeSecurityNote = this.escapeHtml(params.securityNote);
 
-    const html = this.buildStyleSlotEmailShell({
-      subject,
-      badge: 'Email Verification',
-      headline: 'Confirm your email address',
-      subtitle: 'One quick step before creating your salon workspace',
-      bodyHtml,
-      footerRecipient: toEmail,
+    return `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>${safeSubject}</title>
+</head>
+<body style="margin:0;padding:24px 12px;background-color:#F8FAFC;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#0F172A;">
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0">
+    <tr>
+      <td align="center">
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:480px;background-color:#FFFFFF;border:1px solid #E2E8F0;border-radius:12px;">
+          <tr>
+            <td style="padding:24px 24px 20px;">
+              <div style="font-size:16px;font-weight:700;color:#0B7A3B;margin-bottom:16px;">
+                StyleSlot
+              </div>
+              <p style="margin:0 0 12px;font-size:15px;line-height:1.5;color:#0F172A;">
+                Hi ${safeOwner},
+              </p>
+              <p style="margin:0 0 18px;font-size:14px;line-height:1.6;color:#334155;">
+                ${safeIntro}
+              </p>
+              <div style="background-color:#F1F5F9;border:1px solid #CBD5E1;border-radius:10px;padding:18px 14px;text-align:center;margin:0 0 18px;">
+                <div style="font-size:11px;font-weight:700;letter-spacing:0.06em;text-transform:uppercase;color:#475569;margin-bottom:6px;">
+                  ${safeLabel}
+                </div>
+                <div style="font-family:'SFMono-Regular',Consolas,'Liberation Mono',Menlo,monospace;font-size:32px;font-weight:800;letter-spacing:0.22em;color:#0F172A;">
+                  ${safeOtp}
+                </div>
+              </div>
+              <p style="margin:0 0 10px;font-size:13px;line-height:1.6;color:#475569;">
+                This code expires in 10 minutes. For your security, never share it with anyone.
+              </p>
+              <p style="margin:0;font-size:13px;line-height:1.6;color:#64748B;">
+                ${safeSecurityNote}
+              </p>
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>`;
+  }
+
+  private async dispatchOtpEmail(params: {
+    toEmail: string;
+    otp: string;
+    recipientName: string;
+    subject: string;
+    logTitle: string;
+    introLine: string;
+    codeLabel: string;
+    securityNote: string;
+    textIntro: string;
+    unconfiguredErrorMessage: string;
+    failedErrorPrefix: string;
+  }): Promise<boolean> {
+    const html = this.buildTransactionalOtpHtml({
+      subject: params.subject,
+      recipientName: params.recipientName,
+      introLine: params.introLine,
+      otp: params.otp,
+      codeLabel: params.codeLabel,
+      securityNote: params.securityNote,
     });
+
+    const text = [
+      `Hi ${params.recipientName || 'Salon Owner'},`,
+      '',
+      params.textIntro,
+      `${params.codeLabel}: ${params.otp}`,
+      '',
+      'This code expires in 10 minutes. Never share it with anyone.',
+      params.securityNote,
+    ].join('\n');
 
     this.logger.log(`
 ================================================================================
-📧 [MailService] DISPATCHING REGISTRATION VERIFICATION OTP
-To: ${toEmail} (${recipientName})
-OTP CODE: [ ${otp} ]
+📧 [MailService] ${params.logTitle}
+To: ${params.toEmail} (${params.recipientName})
+OTP CODE: [ ${params.otp} ]
 Expires In: 10 minutes
 ================================================================================
     `);
@@ -183,32 +284,50 @@ Expires In: 10 minutes
 
     if (!this.isConfigured || !this.transporter) {
       if (isProduction) {
-        throw new ServiceUnavailableException(
-          'Email verification service is not configured on the server.',
-        );
+        throw new ServiceUnavailableException(params.unconfiguredErrorMessage);
       }
       return true;
     }
 
     try {
-      await this.transporter.sendMail({
-        from: this.fromAddress,
-        to: toEmail,
-        subject,
+      await this.sendTransactionalMail({
+        to: params.toEmail,
+        subject: params.subject,
         html,
-        text: `Your StyleSlot registration email verification code is: ${otp}. Valid for 10 minutes. Do not share it with anyone.`,
+        text,
       });
-      this.logger.log(`[MailService] Sent registration verification OTP to: ${toEmail}`);
+      this.logger.log(`[MailService] Sent ${params.codeLabel.toLowerCase()} to: ${params.toEmail}`);
       return true;
     } catch (err: any) {
-      this.logger.error(`[MailService] Failed to send registration OTP to ${toEmail}: ${err.message}`);
+      this.logger.error(`[MailService] Failed to send ${params.codeLabel.toLowerCase()} to ${params.toEmail}: ${err.message}`);
       if (isProduction) {
-        throw new ServiceUnavailableException(
-          `Failed to send verification email: ${err.message}`,
-        );
+        throw new ServiceUnavailableException(`${params.failedErrorPrefix}: ${err.message}`);
       }
       return true;
     }
+  }
+
+  /**
+   * Dispatches a 6-digit OTP email to verify salon owner's email during public registration.
+   */
+  async sendRegistrationEmailOtp(
+    toEmail: string,
+    otp: string,
+    recipientName = 'Salon Owner',
+  ): Promise<boolean> {
+    return this.dispatchOtpEmail({
+      toEmail,
+      otp,
+      recipientName,
+      subject: `${otp} is your StyleSlot verification code`,
+      logTitle: 'DISPATCHING REGISTRATION VERIFICATION OTP',
+      introLine: 'Enter this 6-digit verification code on the StyleSlot registration screen to confirm your email address:',
+      codeLabel: 'Verification Code',
+      securityNote: 'If you did not try to register on StyleSlot, you can safely ignore this email.',
+      textIntro: 'Enter this 6-digit verification code to confirm your StyleSlot registration email:',
+      unconfiguredErrorMessage: 'Email verification service is not configured on the server.',
+      failedErrorPrefix: 'Failed to send verification email',
+    });
   }
 
   /**
@@ -336,8 +455,7 @@ Login: ${loginUrl}
     }
 
     try {
-      await this.transporter.sendMail({
-        from: this.fromAddress,
+      await this.sendTransactionalMail({
         to: params.toEmail,
         subject,
         html,
@@ -352,79 +470,27 @@ Login: ${loginUrl}
   }
 
   /**
-   * Dispatches a branded 6-digit StyleSlot OTP email for password reset.
+   * Dispatches a 6-digit StyleSlot OTP email for password reset.
    */
   async sendPasswordResetOtp(
     toEmail: string,
     otp: string,
     recipientName = 'Salon Owner',
   ): Promise<boolean> {
-    const subject = `Reset your StyleSlot password — Code: ${otp}`;
-    const safeOwner = this.escapeHtml(recipientName || 'Salon Owner');
-
-    const bodyHtml = `
-      <p style="margin:0 0 14px;font-size:15px;color:#0F172A;">Hi <strong>${safeOwner}</strong>,</p>
-      <p style="margin:0;font-size:14px;line-height:1.6;color:#334155;">
-        We received a request to reset the password for your StyleSlot salon account. Enter this 6-digit code to set a new password:
-      </p>
-      ${this.buildOtpCardHtml(otp, 'Password Reset Code')}
-      <ul style="margin:16px 0 0;padding-left:18px;font-size:13px;line-height:1.7;color:#475569;">
-        <li><strong>Valid for 10 minutes:</strong> For security, this code expires automatically.</li>
-        <li><strong>Keep it private:</strong> StyleSlot support will never ask you for this code.</li>
-        <li><strong>Didn&apos;t request this?</strong> Ignore this email — your existing password stays safe.</li>
-      </ul>
-    `;
-
-    const html = this.buildStyleSlotEmailShell({
-      subject,
-      badge: 'Account Security',
-      headline: 'Reset your password',
-      subtitle: 'Use the 6-digit verification code below',
-      bodyHtml,
-      footerRecipient: toEmail,
+    return this.dispatchOtpEmail({
+      toEmail,
+      otp,
+      recipientName,
+      subject: `${otp} is your StyleSlot password reset code`,
+      logTitle: 'DISPATCHING PASSWORD RESET CODE',
+      introLine: 'We received a request to reset your StyleSlot password. Enter this 6-digit code to set a new password:',
+      codeLabel: 'Password Reset Code',
+      securityNote: 'If you did not request a password reset, you can safely ignore this email.',
+      textIntro: 'We received a request to reset your StyleSlot password.',
+      unconfiguredErrorMessage:
+        'Email delivery service is not configured on the production server. Please configure SMTP credentials (SMTP_USER and SMTP_PASS) in production server environment (.env).',
+      failedErrorPrefix: 'Failed to dispatch verification email',
     });
-
-    this.logger.log(`
-================================================================================
-📧 [MailService] DISPATCHING PASSWORD RESET CODE
-To: ${toEmail} (${recipientName})
-OTP CODE: [ ${otp} ]
-Expires In: 10 minutes
-================================================================================
-    `);
-
-    const isProduction =
-      this.configService.get<string>('NODE_ENV') === 'production' ||
-      process.env.NODE_ENV === 'production';
-
-    if (!this.isConfigured || !this.transporter) {
-      if (isProduction) {
-        throw new ServiceUnavailableException(
-          'Email delivery service is not configured on the production server. Please configure SMTP credentials (SMTP_USER and SMTP_PASS) in production server environment (.env).',
-        );
-      }
-      return true;
-    }
-
-    try {
-      await this.transporter.sendMail({
-        from: this.fromAddress,
-        to: toEmail,
-        subject,
-        html,
-        text: `Your StyleSlot password reset code is: ${otp}. This code is valid for 10 minutes. Do not share it with anyone.`,
-      });
-      this.logger.log(`[MailService] Successfully sent password reset email to: ${toEmail}`);
-      return true;
-    } catch (err: any) {
-      this.logger.error(`[MailService] Failed to send email to ${toEmail}: ${err.message}`);
-      if (isProduction) {
-        throw new ServiceUnavailableException(
-          `Failed to dispatch verification email: ${err.message}. Please check your SMTP settings on the production server (.env).`,
-        );
-      }
-      return true;
-    }
   }
 
   /**
@@ -546,8 +612,7 @@ Expires In: 10 minutes
     }
 
     try {
-      await this.transporter.sendMail({
-        from: this.fromAddress,
+      await this.sendTransactionalMail({
         to: toEmail,
         subject,
         html,
