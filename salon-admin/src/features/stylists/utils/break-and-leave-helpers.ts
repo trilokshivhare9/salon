@@ -21,14 +21,20 @@ export interface TimeSlotOption {
 export function build15MinTimeOptions(
   startHour = 6,
   endHour = 23,
+  endMinute = 50,
 ): TimeSlotOption[] {
+  const maxMinutes = endHour * 60 + endMinute;
   const out: TimeSlotOption[] = [];
   for (let h = startHour; h <= endHour; h++) {
     for (const m of [0, 15, 30, 45]) {
-      if (h === endHour && m > 0) break;
+      if (h * 60 + m > maxMinutes) break;
       const value = `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
       out.push({ value, label: formatTime12h(value) });
     }
+  }
+  const exactEndValue = `${String(endHour).padStart(2, '0')}:${String(endMinute).padStart(2, '0')}`;
+  if (out.length > 0 && out[out.length - 1].value !== exactEndValue && endMinute % 15 !== 0) {
+    out.push({ value: exactEndValue, label: formatTime12h(exactEndValue) });
   }
   return out;
 }

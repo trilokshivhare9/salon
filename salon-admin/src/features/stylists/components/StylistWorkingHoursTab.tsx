@@ -1,13 +1,13 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
   Building2,
-  ChevronDown,
   Clock,
   Lock,
   Pencil,
   RotateCcw,
   Zap,
 } from 'lucide-react';
+import { TimeSlotSelect } from '@/components/ui/TimeSlotSelect';
 import type {
   DayOfWeek,
   SalonDayWorkingHour,
@@ -81,47 +81,27 @@ export function ShiftTimeRangeSelects({
 }) {
   return (
     <div
-      className={`grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-1 ${className}`}
+      className={`grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-1.5 ${className}`}
     >
-      <div className="relative min-w-0">
-        <select
-          aria-label={startLabel}
-          value={startValue}
-          onChange={(e) => onChangeStart(e.target.value)}
-          className={`w-full appearance-none rounded-lg border pl-2 pr-6 text-[11px] font-bold tabular-nums text-ink outline-none focus:border-brand sm:pl-2.5 sm:pr-6 sm:text-xs ${selectClassName}`}
-        >
-          {options.map((opt) => (
-            <option key={opt.value} value={opt.value}>
-              {opt.label}
-            </option>
-          ))}
-        </select>
-        <ChevronDown
-          size={13}
-          className="pointer-events-none absolute right-1.5 top-1/2 -translate-y-1/2 text-ink-muted sm:right-2"
-        />
-      </div>
+      <TimeSlotSelect
+        compact
+        label={startLabel}
+        value={startValue}
+        options={options}
+        onChange={onChangeStart}
+        buttonClassName={selectClassName}
+      />
       <span className="text-[10.5px] font-bold text-ink-muted">
         {separator}
       </span>
-      <div className="relative min-w-0">
-        <select
-          aria-label={endLabel}
-          value={endValue}
-          onChange={(e) => onChangeEnd(e.target.value)}
-          className={`w-full appearance-none rounded-lg border pl-2 pr-6 text-[11px] font-bold tabular-nums text-ink outline-none focus:border-brand sm:pl-2.5 sm:pr-6 sm:text-xs ${selectClassName}`}
-        >
-          {options.map((opt) => (
-            <option key={opt.value} value={opt.value}>
-              {opt.label}
-            </option>
-          ))}
-        </select>
-        <ChevronDown
-          size={13}
-          className="pointer-events-none absolute right-1.5 top-1/2 -translate-y-1/2 text-ink-muted sm:right-2"
-        />
-      </div>
+      <TimeSlotSelect
+        compact
+        label={endLabel}
+        value={endValue}
+        options={options}
+        onChange={onChangeEnd}
+        buttonClassName={selectClassName}
+      />
     </div>
   );
 }

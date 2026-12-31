@@ -135,7 +135,7 @@ export function SalonOpeningHoursCard({
             options={timeOptions}
             onChangeStart={(v) => handleBulkChange(v, bulkEnd)}
             onChangeEnd={(v) => handleBulkChange(bulkStart, v)}
-            className="sm:w-[236px]"
+            className="sm:w-[252px]"
             selectClassName="h-8 border-hairline bg-surface"
             separator="to"
           />

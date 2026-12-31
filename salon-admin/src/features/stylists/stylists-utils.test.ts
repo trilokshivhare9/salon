@@ -6,6 +6,7 @@ import {
   stylistFormSchema,
 } from '@/features/stylists/schemas';
 import {
+  build15MinTimeOptions,
   buildLeaveCalendarGrid,
   canCancelOrExtendLeave,
   computeLeaveStats,
@@ -862,5 +863,16 @@ describe('stylists validation, schedule summaries, and leave/break guards', () =
     );
     expect(customMultiOff.weeklyOffLabel).toBe('Weekly off: Mon, Wed');
     expect(customMultiOff.hasPersonalWeeklyOff).toBe(true);
+  });
+
+  it('builds 15-minute schedule time options up to 11:50 PM cleanly', () => {
+    const options = build15MinTimeOptions(6, 23);
+    expect(options[0].value).toBe('06:00');
+    expect(options.some((o) => o.value === '23:15')).toBe(true);
+    expect(options.some((o) => o.value === '23:45')).toBe(true);
+    expect(options[options.length - 1]).toEqual({
+      value: '23:50',
+      label: '11:50 PM',
+    });
   });
 });
