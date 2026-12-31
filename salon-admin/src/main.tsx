@@ -5,11 +5,11 @@ import { App } from '@/app/App';
 import '@/index.css';
 
 if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
-  registerSW({
+  const updateSW = registerSW({
     immediate: true,
     onNeedRefresh() {
-      // Prompt seamlessly activates updated static assets when owner reloads
-      window.location.reload();
+      // Activate waiting SW safely; avoid raw reload() before skipWaiting (prevents reload loops)
+      void updateSW(true);
     },
   });
 }
