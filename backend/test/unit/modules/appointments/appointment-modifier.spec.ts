@@ -17,6 +17,9 @@ describe('AppointmentModifierService (Sole Database Writer)', () => {
         findUnique: jest.fn(),
         update: jest.fn(),
       },
+      salon: {
+        findUnique: jest.fn().mockResolvedValue({ autoCancelOn15mNoReply: false }),
+      },
     };
     mockRedis = {
       setAlarm: jest.fn().mockResolvedValue('OK'),
@@ -226,6 +229,7 @@ describe('AppointmentModifierService (Sole Database Writer)', () => {
     };
 
     mockPrisma.appointment.findFirst.mockResolvedValue(mockAppt);
+    mockPrisma.salon.findUnique.mockResolvedValueOnce({ autoCancelOn15mNoReply: true });
     mockPrisma.appointment.update.mockResolvedValue({
       ...mockAppt,
       reminder10mSentAt: new Date(),
@@ -251,6 +255,49 @@ describe('AppointmentModifierService (Sole Database Writer)', () => {
       'appt-15m-1',
       AppointmentActionType.CUTOFF_10M,
       expect.any(Number),
+    );
+  });
+
+  it('modifyStatus should advance nextAction to AUTO_COMPLETE in DB and Redis when 15m alert is sent and autoCancelOn15mNoReply is OFF (default)', async () => {
+    const futureStart = new Date(Date.now() + 15 * 60 * 1000);
+    const futureEnd = new Date(futureStart.getTime() + 45 * 60 * 1000);
+    const mockAppt = {
+      id: 'appt-15m-off',
+      salonId: 'salon-1',
+      status: AppointmentStatus.CONFIRMED,
+      startAt: futureStart,
+      endAt: futureEnd,
+      reminder10mSentAt: null,
+      clientEtaStatus: null,
+    };
+
+    mockPrisma.appointment.findFirst.mockResolvedValue(mockAppt);
+    mockPrisma.salon.findUnique.mockResolvedValueOnce({ autoCancelOn15mNoReply: false });
+    mockPrisma.appointment.update.mockResolvedValue({
+      ...mockAppt,
+      reminder10mSentAt: new Date(),
+    });
+
+    await modifierService.modifyStatus('salon-1', 'appt-15m-off', {
+      status: AppointmentStatus.CONFIRMED,
+      reminder10mSentAt: new Date(),
+      skipTransitionValidation: true,
+    });
+
+    expect(mockPrisma.appointment.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: 'appt-15m-off' },
+        data: expect.objectContaining({
+          status: AppointmentStatus.CONFIRMED,
+          nextActionType: AppointmentActionType.AUTO_COMPLETE,
+          nextActionAt: futureEnd,
+        }),
+      }),
+    );
+    expect(mockRedis.setAlarm).toHaveBeenCalledWith(
+      'appt-15m-off',
+      AppointmentActionType.AUTO_COMPLETE,
+      futureEnd.getTime(),
     );
   });
 

@@ -206,10 +206,10 @@ export function StoreProfileTab({
     <form onSubmit={handleSubmit} className="min-w-0 space-y-3 sm:space-y-4">
       <div className="grid min-w-0 gap-3.5 sm:gap-4 lg:grid-cols-12">
         {/* Salon Identity & Location Card */}
-        <Card className="min-w-0 p-3.5 sm:p-6 lg:col-span-7">
+        <Card className="min-w-0 p-4 sm:p-6 lg:col-span-7">
           <div className="flex items-center justify-between gap-2 border-b border-hairline pb-3">
-            <div className="flex min-w-0 items-center gap-2">
-              <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-emerald-600 text-white shadow-2xs">
+            <div className="flex min-w-0 items-center gap-2.5">
+              <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-emerald-200/80 bg-emerald-50 text-emerald-700 dark:border-emerald-500/30 dark:bg-emerald-500/15 dark:text-emerald-300">
                 <Store size={16} />
               </span>
               <div className="min-w-0">
@@ -406,20 +406,14 @@ export function StoreProfileTab({
               </div>
             </div>
           </div>
-
-          <div className="mt-4 lg:hidden">
-            <Button type="submit" disabled={isSaving} className="w-full">
-              <Save size={15} />
-              {isSaving ? 'Saving Profile...' : 'Save Changes'}
-            </Button>
-          </div>
         </Card>
 
         {/* Owner Account Details Card */}
-        <Card className="min-w-0 p-3.5 sm:p-6 lg:col-span-5">
+        <Card className="flex min-w-0 flex-col justify-between p-4 sm:p-6 lg:col-span-5">
+          <div>
           <div className="flex items-center justify-between gap-2 border-b border-hairline pb-3">
-            <div className="flex min-w-0 items-center gap-2">
-              <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-amber-500 text-white shadow-2xs">
+            <div className="flex min-w-0 items-center gap-2.5">
+              <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-amber-200/80 bg-amber-50 text-amber-700 dark:border-amber-500/30 dark:bg-amber-500/15 dark:text-amber-300">
                 <User size={16} />
               </span>
               <div className="min-w-0">
@@ -431,7 +425,7 @@ export function StoreProfileTab({
                 </p>
               </div>
             </div>
-            <Badge tone="brand">Verified Owner</Badge>
+            <Badge tone="brand">Verified</Badge>
           </div>
 
           <div className="mt-4 space-y-3.5">
@@ -512,8 +506,9 @@ export function StoreProfileTab({
               </div>
             </div>
           </div>
+          </div>
 
-          <div className="mt-6">
+          <div className="mt-5">
             <Button
               type="submit"
               disabled={isSaving}

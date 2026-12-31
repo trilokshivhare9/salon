@@ -12,6 +12,7 @@
       content="StyleSlot Salon Command workspace — real-time chair queue, walk-ins, catalog, staff shifts & WhatsApp booking management."
     />
     <meta name="theme-color" content="#109648" />
+    <meta name="color-scheme" content="light" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <meta name="apple-mobile-web-app-title" content="StyleSlot" />
@@ -21,10 +22,12 @@
     <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
     <script>
       try {
-        var t = localStorage.getItem('styleslot_admin_theme');
-        if (t === 'dark' || (!t && window.matchMedia('(prefers-color-scheme: dark)').matches)) {
-          document.documentElement.classList.add('dark');
-        }
+        // Locked to Light Mode for now — future release: restore dark mode auto-detection below
+        document.documentElement.classList.remove('dark');
+        // var t = localStorage.getItem('styleslot_admin_theme');
+        // if (t === 'dark' || (!t && window.matchMedia('(prefers-color-scheme: dark)').matches)) {
+        //   document.documentElement.classList.add('dark');
+        // }
       } catch (e) {}
     </script>
   </head>

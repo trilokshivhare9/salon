@@ -80,4 +80,12 @@ export class UpdateSalonDto {
   @IsOptional()
   @IsBoolean()
   allowSpecificStaff?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  allowSpecificStylist?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  autoCancelOn15mNoReply?: boolean;
 }

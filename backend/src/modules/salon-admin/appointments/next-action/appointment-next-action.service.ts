@@ -16,6 +16,8 @@ export interface NextActionInput {
   proposedStartAt?: Date | null;
   expiresAt?: Date | null;
   createdAt?: Date | null;
+  autoCancelOn15mNoReply?: boolean;
+  existingNextActionType?: string | null;
 }
 
 export interface NextActionResult {
@@ -95,7 +97,11 @@ export class AppointmentNextActionService {
         } else {
           // 15m arrival alert was already sent. Check if customer has responded or not.
           const hasCustomerResponded = Boolean(input.clientEtaStatus);
-          if (!hasCustomerResponded) {
+          const shouldAutoCancel15m =
+            Boolean(input.autoCancelOn15mNoReply) &&
+            input.existingNextActionType !== AppointmentActionType.AUTO_COMPLETE;
+
+          if (!hasCustomerResponded && shouldAutoCancel15m) {
             // Cutoff is 10 minutes after arrival reminder was sent
             const reminderSentMs = new Date(input.reminder10mSentAt).getTime();
             const cutoffTime = reminderSentMs + getActionLeadMs(AppointmentActionType.CUTOFF_10M);

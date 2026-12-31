@@ -1,41 +1,28 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
+  AlertTriangle,
   ArrowRight,
   Bell,
   CalendarX2,
   Clock,
-  Save,
+  ShieldCheck,
 } from 'lucide-react';
 import type { PersonalProfileSalon } from '@/features/settings/types';
-import { validateBookingPolicyInput } from '@/features/settings/utils/settings-helpers';
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
+import { Modal } from '@/components/ui/Modal';
 import { useToast } from '@/components/ui/Toast';
 
 interface BookingRulesTabProps {
   salon: PersonalProfileSalon;
   isSaving: boolean;
   onSave: (payload: {
-    maxAdvanceDays: number;
-    cancelWindowHours: number;
-    allowSpecificStylist: boolean;
+    autoCancelOn15mNoReply: boolean;
   }) => Promise<unknown>;
 }
 
-const ADVANCE_DAY_PRESETS = [
-  { label: '3d', value: 3 },
-  { label: '7d', value: 7 },
-  { label: '14d', value: 14 },
-  { label: '30d', value: 30 },
-];
-
-const CANCEL_HOUR_PRESETS = [
-  { label: 'Anytime', value: 0 },
-  { label: '1h', value: 1 },
-  { label: '2h', value: 2 },
-  { label: '4h', value: 4 },
-];
+// Deferred for future release: maxAdvanceDays, cancelWindowHours, allowSpecificStylist
 
 export function BookingRulesTab({
   salon,
@@ -46,181 +33,109 @@ export function BookingRulesTab({
   const navigate = useNavigate();
   const { showToast } = useToast();
 
-  const [maxAdvanceDays, setMaxAdvanceDays] = useState<number>(
-    salon.maxAdvanceDays ?? 3,
+  const [autoCancelOn15mNoReply, setAutoCancelOn15mNoReply] = useState<boolean>(
+    salon.autoCancelOn15mNoReply ?? false,
   );
-  const [cancelWindowHours, setCancelWindowHours] = useState<number>(
-    salon.cancelWindowHours ?? 2,
-  );
-  const [allowSpecificStylist, setAllowSpecificStylist] = useState<boolean>(
-    salon.allowSpecificStylist ?? true,
-  );
+  const [pendingTarget, setPendingTarget] = useState<boolean | null>(null);
 
   useEffect(() => {
-    setMaxAdvanceDays(salon.maxAdvanceDays ?? 3);
-    setCancelWindowHours(salon.cancelWindowHours ?? 2);
-    setAllowSpecificStylist(salon.allowSpecificStylist ?? true);
-  }, [salon.maxAdvanceDays, salon.cancelWindowHours, salon.allowSpecificStylist]);
+    setAutoCancelOn15mNoReply(salon.autoCancelOn15mNoReply ?? false);
+  }, [salon.autoCancelOn15mNoReply]);
 
-  const handleSubmit = async (e: FormEvent) => {
-    e.preventDefault();
-    const check = validateBookingPolicyInput({
-      maxAdvanceDays,
-      cancelWindowHours,
-    });
-    if (!check.valid) {
-      showToast(check.message || 'Check booking rule values.', 'error');
-      return;
-    }
+  const handleConfirmToggle = async () => {
+    if (pendingTarget === null) return;
+    const nextValue = pendingTarget;
 
     try {
-      await onSave({
-        maxAdvanceDays,
-        cancelWindowHours,
-        allowSpecificStylist,
-      });
-      showToast('Booking rules updated!', 'success');
+      await onSave({ autoCancelOn15mNoReply: nextValue });
+      setAutoCancelOn15mNoReply(nextValue);
+      setPendingTarget(null);
+      showToast(
+        nextValue
+          ? '15-minute auto-cancel turned ON.'
+          : '15-minute auto-cancel turned OFF.',
+        'success',
+      );
     } catch (err) {
       showToast(
-        err instanceof Error ? err.message : 'Unable to save booking rules.',
+        err instanceof Error ? err.message : 'Unable to save booking rule.',
         'error',
       );
     }
   };
 
   return (
-    <div className="space-y-5">
-      {/* Clean List-Row Settings Card (Linear / Apple style) */}
-      <Card className="divide-y divide-hairline overflow-hidden p-0">
-        <form onSubmit={handleSubmit}>
-          {/* Row 1: Advance Booking Window */}
-          <div className="flex flex-col justify-between gap-4 p-5 sm:flex-row sm:items-center sm:p-6">
-            <div>
-              <h2 className="text-sm font-extrabold text-ink">
-                Advance Booking Window
-              </h2>
-              <p className="mt-0.5 text-xs text-ink-secondary">
-                Clients can book up to <strong>{maxAdvanceDays} days</strong> in advance on WhatsApp.
-              </p>
-            </div>
-            <div className="flex flex-wrap items-center gap-1.5">
-              {ADVANCE_DAY_PRESETS.map((preset) => (
-                <button
-                  key={preset.value}
-                  type="button"
-                  onClick={() => setMaxAdvanceDays(preset.value)}
-                  className={`rounded-lg border px-3 py-1.5 text-xs font-bold transition ${
-                    maxAdvanceDays === preset.value
-                      ? 'border-brand bg-brand text-white'
-                      : 'border-hairline bg-canvas text-ink-secondary hover:border-brand'
-                  }`}
-                >
-                  {preset.label}
-                </button>
-              ))}
-              <input
-                aria-label="Custom advance days"
-                type="number"
-                min={1}
-                max={90}
-                value={maxAdvanceDays}
-                onChange={(e) =>
-                  setMaxAdvanceDays(
-                    Math.max(1, Math.min(90, Number(e.target.value) || 1)),
-                  )
-                }
-                className="h-8 w-14 rounded-lg border border-hairline bg-canvas px-2 text-center text-xs font-bold text-ink outline-none focus:border-brand"
-              />
-            </div>
-          </div>
-
-          {/* Row 2: Cancellation Notice Window */}
-          <div className="flex flex-col justify-between gap-4 border-t border-hairline p-5 sm:flex-row sm:items-center sm:p-6">
-            <div>
-              <h2 className="text-sm font-extrabold text-ink">
-                Free Cancellation Notice
-              </h2>
-              <p className="mt-0.5 text-xs text-ink-secondary">
-                {cancelWindowHours === 0
-                  ? 'Clients can cancel anytime without a late warning.'
-                  : `Cancelling within ${cancelWindowHours}h of the slot counts as late.`}
-              </p>
-            </div>
-            <div className="flex flex-wrap items-center gap-1.5">
-              {CANCEL_HOUR_PRESETS.map((preset) => (
-                <button
-                  key={preset.value}
-                  type="button"
-                  onClick={() => setCancelWindowHours(preset.value)}
-                  className={`rounded-lg border px-3 py-1.5 text-xs font-bold transition ${
-                    cancelWindowHours === preset.value
-                      ? 'border-amber-600 bg-amber-600 text-white'
-                      : 'border-hairline bg-canvas text-ink-secondary hover:border-amber-500'
-                  }`}
-                >
-                  {preset.label}
-                </button>
-              ))}
-              <input
-                aria-label="Custom cancellation hours"
-                type="number"
-                min={0}
-                max={72}
-                value={cancelWindowHours}
-                onChange={(e) =>
-                  setCancelWindowHours(
-                    Math.max(0, Math.min(72, Number(e.target.value) || 0)),
-                  )
-                }
-                className="h-8 w-14 rounded-lg border border-hairline bg-canvas px-2 text-center text-xs font-bold text-ink outline-none focus:border-brand"
-              />
-            </div>
-          </div>
-
-          {/* Row 3: Choose Specific Stylist */}
-          <div className="flex items-center justify-between gap-4 border-t border-hairline p-5 sm:p-6">
-            <div>
-              <h2 className="text-sm font-extrabold text-ink">
-                Let Clients Pick a Stylist
-              </h2>
-              <p className="mt-0.5 text-xs text-ink-secondary">
-                {allowSpecificStylist
-                  ? 'Clients can choose a specialist or pick Any Available.'
-                  : 'StyleSlot automatically picks the best open chair.'}
-              </p>
-            </div>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={allowSpecificStylist}
-              onClick={() => setAllowSpecificStylist((v) => !v)}
-              className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full transition ${
-                allowSpecificStylist ? 'bg-brand' : 'bg-slate-300 dark:bg-slate-700'
+    <div className="space-y-4 sm:space-y-5">
+      {/* Clean Single-Rule Card */}
+      <Card className="p-4 sm:p-5">
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex min-w-0 items-center gap-2.5 sm:gap-3">
+            <div
+              className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border sm:h-10 sm:w-10 ${
+                autoCancelOn15mNoReply
+                  ? 'border-amber-300/80 bg-amber-50 text-amber-700 dark:border-amber-500/30 dark:bg-amber-500/15 dark:text-amber-300'
+                  : 'border-emerald-300/80 bg-emerald-50 text-emerald-700 dark:border-emerald-500/30 dark:bg-emerald-500/15 dark:text-emerald-300'
               }`}
             >
-              <span
-                className={`inline-block h-5 w-5 transform rounded-full bg-white shadow-sm transition ${
-                  allowSpecificStylist ? 'translate-x-6' : 'translate-x-1'
-                }`}
-              />
-            </button>
+              {autoCancelOn15mNoReply ? (
+                <AlertTriangle size={17} />
+              ) : (
+                <ShieldCheck size={17} />
+              )}
+            </div>
+
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+                <h2 className="text-[13.5px] font-extrabold leading-snug text-ink sm:text-[15px]">
+                  15-Min No-Reply Auto-Cancel
+                </h2>
+                <span
+                  className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10.5px] font-bold ${
+                    autoCancelOn15mNoReply
+                      ? 'bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-200'
+                      : 'bg-emerald-100 text-emerald-800 dark:bg-emerald-500/20 dark:text-emerald-200'
+                  }`}
+                >
+                  {autoCancelOn15mNoReply ? 'ON' : 'OFF · Default'}
+                </span>
+              </div>
+            </div>
           </div>
 
-          <div className="flex justify-end border-t border-hairline bg-canvas/50 px-5 py-3.5 sm:px-6">
-            <Button type="submit" disabled={isSaving} className="w-full sm:w-auto">
-              <Save size={15} />
-              {isSaving ? 'Saving...' : 'Save Booking Rules'}
-            </Button>
-          </div>
-        </form>
+          <button
+            type="button"
+            role="switch"
+            aria-label="15-Min No-Reply Auto-Cancel"
+            aria-checked={autoCancelOn15mNoReply}
+            disabled={isSaving}
+            onClick={() => setPendingTarget(!autoCancelOn15mNoReply)}
+            className={`relative inline-flex h-7 w-12 shrink-0 cursor-pointer items-center rounded-full transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${
+              autoCancelOn15mNoReply
+                ? 'bg-brand'
+                : 'bg-slate-300 dark:bg-slate-600'
+            }`}
+          >
+            <span
+              className={`inline-block h-5 w-5 transform rounded-full bg-white shadow-sm transition-transform ${
+                autoCancelOn15mNoReply ? 'translate-x-6' : 'translate-x-1'
+              }`}
+            />
+          </button>
+        </div>
+
+        <p className="mt-2.5 text-xs leading-relaxed text-ink-secondary sm:pl-[52px] sm:text-[13px]">
+          {autoCancelOn15mNoReply
+            ? "If a client doesn't reply within 10 mins of the 15-min WhatsApp check, their booking cancels automatically and adds 1 strike."
+            : "Clients get a friendly 15-min WhatsApp reminder. If they don't reply in time, their booking stays confirmed with no strike."}
+        </p>
       </Card>
 
-      {/* Compact 3-Column Quick Shortcuts */}
-      <div className="grid gap-3 sm:grid-cols-3">
+      {/* Compact Quick Shortcuts */}
+      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3 sm:gap-3">
         <button
           type="button"
           onClick={() => navigate(`/admin/${salonSlug}/salon-hours`)}
-          className="flex items-center justify-between rounded-2xl border border-hairline bg-surface px-4 py-3.5 text-left transition hover:border-mintborder"
+          className="flex items-center justify-between rounded-2xl border border-hairline bg-surface px-4 py-3 text-left transition hover:border-mintborder"
         >
           <span className="flex items-center gap-2.5 text-xs font-extrabold text-ink">
             <Clock size={16} className="text-brand" />
@@ -232,7 +147,7 @@ export function BookingRulesTab({
         <button
           type="button"
           onClick={() => navigate(`/admin/${salonSlug}/salon-closures`)}
-          className="flex items-center justify-between rounded-2xl border border-hairline bg-surface px-4 py-3.5 text-left transition hover:border-mintborder"
+          className="flex items-center justify-between rounded-2xl border border-hairline bg-surface px-4 py-3 text-left transition hover:border-mintborder"
         >
           <span className="flex items-center gap-2.5 text-xs font-extrabold text-ink">
             <CalendarX2 size={16} className="text-rose-500" />
@@ -244,7 +159,7 @@ export function BookingRulesTab({
         <button
           type="button"
           onClick={() => navigate(`/admin/${salonSlug}/notifications`)}
-          className="flex items-center justify-between rounded-2xl border border-hairline bg-surface px-4 py-3.5 text-left transition hover:border-mintborder"
+          className="flex items-center justify-between rounded-2xl border border-hairline bg-surface px-4 py-3 text-left transition hover:border-mintborder"
         >
           <span className="flex items-center gap-2.5 text-xs font-extrabold text-ink">
             <Bell size={16} className="text-amber-500" />
@@ -253,6 +168,82 @@ export function BookingRulesTab({
           <ArrowRight size={14} className="text-ink-muted" />
         </button>
       </div>
+
+      {/* Simple Confirmation Alert */}
+      <Modal
+        open={pendingTarget !== null}
+        onClose={() => {
+          if (!isSaving) setPendingTarget(null);
+        }}
+        title={
+          pendingTarget
+            ? 'Turn ON Auto-Cancel?'
+            : 'Turn OFF Auto-Cancel?'
+        }
+        maxWidthClass="max-w-md"
+        footer={
+          <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={isSaving}
+              onClick={() => setPendingTarget(null)}
+              className="w-full sm:w-auto"
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              variant={pendingTarget ? 'danger' : 'primary'}
+              disabled={isSaving}
+              onClick={() => void handleConfirmToggle()}
+              className="w-full sm:w-auto"
+            >
+              {isSaving
+                ? 'Saving...'
+                : pendingTarget
+                  ? 'Yes, Turn On'
+                  : 'Yes, Turn Off'}
+            </Button>
+          </div>
+        }
+      >
+        <div className="p-4 sm:p-5">
+          {pendingTarget ? (
+            <div className="space-y-2 rounded-2xl border border-amber-300/70 bg-amber-50/70 p-3.5 text-xs leading-relaxed text-ink-secondary dark:border-amber-500/30 dark:bg-amber-500/10">
+              <p className="font-bold text-ink">
+                If a client ignores the 15-min WhatsApp check for 10 mins:
+              </p>
+              <ul className="list-disc space-y-1 pl-4">
+                <li>
+                  Their booking will be <strong>cancelled automatically</strong>{' '}
+                  and <strong>1 strike</strong> will be added.
+                </li>
+                <li>
+                  Applies only to upcoming reminders — ongoing visits won&apos;t
+                  cancel unexpectedly.
+                </li>
+              </ul>
+            </div>
+          ) : (
+            <div className="space-y-2 rounded-2xl border border-emerald-300/70 bg-emerald-50/70 p-3.5 text-xs leading-relaxed text-ink-secondary dark:border-emerald-500/30 dark:bg-emerald-500/10">
+              <p className="font-bold text-ink">
+                Clients still get the 15-min WhatsApp reminder, and:
+              </p>
+              <ul className="list-disc space-y-1 pl-4">
+                <li>
+                  If they don&apos;t reply in time, their booking{' '}
+                  <strong>stays Confirmed</strong> with no strike.
+                </li>
+                <li>
+                  Any booking currently waiting on a 10-min reply countdown
+                  stays confirmed right away.
+                </li>
+              </ul>
+            </div>
+          )}
+        </div>
+      </Modal>
     </div>
   );
 }

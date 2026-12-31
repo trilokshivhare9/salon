@@ -54,7 +54,7 @@ describe('AppointmentNextActionService (Pure Calculation Engine)', () => {
     expect(result.nextActionAt).toEqual(new Date(futureStart.getTime() - 15 * 60 * 1000));
   });
 
-  it('should calculate CUTOFF_10M (10m after 15m alert) if client has not responded', () => {
+  it('should calculate CUTOFF_10M (10m after 15m alert) if client has not responded and autoCancelOn15mNoReply is enabled', () => {
     const futureStart = new Date(Date.now() + 10 * 60 * 1000);
     const futureEnd = new Date(futureStart.getTime() + 30 * 60 * 1000);
     const alertSentTime = new Date(Date.now() - 5 * 60 * 1000);
@@ -65,10 +65,47 @@ describe('AppointmentNextActionService (Pure Calculation Engine)', () => {
       endAt: futureEnd,
       reminder10mSentAt: alertSentTime,
       clientEtaStatus: null, // No response
+      autoCancelOn15mNoReply: true,
     });
 
     expect(result.nextActionType).toBe(AppointmentActionType.CUTOFF_10M);
     expect(result.nextActionAt).toEqual(new Date(alertSentTime.getTime() + 10 * 60 * 1000));
+  });
+
+  it('should calculate AUTO_COMPLETE at endAt after 15m alert when autoCancelOn15mNoReply is OFF (default)', () => {
+    const futureStart = new Date(Date.now() + 10 * 60 * 1000);
+    const futureEnd = new Date(futureStart.getTime() + 30 * 60 * 1000);
+    const alertSentTime = new Date(Date.now() - 5 * 60 * 1000);
+
+    const result = service.calculateNextAction({
+      status: AppointmentStatus.CONFIRMED,
+      startAt: futureStart,
+      endAt: futureEnd,
+      reminder10mSentAt: alertSentTime,
+      clientEtaStatus: null,
+    });
+
+    expect(result.nextActionType).toBe(AppointmentActionType.AUTO_COMPLETE);
+    expect(result.nextActionAt).toEqual(futureEnd);
+  });
+
+  it('should stay on AUTO_COMPLETE for already-reminded bookings even if autoCancelOn15mNoReply is later turned ON', () => {
+    const futureStart = new Date(Date.now() + 10 * 60 * 1000);
+    const futureEnd = new Date(futureStart.getTime() + 30 * 60 * 1000);
+    const alertSentTime = new Date(Date.now() - 5 * 60 * 1000);
+
+    const result = service.calculateNextAction({
+      status: AppointmentStatus.CONFIRMED,
+      startAt: futureStart,
+      endAt: futureEnd,
+      reminder10mSentAt: alertSentTime,
+      clientEtaStatus: null,
+      autoCancelOn15mNoReply: true,
+      existingNextActionType: AppointmentActionType.AUTO_COMPLETE,
+    });
+
+    expect(result.nextActionType).toBe(AppointmentActionType.AUTO_COMPLETE);
+    expect(result.nextActionAt).toEqual(futureEnd);
   });
 
   it('should calculate AUTO_COMPLETE at endAt once customer responds with ETA', () => {

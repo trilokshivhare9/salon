@@ -8,6 +8,7 @@ import {
   computeStylistFloor,
 } from '@/features/desk/utils/floor-metrics';
 import { walkInSchema } from '@/features/desk/schemas';
+import { resolveSalonQrTarget } from '@/lib/qr/poster-generator';
 
 describe('desk queue actions and floor metrics', () => {
   it('maps AppointmentStatus to valid front-desk next actions', () => {
@@ -228,5 +229,35 @@ describe('desk queue actions and floor metrics', () => {
       nextStatus: 'SEATED_IN_CHAIR',
     });
     expect(checkedInActions.secondarySeatAction).toBeNull();
+  });
+
+  it('resolves Store QR target URL cleanly for central WABA, dedicated WABA, and fallback modes', () => {
+    const shared = resolveSalonQrTarget({
+      id: 'sal-1',
+      name: 'StyleSlot',
+      slug: 'developer-bazaar',
+      salonCode: 'devel01',
+      whatsappMode: 'SHARED',
+      whatsappDisplayPhoneNumber: '+91 79998 17743',
+    });
+    expect(shared.salonCode).toBe('DEVEL01');
+    expect(shared.targetUrl).toBe('https://wa.me/917999817743?text=Hi%20DEVEL01');
+
+    const dedicated = resolveSalonQrTarget({
+      id: 'sal-2',
+      name: 'Royal Cuts',
+      slug: 'royal-cuts',
+      salonCode: 'ROYAL01',
+      whatsappMode: 'DEDICATED',
+      whatsappDisplayPhoneNumber: '919876543210',
+    });
+    expect(dedicated.targetUrl).toBe('https://wa.me/919876543210?text=Hi');
+
+    const fallback = resolveSalonQrTarget({
+      id: 'sal-3',
+      name: 'Fallback Studio',
+      slug: 'fallback-studio',
+    });
+    expect(fallback.targetUrl).toContain('/book/fallback-studio');
   });
 });

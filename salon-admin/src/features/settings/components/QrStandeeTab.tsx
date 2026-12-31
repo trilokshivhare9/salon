@@ -1,9 +1,12 @@
 import { useEffect, useMemo, useState } from 'react';
+import { useNavigate, useParams } from 'react-router-dom';
 import {
+  ArrowRight,
   Check,
   Copy,
   Download,
   ExternalLink,
+  Globe,
   MapPin,
   MessageCircle,
   Printer,
@@ -27,6 +30,8 @@ interface QrStandeeTabProps {
 }
 
 export function QrStandeeTab({ salon }: QrStandeeTabProps) {
+  const { salonSlug } = useParams();
+  const navigate = useNavigate();
   const { showToast } = useToast();
   const waInfo = useMemo(() => buildWhatsAppQrInfo(salon), [salon]);
   const [qrSrc, setQrSrc] = useState<string>('');
@@ -150,39 +155,60 @@ export function QrStandeeTab({ salon }: QrStandeeTabProps) {
             </div>
           </div>
 
-          {/* Right Stage: Clear Salon Actions & Human Links */}
-          <div className="flex min-w-0 flex-col justify-between p-3.5 sm:p-7 md:col-span-7">
+          {/* Right Stage: Balanced Booking Channels (WhatsApp + Web) */}
+          <div className="flex min-w-0 flex-col justify-between gap-4 p-3.5 sm:p-6 md:col-span-7">
             <div className="min-w-0">
               <div className="hidden flex-wrap items-center justify-between gap-2 sm:flex">
-                <span className="inline-flex items-center gap-1.5 text-xs font-bold text-brand-text">
-                  <MessageCircle size={14} />
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-tint px-2.5 py-0.5 text-[11px] font-bold text-brand-text">
+                  <MessageCircle size={13} />
                   WhatsApp Booking Ready
                 </span>
-                <span className="text-xs font-medium text-ink-muted">
+                <span className="font-mono text-xs font-medium text-ink-muted">
                   {waInfo.displayPhone}
                 </span>
               </div>
 
-              <h2 className="mt-2 hidden truncate text-lg font-extrabold text-ink sm:block sm:text-xl">
+              <h2 className="mt-2.5 hidden truncate text-lg font-extrabold text-ink sm:block sm:text-xl">
                 {salon.name}
               </h2>
-              <p className="flex min-w-0 items-center gap-1.5 text-xs text-ink-secondary sm:mt-1 sm:text-sm">
+              <p className="flex min-w-0 items-center gap-1.5 text-xs text-ink-secondary sm:mt-1 sm:text-[13px]">
                 <MapPin size={13} className="shrink-0 text-ink-muted" />
                 <span className="min-w-0 truncate">{cleanLocation}</span>
               </p>
 
-              {/* Primary Standee Action + Copy/Share Actions */}
-              <div className="mt-3 space-y-2 sm:mt-6 sm:space-y-2.5">
+              {/* Primary Standee Action */}
+              <div className="mt-3 sm:mt-4">
                 <button
                   type="button"
                   onClick={() => setStandeeOpen(true)}
-                  className="inline-flex min-h-[40px] w-full items-center justify-center gap-2 rounded-xl bg-brand px-3.5 py-2 text-center text-xs font-bold text-white shadow-sm transition hover:bg-brand-hover sm:min-h-[44px] sm:text-sm"
+                  className="inline-flex min-h-[42px] w-full items-center justify-center gap-2 rounded-xl bg-brand px-4 py-2 text-center text-xs font-bold text-white shadow-sm transition hover:bg-brand-hover sm:min-h-[44px] sm:text-sm"
                 >
                   <Printer size={15} className="shrink-0" />
-                  <span>Preview &amp; Download Standee (A5)</span>
+                  <span>Preview &amp; Download Counter Standee (A5)</span>
                 </button>
+              </div>
+            </div>
 
-                <div className="grid grid-cols-3 gap-1.5 sm:gap-2">
+            {/* Structured Channel Rows (Replaces Empty Space) */}
+            <div className="space-y-2.5">
+              {/* Channel 1: WhatsApp Booking */}
+              <div className="rounded-xl border border-hairline bg-canvas/70 p-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex min-w-0 items-center gap-2">
+                    <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300">
+                      <MessageCircle size={14} />
+                    </span>
+                    <div className="min-w-0">
+                      <p className="text-xs font-extrabold text-ink">
+                        WhatsApp Booking Link
+                      </p>
+                      <p className="truncate text-[11px] text-ink-muted">
+                        Clients scan or tap to book in 20 seconds
+                      </p>
+                    </div>
+                  </div>
+                </div>
+                <div className="mt-2.5 grid grid-cols-3 gap-1.5">
                   <button
                     type="button"
                     onClick={() =>
@@ -192,12 +218,12 @@ export function QrStandeeTab({ salon }: QrStandeeTabProps) {
                         'WhatsApp booking link copied!',
                       )
                     }
-                    className="inline-flex h-9 items-center justify-center gap-1 rounded-xl border border-hairline bg-canvas px-2 text-[11px] font-bold text-ink transition hover:border-brand hover:text-brand sm:h-10 sm:gap-1.5 sm:px-3 sm:text-xs"
+                    className="inline-flex h-9 items-center justify-center gap-1 rounded-lg border border-hairline bg-surface px-2 text-[11px] font-bold text-ink transition hover:border-brand hover:text-brand sm:text-xs"
                   >
                     {copiedKey === 'wa' ? (
-                      <Check size={13} className="shrink-0 text-brand" />
+                      <Check size={12} className="shrink-0 text-brand" />
                     ) : (
-                      <Copy size={13} className="shrink-0" />
+                      <Copy size={12} className="shrink-0" />
                     )}
                     <span className="truncate">
                       {copiedKey === 'wa' ? 'Copied' : 'Copy Link'}
@@ -208,84 +234,117 @@ export function QrStandeeTab({ salon }: QrStandeeTabProps) {
                     href={waInfo.shareUrl}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-flex h-9 items-center justify-center gap-1 rounded-xl border border-mintborder bg-tint px-2 text-[11px] font-bold text-brand-text transition hover:bg-brand hover:text-white sm:h-10 sm:gap-1.5 sm:px-3 sm:text-xs"
+                    className="inline-flex h-9 items-center justify-center gap-1 rounded-lg border border-mintborder bg-tint px-2 text-[11px] font-bold text-brand-text transition hover:bg-brand hover:text-white sm:text-xs"
                   >
-                    <Share2 size={13} className="shrink-0" />
-                    <span className="sm:hidden">Share</span>
-                    <span className="hidden truncate sm:inline">Share on WhatsApp</span>
+                    <Share2 size={12} className="shrink-0" />
+                    <span className="truncate">Share</span>
                   </a>
 
                   <a
                     href={waInfo.targetUrl}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-flex h-9 items-center justify-center gap-1 rounded-xl border border-hairline bg-canvas px-2 text-[11px] font-bold text-ink transition hover:border-brand hover:text-brand sm:h-10 sm:gap-1.5 sm:px-3 sm:text-xs"
+                    className="inline-flex h-9 items-center justify-center gap-1 rounded-lg border border-hairline bg-surface px-2 text-[11px] font-bold text-ink transition hover:border-brand hover:text-brand sm:text-xs"
                   >
-                    <ExternalLink size={13} className="shrink-0" />
-                    <span className="sm:hidden">Test</span>
-                    <span className="hidden truncate sm:inline">Test Booking</span>
+                    <ExternalLink size={12} className="shrink-0" />
+                    <span className="truncate">Test Bot</span>
                   </a>
                 </div>
               </div>
-            </div>
 
-            {/* Subtle Footer Link Row */}
-            <div className="mt-3 flex min-w-0 flex-wrap items-center justify-between gap-2 border-t border-hairline pt-2.5 text-[11px] sm:mt-6 sm:pt-4 sm:text-xs">
-              <div className="min-w-0 truncate text-ink-muted">
-                Web booking handle:{' '}
-                <span className="font-mono font-bold text-ink">
-                  @{salon.slug}
-                </span>
-              </div>
-              <div className="flex shrink-0 items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() =>
-                    copyValue(waInfo.bookingUrl, 'web', 'Web booking link copied!')
-                  }
-                  className="inline-flex items-center gap-1 font-bold text-brand-text hover:underline"
-                >
-                  {copiedKey === 'web' ? <Check size={12} /> : <Copy size={12} />}
-                  {copiedKey === 'web' ? 'Copied' : 'Copy Web Link'}
-                </button>
-                <span className="text-hairline">•</span>
-                <a
-                  href={waInfo.bookingUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1 font-bold text-ink-secondary hover:text-brand"
-                >
-                  Open <ExternalLink size={11} />
-                </a>
+              {/* Channel 2: Direct Web Booking Page */}
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-hairline bg-canvas/70 p-3">
+                <div className="flex min-w-0 items-center gap-2">
+                  <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-sky-50 text-sky-700 dark:bg-sky-500/15 dark:text-sky-300">
+                    <Globe size={14} />
+                  </span>
+                  <div className="min-w-0">
+                    <p className="text-xs font-extrabold text-ink">
+                      Web Booking Page{' '}
+                      <span className="font-mono font-bold text-brand-text">
+                        @{salon.slug}
+                      </span>
+                    </p>
+                    <p className="truncate text-[11px] text-ink-muted">
+                      Share in Instagram bio or Google profile
+                    </p>
+                  </div>
+                </div>
+                <div className="flex shrink-0 items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      copyValue(waInfo.bookingUrl, 'web', 'Web booking link copied!')
+                    }
+                    className="inline-flex h-8 items-center gap-1 rounded-lg border border-hairline bg-surface px-2.5 text-[11px] font-bold text-ink transition hover:border-brand hover:text-brand"
+                  >
+                    {copiedKey === 'web' ? (
+                      <Check size={12} className="text-brand" />
+                    ) : (
+                      <Copy size={12} />
+                    )}
+                    {copiedKey === 'web' ? 'Copied' : 'Copy'}
+                  </button>
+                  <a
+                    href={waInfo.bookingUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex h-8 items-center gap-1 rounded-lg border border-hairline bg-surface px-2.5 text-[11px] font-bold text-ink transition hover:border-brand hover:text-brand"
+                  >
+                    Open <ExternalLink size={11} />
+                  </a>
+                </div>
               </div>
             </div>
           </div>
         </div>
       </div>
 
-      {/* Clean Compact Summary Strip (3 quiet metrics) */}
+      {/* Clickable Summary Strip */}
       <div className="grid min-w-0 grid-cols-3 gap-2 sm:gap-3">
-        <div className="min-w-0 rounded-2xl border border-hairline bg-surface px-3 py-2.5 sm:px-4 sm:py-3">
-          <div className="flex items-center gap-1 text-[10.5px] font-bold text-ink-muted sm:gap-1.5 sm:text-[11px]">
-            <Scissors size={12} className="shrink-0 text-brand" />
-            <span className="truncate">Services</span>
+        <button
+          type="button"
+          onClick={() => salonSlug && navigate(`/admin/${salonSlug}/services`)}
+          className="group min-w-0 rounded-2xl border border-hairline bg-surface px-3 py-2.5 text-left transition hover:border-mintborder sm:px-4 sm:py-3.5"
+        >
+          <div className="flex items-center justify-between gap-1 text-[10.5px] font-bold text-ink-muted sm:text-[11px]">
+            <span className="flex min-w-0 items-center gap-1.5 truncate">
+              <Scissors size={12} className="shrink-0 text-brand" />
+              Services
+            </span>
+            <ArrowRight
+              size={12}
+              className="hidden shrink-0 text-ink-muted transition-transform group-hover:translate-x-0.5 sm:inline"
+            />
           </div>
           <div className="mt-1 text-base font-extrabold text-ink sm:text-lg">
             {serviceCount}
           </div>
-        </div>
-        <div className="min-w-0 rounded-2xl border border-hairline bg-surface px-3 py-2.5 sm:px-4 sm:py-3">
-          <div className="flex items-center gap-1 text-[10.5px] font-bold text-ink-muted sm:gap-1.5 sm:text-[11px]">
-            <Users size={12} className="shrink-0 text-violet-500" />
-            <span className="truncate">Stylists</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => salonSlug && navigate(`/admin/${salonSlug}/stylists`)}
+          className="group min-w-0 rounded-2xl border border-hairline bg-surface px-3 py-2.5 text-left transition hover:border-mintborder sm:px-4 sm:py-3.5"
+        >
+          <div className="flex items-center justify-between gap-1 text-[10.5px] font-bold text-ink-muted sm:text-[11px]">
+            <span className="flex min-w-0 items-center gap-1.5 truncate">
+              <Users size={12} className="shrink-0 text-violet-500" />
+              Stylists
+            </span>
+            <ArrowRight
+              size={12}
+              className="hidden shrink-0 text-ink-muted transition-transform group-hover:translate-x-0.5 sm:inline"
+            />
           </div>
           <div className="mt-1 text-base font-extrabold text-ink sm:text-lg">
             {stylistCount}
           </div>
-        </div>
-        <div className="min-w-0 rounded-2xl border border-hairline bg-surface px-3 py-2.5 sm:px-4 sm:py-3">
+        </button>
+
+        <div className="min-w-0 rounded-2xl border border-hairline bg-surface px-3 py-2.5 sm:px-4 sm:py-3.5">
           <div className="truncate text-[10.5px] font-bold text-ink-muted sm:text-[11px]">
-            Bot Setup
+            Bot Mode
           </div>
           <div className="mt-1 truncate text-xs font-extrabold text-brand-text sm:text-base">
             {waInfo.isShared ? 'Central Bot' : 'Dedicated'}

@@ -125,6 +125,18 @@ export class AppointmentModifierService {
     const effectiveProposedStartAt = data.proposedStartAt !== undefined ? data.proposedStartAt : appointment.proposedStartAt;
     const effectiveExpiresAt = data.expiresAt !== undefined ? data.expiresAt : appointment.expiresAt;
 
+    let autoCancelOn15mNoReply = Boolean((appointment as any)?.salon?.autoCancelOn15mNoReply);
+    if (
+      (appointment as any)?.salon?.autoCancelOn15mNoReply === undefined &&
+      typeof (prismaClient as any).salon?.findUnique === 'function'
+    ) {
+      const salonPolicy = await (prismaClient as any).salon.findUnique({
+        where: { id: salonId },
+        select: { autoCancelOn15mNoReply: true },
+      });
+      autoCancelOn15mNoReply = Boolean(salonPolicy?.autoCancelOn15mNoReply);
+    }
+
     // Calculate next lifecycle action using the pure engine
     const nextAction = this.nextActionService.calculateNextAction({
       status: data.status,
@@ -137,6 +149,8 @@ export class AppointmentModifierService {
       expiresAt: effectiveExpiresAt,
       bookingType: appointment.bookingType,
       createdAt: appointment.createdAt,
+      autoCancelOn15mNoReply,
+      existingNextActionType: appointment.nextActionType,
     });
 
     // Build single atomic update payload
@@ -211,6 +225,7 @@ export class AppointmentModifierService {
       where: { id: appointmentId },
       select: {
         id: true,
+        salonId: true,
         status: true,
         startAt: true,
         endAt: true,
@@ -220,6 +235,8 @@ export class AppointmentModifierService {
         proposedStartAt: true,
         expiresAt: true,
         bookingType: true,
+        nextActionType: true,
+        salon: { select: { autoCancelOn15mNoReply: true } },
       },
     });
 
@@ -230,7 +247,24 @@ export class AppointmentModifierService {
       return { nextActionAt: null, nextActionType: AppointmentActionType.NONE };
     }
 
-    const nextAction = this.nextActionService.calculateNextAction(appointment);
+    let autoCancelOn15mNoReply = Boolean((appointment as any).salon?.autoCancelOn15mNoReply);
+    if (
+      (appointment as any).salon?.autoCancelOn15mNoReply === undefined &&
+      appointment.salonId &&
+      typeof (this.prisma as any).salon?.findUnique === 'function'
+    ) {
+      const salonPolicy = await (this.prisma as any).salon.findUnique({
+        where: { id: appointment.salonId },
+        select: { autoCancelOn15mNoReply: true },
+      });
+      autoCancelOn15mNoReply = Boolean(salonPolicy?.autoCancelOn15mNoReply);
+    }
+
+    const nextAction = this.nextActionService.calculateNextAction({
+      ...appointment,
+      autoCancelOn15mNoReply,
+      existingNextActionType: appointment.nextActionType,
+    });
 
     await this.prisma.appointment.update({
       where: { id: appointmentId },

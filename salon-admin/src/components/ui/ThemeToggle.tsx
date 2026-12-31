@@ -3,12 +3,24 @@ import { Moon, Sun } from 'lucide-react';
 
 const STORAGE_KEY = 'styleslot_admin_theme';
 
+// Future release: flip to true (and restore boot check in index.html) to unlock Dark Mode
+export const ENABLE_DARK_MODE: boolean = false;
+
 export function ThemeToggle() {
   const [dark, setDark] = useState(false);
 
   useEffect(() => {
+    if (!ENABLE_DARK_MODE) {
+      document.documentElement.classList.remove('dark');
+      setDark(false);
+      return;
+    }
     setDark(document.documentElement.classList.contains('dark'));
   }, []);
+
+  if (!ENABLE_DARK_MODE) {
+    return null;
+  }
 
   const toggle = () => {
     const next = !dark;

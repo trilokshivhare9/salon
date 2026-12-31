@@ -17,6 +17,7 @@ import * as bcrypt from 'bcrypt';
 import * as crypto from 'crypto';
 import { DateTime } from 'luxon';
 import { TimeUtility } from '../../../common/utils/time.utility';
+import { AppointmentActionType } from '../../../common/constants/booking-policy.constants';
 import { seedDefaultSalonCategories } from '../../../common/constants/default-salon-categories';
 import { SalonCodeUtility } from '../../../common/utils/salon-code.utility';
 import { AdminRole, SalonStatus, StylistStatus, ServiceStatus, DayOfWeek, AppointmentStatus, WhatsAppMode } from '@prisma/client';
@@ -987,12 +988,49 @@ export class SalonsService {
     if (dto.minAdvanceNoticeMins !== undefined) safeData.minAdvanceNoticeMins = dto.minAdvanceNoticeMins;
     if (dto.maxAdvanceDays !== undefined) safeData.maxAdvanceDays = dto.maxAdvanceDays;
     if (dto.cancelWindowHours !== undefined) safeData.cancelWindowHours = dto.cancelWindowHours;
-    if (dto.allowSpecificStaff !== undefined) safeData.allowSpecificStaff = dto.allowSpecificStaff;
+    if (dto.allowSpecificStylist !== undefined) {
+      safeData.allowSpecificStylist = dto.allowSpecificStylist;
+    } else if (dto.allowSpecificStaff !== undefined) {
+      safeData.allowSpecificStylist = dto.allowSpecificStaff;
+    }
+    if (dto.autoCancelOn15mNoReply !== undefined) safeData.autoCancelOn15mNoReply = dto.autoCancelOn15mNoReply;
 
-    return this.prisma.salon.update({
+    const updatedSalon = await this.prisma.salon.update({
       where: { id: salonId },
       data: safeData,
     });
+
+    // Mid-day toggle OFF: move any in-flight CUTOFF_10M alarms cleanly to AUTO_COMPLETE
+    if (dto.autoCancelOn15mNoReply === false) {
+      try {
+        const modifier = this.appointmentsService?.getModifierService?.();
+        if (modifier && typeof this.prisma.appointment?.findMany === 'function') {
+          const pendingCutoffs = await this.prisma.appointment.findMany({
+            where: {
+              salonId,
+              status: AppointmentStatus.CONFIRMED,
+              nextActionType: AppointmentActionType.CUTOFF_10M,
+            },
+            select: { id: true },
+          });
+          if (pendingCutoffs.length > 0) {
+            await Promise.all(
+              pendingCutoffs.map((appt) =>
+                modifier.syncAlarm(appt.id).catch((err: any) => {
+                  this.logger.warn(
+                    `[updateSalonProfile] Failed to resync CUTOFF_10M alarm for ${appt.id}: ${err?.message}`,
+                  );
+                }),
+              ),
+            );
+          }
+        }
+      } catch (err: any) {
+        this.logger.warn(`[updateSalonProfile] Non-fatal alarm resync warning: ${err?.message}`);
+      }
+    }
+
+    return updatedSalon;
   }
 
   async getWorkingHours(salonId: string) {

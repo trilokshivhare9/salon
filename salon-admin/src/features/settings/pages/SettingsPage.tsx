@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import {
-  // CalendarClock, // Deferred: Booking Rules section paused for future release
+  CalendarClock,
   QrCode,
   RefreshCw,
   ShieldCheck,
@@ -10,7 +10,7 @@ import { useStoreSettings } from '@/features/settings/hooks/useStoreSettings';
 import type { StoreSettingsTab } from '@/features/settings/types';
 import { QrStandeeTab } from '@/features/settings/components/QrStandeeTab';
 import { StoreProfileTab } from '@/features/settings/components/StoreProfileTab';
-// import { BookingRulesTab } from '@/features/settings/components/BookingRulesTab';
+import { BookingRulesTab } from '@/features/settings/components/BookingRulesTab';
 import { SecurityTab } from '@/features/settings/components/SecurityTab';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
@@ -24,7 +24,7 @@ const TABS: Array<{
 }> = [
   { key: 'qr', label: 'QR & Booking Link', shortLabel: 'QR & Link', icon: QrCode },
   { key: 'profile', label: 'Store & Owner', shortLabel: 'Profile', icon: Store },
-  // { key: 'policies', label: 'Booking Rules', shortLabel: 'Rules', icon: CalendarClock }, // Future release
+  { key: 'policies', label: 'Booking Rules', shortLabel: 'Rules', icon: CalendarClock },
   { key: 'security', label: 'Security', shortLabel: 'Security', icon: ShieldCheck },
 ];
 
@@ -37,7 +37,7 @@ export function SettingsPage() {
     error,
     refetch,
     saveProfileMutation,
-    // saveBookingRulesMutation, // Deferred: Booking Rules tab paused for future release
+    saveBookingRulesMutation,
     changePasswordMutation,
   } = useStoreSettings();
 
@@ -70,10 +70,10 @@ export function SettingsPage() {
   const isLive = salon.status === 'ACTIVE' || salon.status === 'LIVE';
 
   return (
-    <div className="mx-auto w-full min-w-0 max-w-5xl space-y-3 sm:space-y-5">
-      {/* Compact Header + Modern Segmented Tab Bar */}
-      <div className="min-w-0 space-y-2.5 sm:space-y-3.5">
-        <div className="flex items-center justify-between gap-2">
+    <div className="mx-auto w-full min-w-0 max-w-5xl space-y-4 sm:space-y-5">
+      {/* Unified Header + Pill-Segmented Tabs */}
+      <div className="min-w-0 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="min-w-0">
             <div className="flex items-center gap-2">
               <h1 className="text-lg font-extrabold tracking-tight text-ink sm:text-2xl">
@@ -95,16 +95,22 @@ export function SettingsPage() {
               </span>
             </div>
             <p className="mt-0.5 hidden text-xs text-ink-secondary sm:block sm:text-sm">
-              Share your salon booking QR, update store &amp; owner details, and manage account security.
+              Manage your booking QR &amp; links, salon details, arrival rules, and login security.
             </p>
           </div>
+
+          {salon.salonCode ? (
+            <span className="inline-flex items-center rounded-full border border-mintborder bg-tint px-2.5 py-1 font-mono text-[11px] font-extrabold text-brand-text sm:px-3 sm:text-xs">
+              #{salon.salonCode}
+            </span>
+          ) : null}
         </div>
 
-        {/* Mobile Segmented Control / Desktop Clean Underline Tabs */}
+        {/* Consistent Pill-Segmented Navigation on Mobile & Desktop */}
         <div
           role="tablist"
           aria-label="Store settings sections"
-          className="grid grid-cols-3 gap-1 rounded-2xl border border-hairline bg-surface p-1 shadow-2xs sm:flex sm:gap-2 sm:rounded-none sm:border-0 sm:border-b sm:bg-transparent sm:p-0 sm:shadow-none"
+          className="grid grid-cols-4 gap-1 rounded-2xl border border-hairline bg-surface p-1 shadow-2xs sm:inline-flex sm:gap-1 sm:p-1.5"
         >
           {TABS.map((tab) => {
             const Icon = tab.icon;
@@ -116,14 +122,14 @@ export function SettingsPage() {
                 role="tab"
                 aria-selected={selected}
                 onClick={() => setActiveTab(tab.key)}
-                className={`inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-xl py-2 text-xs font-bold transition sm:justify-start sm:rounded-none sm:border-b-2 sm:px-4 sm:pb-3 sm:pt-1 sm:text-sm ${
+                className={`inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-xl px-2 py-2 text-xs font-bold transition sm:px-3.5 sm:py-2 sm:text-[13px] ${
                   selected
-                    ? 'bg-brand text-white shadow-xs sm:border-brand sm:bg-transparent sm:text-brand-text sm:shadow-none'
-                    : 'text-ink-secondary hover:text-ink sm:border-transparent sm:text-ink-muted'
+                    ? 'bg-brand text-white shadow-xs'
+                    : 'text-ink-secondary hover:bg-canvas hover:text-ink'
                 }`}
               >
-                <Icon size={14} />
-                <span className="sm:hidden">{tab.shortLabel}</span>
+                <Icon size={14} className="shrink-0" />
+                <span className="truncate sm:hidden">{tab.shortLabel}</span>
                 <span className="hidden sm:inline">{tab.label}</span>
               </button>
             );
@@ -140,7 +146,6 @@ export function SettingsPage() {
           onSave={(input) => saveProfileMutation.mutateAsync(input)}
         />
       ) : null}
-      {/* Deferred for future release:
       {activeTab === 'policies' ? (
         <BookingRulesTab
           salon={salon}
@@ -148,7 +153,6 @@ export function SettingsPage() {
           onSave={(payload) => saveBookingRulesMutation.mutateAsync(payload)}
         />
       ) : null}
-      */}
       {activeTab === 'security' ? (
         <SecurityTab
           isChangingPassword={changePasswordMutation.isPending}

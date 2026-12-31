@@ -293,6 +293,7 @@ model Salon {
   maxAdvanceDays           Int         @default(3) @map("max_advance_days")
   cancelWindowHours        Int         @default(2) @map("cancel_window_hours")
   allowSpecificStylist     Boolean     @default(true) @map("allow_specific_stylist")
+  autoCancelOn15mNoReply   Boolean     @default(false) @map("auto_cancel_on_15m_no_reply")
   defaultCategoriesVersion Int         @default(0) @map("default_categories_version")
   hiddenMasterCategoryIds  String[]    @default([]) @map("hidden_master_category_ids")
 

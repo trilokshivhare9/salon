@@ -96,10 +96,10 @@ export function SecurityTab({
   return (
     <div className="grid min-w-0 gap-3.5 sm:gap-4 lg:grid-cols-12">
       {/* Compact Session Strip First on Mobile so Sign Out & Account Status are immediately visible */}
-      <Card className="min-w-0 p-3.5 sm:p-6 lg:order-2 lg:col-span-5">
+      <Card className="min-w-0 p-4 sm:p-6 lg:order-2 lg:col-span-5">
         <div className="flex items-center justify-between gap-2 border-b border-hairline pb-3">
-          <div className="flex min-w-0 items-center gap-2">
-            <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-emerald-600 text-white shadow-2xs">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-emerald-200/80 bg-emerald-50 text-emerald-700 dark:border-emerald-500/30 dark:bg-emerald-500/15 dark:text-emerald-300">
               <ShieldCheck size={16} />
             </span>
             <div className="min-w-0">
@@ -156,9 +156,9 @@ export function SecurityTab({
         </div>
       </Card>
 
-      <Card className="min-w-0 p-3.5 sm:p-6 lg:order-1 lg:col-span-7">
-        <div className="flex items-center gap-2 border-b border-hairline pb-3">
-          <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-violet-600 text-white shadow-2xs">
+      <Card className="min-w-0 p-4 sm:p-6 lg:order-1 lg:col-span-7">
+        <div className="flex items-center gap-2.5 border-b border-hairline pb-3">
+          <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-violet-200/80 bg-violet-50 text-violet-700 dark:border-violet-500/30 dark:bg-violet-500/15 dark:text-violet-300">
             <KeyRound size={16} />
           </span>
           <div className="min-w-0">

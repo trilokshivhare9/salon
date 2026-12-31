@@ -34,6 +34,7 @@ export interface PersonalProfileSalon {
   maxAdvanceDays?: number;
   cancelWindowHours?: number;
   allowSpecificStylist?: boolean;
+  autoCancelOn15mNoReply?: boolean;
   _count?: {
     stylists?: number;
     services?: number;
@@ -70,6 +71,7 @@ export interface UpdateSalonProfilePayload {
   maxAdvanceDays?: number;
   cancelWindowHours?: number;
   allowSpecificStylist?: boolean;
+  autoCancelOn15mNoReply?: boolean;
 }
 
 export interface ChangePasswordPayload {

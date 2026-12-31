@@ -884,9 +884,14 @@ export class WhatsAppTemplateService {
     timeStr: string,
     salonCode?: string | null,
     appointmentId?: string | null,
+    autoCancelEnabled = false,
   ) {
+    const footerPrompt = autoCancelEnabled
+      ? `Please tap below to let us know your status:\n\n_If we don't hear back in 10 minutes, your slot will be automatically released._`
+      : `_Please tap a button below to let us know your status._`;
+
     return {
-      bodyText: `👋 Hi *${userName || 'there'}*, just a reminder!\n\nYour appointment with *${stylistName}* at *${salonName}* is coming up at *${timeStr}*.\n\nPlease tap below to let us know your status:\n\n_If we don't hear back in 10 minutes, your slot will be automatically released._`,
+      bodyText: `👋 Hi *${userName || 'there'}*, just a reminder!\n\nYour appointment with *${stylistName}* at *${salonName}* is coming up at *${timeStr}*.\n\n${footerPrompt}`,
       interactiveType: 'button' as const,
       buttons: [
         { id: ActionUtils.scopeButtonId(salonCode, WhatsAppButtonId.ETA_ARRIVED, appointmentId), title: "📍 I've Arrived" },

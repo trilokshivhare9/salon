@@ -317,6 +317,13 @@ export class RemindersService implements OnModuleInit, OnModuleDestroy {
 
       case AppointmentActionType.CUTOFF_10M: {
         // Stage 4: 10-Minute Response Cutoff after 15m arrival alert
+        // Guard against stale Redis alarms if salon has disabled 15m no-reply auto-cancel
+        if (!salon?.autoCancelOn15mNoReply) {
+          this.logger.log(`[Reminders Worker] Skipping CUTOFF_10M auto-cancel for appointment ${appointmentId} (salon autoCancelOn15mNoReply is OFF)`);
+          await this.modifierService.syncAlarm(appointmentId);
+          return null;
+        }
+
         // If customer never responded with ETA (clientEtaStatus is null) and is still CONFIRMED:
         if (appointment.status !== AppointmentStatus.CONFIRMED || appointment.clientEtaStatus) {
           await this.modifierService.syncAlarm(appointmentId);
@@ -353,6 +360,7 @@ export class RemindersService implements OnModuleInit, OnModuleDestroy {
             timeStr,
             (salon as any).salonCode,
             appointment.id,
+            Boolean((salon as any).autoCancelOn15mNoReply),
           );
 
           await this.whatsAppService.sendMetaMessage(

@@ -150,4 +150,30 @@ describe('Store & Settings Hardening (SalonsService + PersonalProfileService)', 
       }),
     ).rejects.toThrow(BadRequestException);
   });
+
+  it('persists autoCancelOn15mNoReply and resyncs pending CUTOFF_10M alarms when toggled OFF', async () => {
+    const syncAlarmMock = jest.fn().mockResolvedValue({ nextActionType: 'AUTO_COMPLETE', nextActionAt: new Date() });
+    (salonsService as any).appointmentsService = {
+      getModifierService: () => ({ syncAlarm: syncAlarmMock }),
+    };
+    prismaMock.appointment = {
+      findMany: jest.fn().mockResolvedValue([{ id: 'appt-cutoff-1' }, { id: 'appt-cutoff-2' }]),
+    };
+
+    await salonsService.updateSalonProfile('salon-1', {
+      allowSpecificStylist: true,
+      autoCancelOn15mNoReply: false,
+    });
+
+    expect(prismaMock.salon.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          allowSpecificStylist: true,
+          autoCancelOn15mNoReply: false,
+        }),
+      }),
+    );
+    expect(syncAlarmMock).toHaveBeenCalledWith('appt-cutoff-1');
+    expect(syncAlarmMock).toHaveBeenCalledWith('appt-cutoff-2');
+  });
 });
