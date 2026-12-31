@@ -2,6 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { AsyncLocalStorage } from 'async_hooks';
 import { PrismaService } from '../../../../database/prisma.service';
 import { ConversationState } from '@prisma/client';
+import { PhoneUtility } from '../../../../common/utils/phone.utility';
 import { WhatsAppSenderService, WhatsAppButtonId } from './whatsapp-sender.service';
 import { WhatsAppTemplateService } from './whatsapp-template.service';
 
@@ -239,25 +240,46 @@ export class WhatsAppSessionService {
     return payload.bodyText;
   }
 
-  // Multi-tenant in-memory customer user cache (15-min sliding TTL)
-  // Eliminates 2 sequential DB round trips (user, salonUser) on active WhatsApp chats
+  // Multi-tenant in-memory customer user cache (3-min fixed TTL)
+  // Eliminates repeated DB round trips on active WhatsApp chats without sliding stale lockouts
   private readonly userCache = new Map<string, {
     user: any;
     salonUser: any;
     cachedAt: number;
   }>();
-  private readonly USER_CACHE_TTL_MS = 15 * 60 * 1000; // 15 minutes
+  private readonly USER_CACHE_TTL_MS = 3 * 60 * 1000; // 3 minutes fixed TTL
   private readonly MAX_USER_CACHE_SIZE = 5000;
 
+  private canonicalPhoneKey(phone: string): string {
+    const waDigits = PhoneUtility.toWaMeDigits(phone);
+    if (waDigits) return waDigits;
+    return String(phone || '').replace(/\D/g, '') || String(phone || '').trim();
+  }
+
   public getUserKey(salonId: string, cleanNumber: string): string {
-    return `${salonId}:${cleanNumber}`;
+    return `${salonId}:${this.canonicalPhoneKey(cleanNumber)}`;
   }
 
   public invalidateUserCache(salonId?: string, cleanNumber?: string): void {
-    if (salonId && cleanNumber) {
-      this.userCache.delete(this.getUserKey(salonId, cleanNumber));
-    } else {
+    if (!salonId) {
       this.userCache.clear();
+      return;
+    }
+
+    if (!cleanNumber) {
+      const prefix = `${salonId}:`;
+      for (const k of this.userCache.keys()) {
+        if (k.startsWith(prefix)) {
+          this.userCache.delete(k);
+        }
+      }
+      return;
+    }
+
+    this.userCache.delete(this.getUserKey(salonId, cleanNumber));
+    this.userCache.delete(`${salonId}:${cleanNumber}`);
+    for (const variant of PhoneUtility.queryVariants(cleanNumber)) {
+      this.userCache.delete(`${salonId}:${variant}`);
     }
   }
 
@@ -268,12 +290,29 @@ export class WhatsAppSessionService {
     let user: any;
     let salonUser: any;
 
-    // 1. Fast in-memory RAM lookup for User & SalonUser (< 0.001ms)
+    // 1. Fast in-memory RAM lookup for User & SalonUser (fixed TTL + Verify-Before-Deny)
     const cached = this.userCache.get(key);
     if (cached && now - cached.cachedAt < this.USER_CACHE_TTL_MS) {
-      cached.cachedAt = now; // Slide TTL
       user = cached.user;
       salonUser = cached.salonUser;
+
+      // Verify-Before-Deny: never reject a user solely from stale cached strike/block state
+      const cachedRestricted =
+        Boolean(salonUser?.isBookingBlocked) ||
+        Number(salonUser?.yearlyNoShowCount ?? 0) >= 3;
+      if (
+        cachedRestricted &&
+        user?.id &&
+        typeof this.prisma?.salonUser?.findUnique === 'function'
+      ) {
+        const freshSalonUser = await this.prisma.salonUser.findUnique({
+          where: { salonId_userId: { salonId, userId: user.id } },
+        });
+        if (freshSalonUser) {
+          salonUser = freshSalonUser;
+          cached.salonUser = freshSalonUser;
+        }
+      }
     } else {
       const plusNumber = cleanNumber.startsWith('+') ? cleanNumber : `+${cleanNumber}`;
       const noPlusNumber = cleanNumber.replace(/^\+/, '');

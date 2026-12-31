@@ -770,8 +770,7 @@ export class WhatsAppService {
 
   invalidateUserCache(salonId?: string, customerPhone?: string): void {
     if (this.whatsAppSessionService) {
-      const clean = customerPhone && this.whatsAppSenderService ? this.whatsAppSenderService.cleanPhone(customerPhone) : customerPhone;
-      this.whatsAppSessionService.invalidateUserCache(salonId, clean);
+      this.whatsAppSessionService.invalidateUserCache(salonId, customerPhone);
     }
   }
 }

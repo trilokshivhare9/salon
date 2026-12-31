@@ -436,6 +436,17 @@ export class RemindersService implements OnModuleInit, OnModuleDestroy {
           isBookingBlocked: isBlocked,
         },
       });
+
+      let phoneToInvalidate = userPhone;
+      if (!phoneToInvalidate && salonUser?.userId && typeof this.prisma?.user?.findUnique === 'function') {
+        const userRow = await this.prisma.user
+          .findUnique({ where: { id: salonUser.userId }, select: { phone: true } })
+          .catch(() => null);
+        phoneToInvalidate = userRow?.phone;
+      }
+      if (phoneToInvalidate) {
+        this.whatsAppService?.invalidateUserCache?.(salonId, phoneToInvalidate);
+      }
     }
 
     const canSendPenalty =

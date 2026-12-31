@@ -298,6 +298,18 @@ export class CancellationService {
       },
     });
 
+    // Keep WhatsApp session cache synced immediately when strikes/block state change
+    let userPhone: string | undefined = appointment.salonUser?.user?.phone;
+    if (!userPhone && salonUser?.userId && typeof this.prisma?.user?.findUnique === 'function') {
+      const userRow = await this.prisma.user
+        .findUnique({ where: { id: salonUser.userId }, select: { phone: true } })
+        .catch(() => null);
+      userPhone = userRow?.phone;
+    }
+    if (userPhone && appointment.salonId) {
+      this.whatsappService?.invalidateUserCache?.(appointment.salonId, userPhone);
+    }
+
     return { penaltyApplied: true, penaltyCount: newCount, remainingStrikes, isBlocked };
   }
 
