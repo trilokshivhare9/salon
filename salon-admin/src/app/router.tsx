@@ -20,6 +20,7 @@ import { StylistDetailPage } from '@/features/stylists/pages/StylistDetailPage';
 import { SalonHoursPage } from '@/features/stylists/pages/SalonHoursPage';
 import { SalonClosuresPage } from '@/features/stylists/pages/SalonClosuresPage';
 import { NotificationsPage } from '@/features/notifications/pages/NotificationsPage';
+import { ReviewsPage } from '@/features/reviews/pages/ReviewsPage';
 import { SettingsPage } from '@/features/settings/pages/SettingsPage';
 import { FullScreenLoader } from '@/components/ui/Spinner';
 
@@ -74,6 +75,7 @@ export function AppRouter() {
           <Route path="salon-closures" element={<SalonClosuresPage />} />
           <Route path="closures" element={<Navigate to="../salon-closures" replace />} />
           <Route path="notifications" element={<NotificationsPage />} />
+          <Route path="reviews" element={<ReviewsPage />} />
           <Route path="team" element={<Navigate to="../stylists" replace />} />
           <Route path="settings" element={<SettingsPage />} />
         </Route>

@@ -233,13 +233,32 @@ export class AppointmentStatusService {
             });
           }
         } else if (dto.status === AppointmentStatus.COMPLETED) {
-          if (this.templates) {
+          if (typeof (this.whatsappService as any).sendCompletedReceipt === 'function') {
+            await (this.whatsappService as any)
+              .sendCompletedReceipt({
+                salonId,
+                salonName: salon.name,
+                salonCode: (salon as any).salonCode,
+                phoneNumberId,
+                userPhone,
+                customerName: userName,
+                appointmentId: updated.id,
+                serviceName: updated.serviceNameSnapshot || 'Hair & Grooming',
+                stylistName: updated.stylist?.name || 'Stylist',
+                price: updated.price ? Number(updated.price) : 0,
+              })
+              .catch((err: any) => {
+                this.logger.error(`Failed to send WhatsApp COMPLETED receipt notification: ${err?.message || err}`);
+              });
+          } else if (this.templates) {
             const receiptMsg = this.templates.buildCompletedReceiptReply({
               salonName: salon.name,
               serviceName: updated.serviceNameSnapshot || 'Hair & Grooming',
               stylistName: updated.stylist?.name || 'Stylist',
               price: updated.price ? Number(updated.price) : 0,
               customerName: userName,
+              salonCode: (salon as any).salonCode,
+              appointmentId: updated.id,
             });
             await this.whatsappService.sendMetaMessage(userPhone, receiptMsg, phoneNumberId, salonId).catch((err) => {
               this.logger.error(`Failed to send WhatsApp COMPLETED receipt notification: ${err?.message || err}`);

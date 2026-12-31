@@ -10,6 +10,7 @@ import { formatTime12h } from '@/lib/utils/date-time';
 import { Button } from '@/components/ui/Button';
 import { Modal } from '@/components/ui/Modal';
 import { StatusBadge } from '@/components/ui/StatusBadge';
+import { FeedbackBadge } from '@/features/reviews/components/FeedbackBadge';
 
 interface CustomerProfileModalProps {
   customerId: string | null;
@@ -219,6 +220,7 @@ export function CustomerProfileModal({
                         • {formatTime12h(appt.startAt)}
                         {appt.stylist?.name ? ` • ${appt.stylist.name}` : ''}
                       </div>
+                      <FeedbackBadge feedback={appt.feedback} compact />
                     </div>
                     <div className="shrink-0 text-right">
                       <StatusBadge status={appt.status} />

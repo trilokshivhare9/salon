@@ -1,3 +1,37 @@
+import { BadRequestException } from '@nestjs/common';
+
+/**
+ * Returns true when a URL is just a raw GPS coordinate pin (e.g. `maps.google.com/?q=22.71,75.85`)
+ * rather than a Google Place / Review / Business profile link.
+ */
+export function isRawGpsCoordinateUrl(url: string): boolean {
+  const clean = (url || '').trim();
+  if (!clean) return false;
+  return (
+    /(maps\.google\.com|google\.[a-z.]+\/maps)\/?\?q=-?\d+(\.\d+)?,-?\d+(\.\d+)?/i.test(clean) ||
+    /^https?:\/\/(www\.)?google\.[a-z.]+\/maps\/@-?\d+(\.\d+)?,-?\d+(\.\d+)?/i.test(clean)
+  );
+}
+
+/**
+ * Validates and normalizes an optional salon Google Review link.
+ * Rejects non-HTTP(S) links and raw GPS coordinate pin URLs.
+ */
+export function sanitizeGoogleReviewUrl(raw?: string | null): string | null | undefined {
+  if (raw === undefined) return undefined;
+  const clean = (raw || '').trim();
+  if (!clean) return null;
+  if (!/^https?:\/\//i.test(clean)) {
+    throw new BadRequestException('Google Review link must start with http:// or https://.');
+  }
+  if (isRawGpsCoordinateUrl(clean)) {
+    throw new BadRequestException(
+      'Please paste your Google Business / Review link instead of a raw GPS coordinate map pin.',
+    );
+  }
+  return clean;
+}
+
 /**
  * Canonical Zero-Cost Google Maps Directions Resolver
  * 

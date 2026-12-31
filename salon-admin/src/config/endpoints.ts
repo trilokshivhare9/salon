@@ -19,6 +19,25 @@ export const ENDPOINTS = {
     OVERVIEW: (range?: string) =>
       `/analytics/overview${range ? `?range=${encodeURIComponent(range)}` : ''}`,
   },
+  REVIEWS: {
+    LIST: (params?: {
+      sentiment?: string;
+      status?: string;
+      stylistId?: string;
+      page?: number;
+      limit?: number;
+    }) => {
+      const qs = new URLSearchParams();
+      if (params?.sentiment) qs.set('sentiment', params.sentiment);
+      if (params?.status) qs.set('status', params.status);
+      if (params?.stylistId) qs.set('stylistId', params.stylistId);
+      if (params?.page) qs.set('page', String(params.page));
+      if (params?.limit) qs.set('limit', String(params.limit));
+      const str = qs.toString();
+      return `/reviews${str ? `?${str}` : ''}`;
+    },
+    RESOLVE: (id: string) => `/reviews/${encodeURIComponent(id)}/resolve`,
+  },
   SALONS: {
     PROFILE: '/salons/profile',
     PERSONAL_PROFILE: '/salons/personal-profile',

@@ -6,6 +6,7 @@ export interface SalonSummary {
   status?: string;
   city?: string | null;
   salonCode?: string | null;
+  googleReviewUrl?: string | null;
 }
 
 export interface AuthAdminUser {

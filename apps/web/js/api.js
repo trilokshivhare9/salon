@@ -1236,6 +1236,18 @@ export class ApiClient {
       body: JSON.stringify({ resolutionNotes }),
     });
   }
+
+  static async getSuperAdminReviews(params = {}) {
+    const query = new URLSearchParams();
+    if (params.salonId) query.append('salonId', params.salonId);
+    if (params.sentiment) query.append('sentiment', params.sentiment);
+    if (params.status) query.append('status', params.status);
+    if (params.page) query.append('page', params.page);
+    if (params.limit) query.append('limit', params.limit);
+    return this.request(ENDPOINTS.PLATFORM.REVIEWS(query.toString()), {
+      rawEnvelope: true,
+    });
+  }
 }
 
 /**

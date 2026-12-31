@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import {
   CalendarClock,
   QrCode,
@@ -28,8 +29,33 @@ const TABS: Array<{
   { key: 'security', label: 'Security', shortLabel: 'Security', icon: ShieldCheck },
 ];
 
+function parseTabParam(raw: string | null): StoreSettingsTab {
+  if (raw === 'profile' || raw === 'policies' || raw === 'security' || raw === 'qr') {
+    return raw;
+  }
+  return 'qr';
+}
+
 export function SettingsPage() {
-  const [activeTab, setActiveTab] = useState<StoreSettingsTab>('qr');
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [activeTab, setActiveTab] = useState<StoreSettingsTab>(() =>
+    parseTabParam(searchParams.get('tab')),
+  );
+
+  useEffect(() => {
+    const paramTab = searchParams.get('tab');
+    if (paramTab) {
+      setActiveTab(parseTabParam(paramTab));
+    }
+  }, [searchParams]);
+
+  const handleSelectTab = (tab: StoreSettingsTab) => {
+    setActiveTab(tab);
+    const next = new URLSearchParams(searchParams);
+    next.set('tab', tab);
+    if (tab !== 'profile') next.delete('focus');
+    setSearchParams(next, { replace: true });
+  };
   const {
     data,
     isLoading,
@@ -121,7 +147,7 @@ export function SettingsPage() {
                 type="button"
                 role="tab"
                 aria-selected={selected}
-                onClick={() => setActiveTab(tab.key)}
+                onClick={() => handleSelectTab(tab.key)}
                 className={`inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-xl px-2 py-2 text-xs font-bold transition sm:px-3.5 sm:py-2 sm:text-[13px] ${
                   selected
                     ? 'bg-brand text-white shadow-xs'

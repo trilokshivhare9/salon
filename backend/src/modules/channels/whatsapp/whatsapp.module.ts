@@ -16,6 +16,7 @@ import { AppointmentAction } from './actions/appointment.action';
 import { DraftRecoveryAction } from './actions/draft-recovery.action';
 import { QuickBookingAction } from './actions/quick-booking.action';
 import { BookingAction } from './actions/booking.action';
+import { FeedbackAction } from './actions/feedback.action';
 import { WhatsAppWebFlowController } from './web-flow/whatsapp-web-flow.controller';
 import { WhatsAppWebFlowService } from './web-flow/whatsapp-web-flow.service';
 import { WhatsAppWebFlowSessionStore } from './web-flow/session/whatsapp-web-flow-session.store';
@@ -39,6 +40,7 @@ import { WhatsAppWebFlowHeadersInterceptor } from './web-flow/guards/whatsapp-we
     DraftRecoveryAction,
     QuickBookingAction,
     BookingAction,
+    FeedbackAction,
     WhatsAppActionHandlerService,
     WhatsAppWebFlowSessionStore,
     WhatsAppWebFlowSessionService,
@@ -59,6 +61,7 @@ import { WhatsAppWebFlowHeadersInterceptor } from './web-flow/guards/whatsapp-we
     DraftRecoveryAction,
     QuickBookingAction,
     BookingAction,
+    FeedbackAction,
     WhatsAppActionHandlerService,
     WhatsAppWebFlowSessionStore,
     WhatsAppWebFlowSessionService,

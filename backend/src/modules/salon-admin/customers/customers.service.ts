@@ -210,6 +210,7 @@ export class CustomersService {
               select: { id: true, name: true, durationMinutes: true, price: true },
             },
             stylist: { select: { id: true, name: true } },
+            feedback: true,
             services: {
               orderBy: { orderIndex: 'asc' },
               include: {

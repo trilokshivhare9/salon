@@ -613,4 +613,34 @@ describe('bookings normalization & filters', () => {
     expect(url).toContain('minLeadTimeMinutes=120');
     expect(url).toContain('stepMinutes=30');
   });
+
+  it('preserves appointment feedback summary in normalizeAppointmentRecord', () => {
+    const withFeedback = normalizeAppointmentRecord({
+      id: 'appt-fb-1',
+      status: 'COMPLETED',
+      startAt: '2026-12-30T10:00:00.000Z',
+      feedback: {
+        id: 'fb-1',
+        rating: 5,
+        sentiment: 'POSITIVE',
+        status: 'SUBMITTED',
+        googleReviewSent: true,
+      },
+    });
+    expect(withFeedback.feedback).toEqual(
+      expect.objectContaining({
+        id: 'fb-1',
+        rating: 5,
+        sentiment: 'POSITIVE',
+        googleReviewSent: true,
+      }),
+    );
+
+    const withoutFeedback = normalizeAppointmentRecord({
+      id: 'appt-fb-2',
+      status: 'COMPLETED',
+      startAt: '2026-12-30T10:00:00.000Z',
+    });
+    expect(withoutFeedback.feedback).toBeNull();
+  });
 });

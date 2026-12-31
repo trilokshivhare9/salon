@@ -482,26 +482,122 @@ export class WhatsAppTemplateService {
     stylistName: string;
     price: number | string | any;
     customerName?: string;
+    salonCode?: string | null;
+    appointmentId?: string;
   }) {
     const greeting = details.customerName ? `Hi *${details.customerName}*, thank` : 'Thank';
     return {
       bodyText: `✨ *THANK YOU FOR VISITING ${details.salonName.toUpperCase()}!*\n\n${greeting} you for visiting us today! We hope you loved your new look!\n\n• *Service:* *${details.serviceName}*\n• *Stylist:* *${details.stylistName}*\n• *Total Paid:* *₹${details.price}*\n\n⭐ *How was your experience today?*`,
       interactiveType: 'button' as const,
       buttons: [
-        { id: WhatsAppButtonId.FEEDBACK_GREAT, title: '⭐ Great Service!' },
+        {
+          id: ActionUtils.scopeButtonId(
+            details.salonCode,
+            WhatsAppButtonId.FEEDBACK_GREAT,
+            details.appointmentId,
+          ),
+          title: '😍 Loved It!',
+        },
+        {
+          id: ActionUtils.scopeButtonId(
+            details.salonCode,
+            WhatsAppButtonId.FEEDBACK_BETTER,
+            details.appointmentId,
+          ),
+          title: '🙂 Could Be Better',
+        },
+        {
+          id: ActionUtils.scopeButtonId(
+            details.salonCode,
+            WhatsAppButtonId.FEEDBACK_UNHAPPY,
+            details.appointmentId,
+          ),
+          title: '😕 Not Happy',
+        },
+      ],
+    };
+  }
+
+  buildFeedbackThanksReply(salonName: string, googleReviewUrl?: string) {
+    if (googleReviewUrl) {
+      return {
+        bodyText: `💖 *THANK YOU FOR THE LOVE!*\n\nWe're thrilled you loved your visit at *${salonName}*! Your feedback makes our day.\n\nIf you have 10 seconds, sharing a quick Google review helps local clients discover us too:`,
+        interactiveType: 'cta_url' as const,
+        ctaUrl: {
+          displayText: '⭐ Google Review',
+          url: googleReviewUrl,
+        },
+      };
+    }
+
+    return {
+      bodyText: `💖 *THANK YOU FOR YOUR FEEDBACK!*\n\nWe are delighted to hear that you had a wonderful experience at *${salonName}*! Your kind words mean the world to our team.`,
+      interactiveType: 'button' as const,
+      buttons: [
         { id: WhatsAppButtonId.BOOK, title: '📅 Book Next Visit' },
         { id: WhatsAppButtonId.START, title: '🏠 Main Menu' },
       ],
     };
   }
 
-  buildFeedbackThanksReply(salonName: string, reviewUrl?: string) {
-    let body = `💖 *THANK YOU FOR YOUR FEEDBACK!*\n\nWe are delighted to hear that you had a wonderful experience at *${salonName}*! Your kind words mean the world to our team.`;
-    if (reviewUrl) {
-      body += `\n\n🌟 If you have a moment, we would love a quick review:\n${reviewUrl}`;
-    }
+  buildFeedbackFollowUpPrompt(
+    salonName: string,
+    sentiment: 'NEUTRAL' | 'NEGATIVE',
+    salonCode?: string | null,
+    appointmentId?: string,
+  ) {
+    const headline =
+      sentiment === 'NEGATIVE'
+        ? `🙏 *WE'RE SORRY IT WASN'T PERFECT*`
+        : `🙏 *THANK YOU FOR HELPING US IMPROVE*`;
+    const subtext =
+      sentiment === 'NEGATIVE'
+        ? `Your comfort matters to *${salonName}*. Our salon manager will review this right away.`
+        : `Thank you for sharing honest feedback with *${salonName}*. We always want your visit to be 5-star!`;
+
     return {
-      bodyText: body,
+      bodyText: `${headline}\n\n${subtext}\n\n*What could we have done better?*`,
+      interactiveType: 'button' as const,
+      buttons: [
+        {
+          id: ActionUtils.scopeButtonId(
+            salonCode,
+            WhatsAppButtonId.FEEDBACK_TAG_WAIT,
+            appointmentId,
+          ),
+          title: '⏳ Wait Time',
+        },
+        {
+          id: ActionUtils.scopeButtonId(
+            salonCode,
+            WhatsAppButtonId.FEEDBACK_TAG_QUALITY,
+            appointmentId,
+          ),
+          title: '✂️ Service Quality',
+        },
+        {
+          id: ActionUtils.scopeButtonId(
+            salonCode,
+            WhatsAppButtonId.FEEDBACK_TAG_NOTE,
+            appointmentId,
+          ),
+          title: '💬 Type a Note',
+        },
+      ],
+    };
+  }
+
+  buildFeedbackPromptForNoteReply() {
+    return {
+      bodyText: `💬 *SHARE YOUR THOUGHTS*\n\nPlease reply with a short message about what happened, and we'll send it directly to the salon manager.`,
+    };
+  }
+
+  buildFeedbackRecordedReply(salonName: string, hasNote: boolean) {
+    return {
+      bodyText: hasNote
+        ? `✅ *FEEDBACK RECEIVED*\n\nThank you — your note has been shared with the *${salonName}* management team so we can make your next visit better.`
+        : `✅ *THANK YOU!*\n\nWe've noted your feedback for *${salonName}*. You can always tap below to book again or return to the menu.`,
       interactiveType: 'button' as const,
       buttons: [
         { id: WhatsAppButtonId.BOOK, title: '📅 Book Next Visit' },

@@ -27,6 +27,7 @@ import { AppointmentAction } from './actions/appointment.action';
 import { DraftRecoveryAction } from './actions/draft-recovery.action';
 import { QuickBookingAction } from './actions/quick-booking.action';
 import { BookingAction } from './actions/booking.action';
+import { FeedbackAction } from './actions/feedback.action';
 
 export { BookingLifecycleStage, InteractiveButton, InteractiveListRow };
 
@@ -112,6 +113,13 @@ export class WhatsAppService {
         this.appointmentsService as any,
         this,
       );
+      const feedbackAction = new FeedbackAction(
+        this.prisma,
+        this.whatsAppSenderService,
+        this.whatsAppTemplateService,
+        this.whatsAppSessionService,
+        this,
+      );
 
       this.whatsAppActionHandlerService = new WhatsAppActionHandlerService(
         this.prisma,
@@ -126,6 +134,7 @@ export class WhatsAppService {
         bookingAction,
         this,
         this.availabilityService as any,
+        feedbackAction,
       );
     }
     if (this.whatsAppActionHandlerService) {
@@ -167,6 +176,42 @@ export class WhatsAppService {
       (this.whatsAppSenderService as any).whatsAppService = this;
     }
     return this.whatsAppSenderService.sendMetaMessage(toPhone, payload, phoneNumberId, salonId);
+  }
+
+  /**
+   * Sends the post-visit completion receipt with the 3-button feedback prompt.
+   * Shared by manual desk completion and visited-only AUTO_COMPLETE.
+   */
+  async sendCompletedReceipt(params: {
+    salonId: string;
+    salonName: string;
+    salonCode?: string | null;
+    phoneNumberId?: string;
+    userPhone: string;
+    customerName?: string;
+    appointmentId: string;
+    serviceName: string;
+    stylistName: string;
+    price: number | string | any;
+  }): Promise<boolean> {
+    if (!params.userPhone || !this.whatsAppTemplateService) {
+      return false;
+    }
+    const receiptMsg = this.whatsAppTemplateService.buildCompletedReceiptReply({
+      salonName: params.salonName,
+      serviceName: params.serviceName,
+      stylistName: params.stylistName,
+      price: params.price,
+      customerName: params.customerName,
+      salonCode: params.salonCode,
+      appointmentId: params.appointmentId,
+    });
+    return this.sendMetaMessage(
+      params.userPhone,
+      receiptMsg,
+      params.phoneNumberId,
+      params.salonId,
+    );
   }
 
   async sendMetaTemplateMessage(

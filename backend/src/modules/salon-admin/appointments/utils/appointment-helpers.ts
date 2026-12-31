@@ -59,6 +59,7 @@ export const appointmentInclude = {
   },
   stylist: true,
   service: true,
+  feedback: true,
   services: {
     include: {
       service: true,

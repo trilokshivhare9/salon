@@ -1,6 +1,7 @@
 import { BadRequestException, Injectable, NotFoundException, Inject, forwardRef, Optional } from '@nestjs/common';
 import { PrismaService } from '../../../database/prisma.service';
 import { WhatsAppService } from '../../channels/whatsapp/whatsapp.service';
+import { sanitizeGoogleReviewUrl } from '../../../common/utils/location.utility';
 import { UpdatePersonalProfileDto } from './dto/update-personal-profile.dto';
 import { PersonalProfileResponse } from './dto/personal-profile-response.dto';
 
@@ -49,6 +50,7 @@ export class PersonalProfileService {
         latitude: salon.latitude,
         longitude: salon.longitude,
         googleMapsUrl: salon.googleMapsUrl,
+        googleReviewUrl: salon.googleReviewUrl || null,
         locationType: salon.locationType,
         status: salon.status,
         createdAt: salon.createdAt,
@@ -107,6 +109,7 @@ export class PersonalProfileService {
     const latitude = dto.salon?.latitude !== undefined ? dto.salon.latitude : dto.latitude;
     const longitude = dto.salon?.longitude !== undefined ? dto.salon.longitude : dto.longitude;
     const googleMapsUrl = dto.salon?.googleMapsUrl !== undefined ? dto.salon.googleMapsUrl : dto.googleMapsUrl;
+    const googleReviewUrl = dto.salon?.googleReviewUrl !== undefined ? dto.salon.googleReviewUrl : dto.googleReviewUrl;
     const locationType = dto.salon?.locationType !== undefined ? dto.salon.locationType : dto.locationType;
 
     // 3. Immutable Verified Login Email Guard
@@ -162,6 +165,9 @@ export class PersonalProfileService {
         }
         salonUpdateData.googleMapsUrl = cleanMap || null;
       }
+      if (googleReviewUrl !== undefined) {
+        salonUpdateData.googleReviewUrl = sanitizeGoogleReviewUrl(googleReviewUrl);
+      }
       if (locationType !== undefined) salonUpdateData.locationType = locationType.trim();
 
       const salonUpdate = Object.keys(salonUpdateData).length > 0
@@ -183,6 +189,10 @@ export class PersonalProfileService {
     }
     if (!updatedAdmin) {
       throw new NotFoundException('Admin user not found.');
+    }
+
+    if (typeof (this.whatsAppService as any)?.invalidateSalonCatalog === 'function') {
+      this.whatsAppService.invalidateSalonCatalog(salonId);
     }
 
     return this.buildProfileResponse(updatedAdmin, updatedSalon);

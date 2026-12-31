@@ -17,8 +17,10 @@ import {
   Scissors,
   ShieldAlert,
   ShieldCheck,
+  Star,
   Store,
 } from 'lucide-react';
+import { FeedbackBadge } from '@/features/reviews/components/FeedbackBadge';
 import { useAuth } from '@/features/auth/hooks';
 import { deskApi } from '@/features/desk/api';
 import { deskQueryKeys } from '@/features/desk/hooks/useDeskData';
@@ -396,6 +398,17 @@ export function BookingDetailPage() {
               </span>
             </div>
           </Card>
+
+          {/* 5. Client Visit Feedback */}
+          {booking.feedback ? (
+            <Card className="order-4 min-w-0 space-y-2 p-3.5 sm:p-5">
+              <div className="flex items-center gap-2 text-xs font-extrabold uppercase tracking-wider text-ink-muted">
+                <Star size={14} className="text-amber-500" />
+                <span>Client Visit Feedback</span>
+              </div>
+              <FeedbackBadge feedback={booking.feedback} />
+            </Card>
+          ) : null}
 
           {/* 5. Activity & WhatsApp History */}
           <div className="order-5">

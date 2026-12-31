@@ -43,6 +43,7 @@ import { Card } from '@/components/ui/Card';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { LoyaltyTierBadge } from '@/features/bookings/components/LoyaltyTierBadge';
+import { FeedbackBadge } from '@/features/reviews/components/FeedbackBadge';
 
 type VisitFilterTab = 'ALL' | 'COMPLETED' | 'CANCELLED';
 
@@ -454,6 +455,7 @@ export function CustomerDetailPage() {
                               {formatCancellationReason(appt.cancellationReason)}
                             </p>
                           ) : null}
+                          <FeedbackBadge feedback={appt.feedback} compact />
                         </div>
 
                         <div className="flex shrink-0 items-center gap-2">

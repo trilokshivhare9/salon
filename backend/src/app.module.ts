@@ -11,6 +11,7 @@ import { PublicOnboardingModule } from './modules/core/public-onboarding/public-
 // Super Admin Domain
 import { MasterCategoriesModule } from './modules/super-admin/master-categories/master-categories.module';
 import { ErrorLogModule } from './modules/super-admin/error-logs/error-log.module';
+import { SuperAdminReviewsModule } from './modules/super-admin/reviews/super-admin-reviews.module';
 
 // Salon Admin Domain
 import { SalonsModule } from './modules/salon-admin/salons/salons.module';
@@ -27,6 +28,7 @@ import { BreaksModule } from './modules/salon-admin/breaks/breaks.module';
 import { WorkingHoursModule } from './modules/salon-admin/working-hours/working-hours.module';
 import { ClosuresModule } from './modules/salon-admin/closures/closures.module';
 import { PersonalProfileModule } from './modules/salon-admin/personal-profile/personal-profile.module';
+import { ReviewsModule } from './modules/salon-admin/reviews/reviews.module';
 
 // Customer Channels
 import { WhatsAppModule } from './modules/channels/whatsapp/whatsapp.module';
@@ -57,6 +59,7 @@ import { CorrelationIdMiddleware } from './common/middleware/correlation-id.midd
     // Super Admin Domain
     MasterCategoriesModule,
     ErrorLogModule,
+    SuperAdminReviewsModule,
 
     // Salon Admin Domain
     SalonsModule,
@@ -73,6 +76,7 @@ import { CorrelationIdMiddleware } from './common/middleware/correlation-id.midd
     WorkingHoursModule,
     ClosuresModule,
     PersonalProfileModule,
+    ReviewsModule,
 
     // Customer Channels
     WhatsAppModule,

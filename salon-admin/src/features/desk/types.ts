@@ -128,9 +128,20 @@ export interface SalonProfile {
   whatsappMode?: string;
   whatsappBookingUrl?: string | null;
   whatsappDisplayPhoneNumber?: string | null;
+  googleReviewUrl?: string | null;
+  timezone?: string | null;
+  createdAt?: string | null;
+  workingHours?: Array<{
+    dayOfWeek: string;
+    isClosed?: boolean;
+    isOff?: boolean;
+    startTime?: string;
+    endTime?: string;
+  }>;
   _count?: {
     stylists?: number;
     services?: number;
+    appointments?: number;
   };
 }
 

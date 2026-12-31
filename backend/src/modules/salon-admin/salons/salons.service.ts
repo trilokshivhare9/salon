@@ -17,6 +17,7 @@ import * as bcrypt from 'bcrypt';
 import * as crypto from 'crypto';
 import { DateTime } from 'luxon';
 import { TimeUtility } from '../../../common/utils/time.utility';
+import { sanitizeGoogleReviewUrl } from '../../../common/utils/location.utility';
 import { AppointmentActionType } from '../../../common/constants/booking-policy.constants';
 import { seedDefaultSalonCategories } from '../../../common/constants/default-salon-categories';
 import { SalonCodeUtility } from '../../../common/utils/salon-code.utility';
@@ -982,6 +983,9 @@ export class SalonsService {
       }
       safeData.googleMapsUrl = cleanMap || null;
     }
+    if (dto.googleReviewUrl !== undefined) {
+      safeData.googleReviewUrl = sanitizeGoogleReviewUrl(dto.googleReviewUrl);
+    }
     if (dto.locationType !== undefined) safeData.locationType = dto.locationType.trim();
     if (dto.logoUrl !== undefined) safeData.logoUrl = dto.logoUrl.trim() || null;
     if (dto.slotIntervalMinutes !== undefined) safeData.slotIntervalMinutes = dto.slotIntervalMinutes;
@@ -999,6 +1003,10 @@ export class SalonsService {
       where: { id: salonId },
       data: safeData,
     });
+
+    if (typeof (this.whatsAppService as any)?.invalidateSalonCatalog === 'function') {
+      this.whatsAppService.invalidateSalonCatalog(salonId);
+    }
 
     // Mid-day toggle OFF: move any in-flight CUTOFF_10M alarms cleanly to AUTO_COMPLETE
     if (dto.autoCancelOn15mNoReply === false) {

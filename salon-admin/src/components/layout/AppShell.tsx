@@ -7,6 +7,7 @@ import { MobileBottomNav } from '@/components/layout/MobileBottomNav';
 import { MobileTopBar } from '@/components/layout/MobileTopBar';
 import { NotificationsProvider } from '@/features/notifications/context/NotificationsContext';
 import { NotificationDrawer } from '@/features/notifications/components/NotificationDrawer';
+import { GoogleReviewSetupPrompt } from '@/features/reviews/components/GoogleReviewSetupPrompt';
 
 interface AppShellProps {
   salonSlug: string;
@@ -43,6 +44,7 @@ export function AppShell({ salonSlug, children }: AppShellProps) {
           >
             <PullToRefresh scrollContainerRef={mainScrollRef}>
               <InstallPwaBanner />
+              <GoogleReviewSetupPrompt variant="mobile" />
               {children}
             </PullToRefresh>
           </main>
@@ -51,6 +53,7 @@ export function AppShell({ salonSlug, children }: AppShellProps) {
         </div>
       </div>
 
+      <GoogleReviewSetupPrompt variant="desktop" />
       <NotificationDrawer />
     </NotificationsProvider>
   );

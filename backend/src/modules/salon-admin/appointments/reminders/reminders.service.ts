@@ -389,12 +389,56 @@ export class RemindersService implements OnModuleInit, OnModuleDestroy {
           AppointmentStatus.ON_THE_WAY,
         ];
         if (activeStatuses.includes(appointment.status)) {
+          const visitedStatuses: AppointmentStatus[] = [
+            AppointmentStatus.SEATED_IN_CHAIR,
+            AppointmentStatus.CHECKED_IN,
+          ];
+          const clientVisited =
+            visitedStatuses.includes(appointment.status) ||
+            appointment.clientEtaStatus === 'ARRIVED';
+
           await this.modifierService.modifyStatus(salon.id, appointment.id, {
             status: AppointmentStatus.COMPLETED,
             reason: 'AUTO_COMPLETE_DURATION_ELAPSED',
             skipTransitionValidation: true,
             existingAppointment: appointment,
           });
+
+          if (clientVisited && user?.phone && canSendWa) {
+            const userName =
+              user.name &&
+              user.name !== 'WhatsApp Customer' &&
+              user.name !== 'Customer' &&
+              user.name !== 'Valued Client'
+                ? user.name
+                : 'Valued Client';
+            const serviceName =
+              appointment.serviceNameSnapshot || appointment.service?.name || 'Hair & Grooming';
+            const stylistName = appointment.stylist?.name || 'Stylist';
+            const price = appointment.price ? Number(appointment.price) : 0;
+
+            if (typeof (this.whatsAppService as any)?.sendCompletedReceipt === 'function') {
+              await (this.whatsAppService as any)
+                .sendCompletedReceipt({
+                  salonId: salon.id,
+                  salonName: salon.name,
+                  salonCode: (salon as any).salonCode,
+                  phoneNumberId,
+                  userPhone: user.phone,
+                  customerName: userName,
+                  appointmentId: appointment.id,
+                  serviceName,
+                  stylistName,
+                  price,
+                })
+                .catch((err: any) => {
+                  this.logger.error(
+                    `Failed to send AUTO_COMPLETE feedback receipt for ${appointment.id}: ${err?.message || err}`,
+                  );
+                });
+            }
+          }
+
           return 'AUTO_COMPLETE';
         } else {
           await this.modifierService.syncAlarm(appointmentId);

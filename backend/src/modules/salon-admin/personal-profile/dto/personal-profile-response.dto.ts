@@ -25,6 +25,7 @@ export interface SalonProfileInfo {
   latitude: number | null;
   longitude: number | null;
   googleMapsUrl: string | null;
+  googleReviewUrl: string | null;
   locationType: string | null;
   status: string;
   createdAt: Date;

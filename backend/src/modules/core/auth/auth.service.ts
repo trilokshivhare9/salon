@@ -43,6 +43,7 @@ export class AuthService {
       status: salon.status,
       city: salon.city ?? null,
       salonCode: salon.salonCode ?? null,
+      googleReviewUrl: salon.googleReviewUrl ?? null,
     };
   }
 

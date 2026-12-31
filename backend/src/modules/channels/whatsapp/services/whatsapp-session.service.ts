@@ -84,11 +84,13 @@ export class WhatsAppSessionService {
     // Navigation buttons & greetings are always valid globally
     const normalizedInput = (input || '').trim().toLowerCase();
     if (
-      ['btn_menu', 'btn_start', 'btn_services', 'btn_quick_book', 'btn_book', 'btn_info', 'btn_resume_booking', 'btn_last_booking', 'btn_new_booking'].includes(input) ||
+      ['btn_menu', 'btn_start', 'btn_services', 'btn_quick_book', 'btn_book', 'btn_info', 'btn_resume_booking', 'btn_last_booking', 'btn_new_booking', 'btn_feedback_great', 'btn_feedback_better', 'btn_feedback_unhappy', 'btn_feedback_tag_wait', 'btn_feedback_tag_quality', 'btn_feedback_tag_note'].includes(input) ||
       ['hi', 'hello', 'start', 'menu', 'restart', 'reset', 'quick', 'quick book'].includes(normalizedInput)
     ) {
       return true;
     }
+
+    if (conversationState === ConversationState.COLLECT_FEEDBACK_NOTE) return true;
 
     if (['btn_cancel_yes', 'btn_cancel_no'].includes(input) && conversationState === ConversationState.CONFIRM_CANCEL) return true;
     if (['btn_confirm_yes', 'btn_confirm_no', 'btn_confirm'].includes(input) && conversationState === ConversationState.CONFIRMATION) return true;

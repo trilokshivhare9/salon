@@ -4,6 +4,7 @@ import {
   CalendarX2,
   Clock,
   LayoutDashboard,
+  MessageSquareHeart,
   Scissors,
   Settings,
   ShieldCheck,
@@ -15,7 +16,7 @@ import {
 export type AdminNavGroupKey = 'daily' | 'catalog' | 'business';
 
 export interface AdminNavItem {
-  key: 'desk' | 'analytics' | 'bookings' | 'clients' | 'services' | 'team' | 'hours' | 'closures' | 'notifications' | 'settings';
+  key: 'desk' | 'analytics' | 'reviews' | 'bookings' | 'clients' | 'services' | 'team' | 'hours' | 'closures' | 'notifications' | 'settings';
   label: string;
   shortLabel: string;
   path: string;
@@ -110,6 +111,15 @@ export const ADMIN_NAV_ITEMS: AdminNavItem[] = [
     path: 'analytics',
     group: 'business',
     icon: TrendingUp,
+    sectionReady: true,
+  },
+  {
+    key: 'reviews',
+    label: 'Reviews & Feedback',
+    shortLabel: 'Reviews',
+    path: 'reviews',
+    group: 'business',
+    icon: MessageSquareHeart,
     sectionReady: true,
   },
   {

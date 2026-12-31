@@ -1,4 +1,5 @@
 import type { QueueItem, QueueItemService } from '@/features/desk/types';
+import type { AppointmentFeedbackSummary } from '@/features/reviews/types';
 
 export type BookingsMainTab = 'schedule' | 'clients';
 
@@ -34,6 +35,7 @@ export interface BookingRecord extends QueueItem {
   customerNotes?: string | null;
   stylistSpecialization?: string | null;
   stylistPhone?: string | null;
+  feedback?: AppointmentFeedbackSummary | null;
   services: Array<QueueItemService & { category?: string | null }>;
 }
 
@@ -115,6 +117,7 @@ export interface CustomerHistoryBooking {
   service?: { id: string; name: string; durationMinutes?: number; price?: number } | null;
   serviceNameSnapshot?: string | null;
   stylist?: { id: string; name: string } | null;
+  feedback?: AppointmentFeedbackSummary | null;
   services?: Array<{
     id?: string;
     serviceId?: string | null;

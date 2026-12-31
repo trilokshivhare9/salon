@@ -16,6 +16,7 @@ import { AppointmentAction } from '../actions/appointment.action';
 import { DraftRecoveryAction } from '../actions/draft-recovery.action';
 import { QuickBookingAction } from '../actions/quick-booking.action';
 import { BookingAction } from '../actions/booking.action';
+import { FeedbackAction } from '../actions/feedback.action';
 import { AvailabilityService } from '../../../salon-admin/availability/availability.service';
 
 @Injectable()
@@ -36,6 +37,7 @@ export class WhatsAppActionHandlerService {
     @Inject(forwardRef(() => WhatsAppService))
     @Optional() public whatsAppService?: WhatsAppService,
     @Optional() private readonly availabilityService?: AvailabilityService,
+    @Optional() private readonly feedbackAction?: FeedbackAction,
   ) {}
 
   public setWhatsAppService(service: any): void {
@@ -458,7 +460,8 @@ export class WhatsAppActionHandlerService {
 
     const isFreeTextInputState =
       conversation.state === ConversationState.COLLECT_NAME ||
-      conversation.state === ConversationState.QUICK_BOOK_CODE;
+      conversation.state === ConversationState.QUICK_BOOK_CODE ||
+      conversation.state === ConversationState.COLLECT_FEEDBACK_NOTE;
 
     const matchesCurrentSalonCode =
       Boolean(currentSalonCode) &&
@@ -500,13 +503,6 @@ export class WhatsAppActionHandlerService {
       return { replyMessage: infoMsg.bodyText, state: conversation.state };
     }
 
-    if (input === WhatsAppButtonId.FEEDBACK_GREAT || input === 'btn_feedback_great') {
-      const reviewUrl = salon.googleMapsUrl || undefined;
-      const feedbackMsg = this.templates.buildFeedbackThanksReply(salon.name, reviewUrl);
-      await this.sendMessage(cleanNumber, feedbackMsg, phoneNumberId, salonId);
-      return { replyMessage: feedbackMsg.bodyText, state: conversation.state };
-    }
-
     // Assemble Strongly Typed Context
     const ctx: ActionContext = {
       salonId,
@@ -526,6 +522,42 @@ export class WhatsAppActionHandlerService {
       senderName,
       tz,
     };
+
+    if (this.feedbackAction?.isFeedbackButton(input)) {
+      return this.feedbackAction.handleButton(ctx);
+    }
+
+    if (conversation.state === ConversationState.COLLECT_FEEDBACK_NOTE) {
+      const FEEDBACK_NOTE_TTL_MS = 30 * 60 * 1000;
+      const updatedAtMs = conversation.updatedAt
+        ? new Date(conversation.updatedAt).getTime()
+        : 0;
+      const isStaleNotePrompt =
+        updatedAtMs > 0 && Date.now() - updatedAtMs > FEEDBACK_NOTE_TTL_MS;
+
+      const isBookingRedirect =
+        hasInteractiveId ||
+        input.startsWith('btn_') ||
+        ['quick', 'quick book', 'book', 'services'].includes(normalizedInput);
+
+      if (
+        !isStaleNotePrompt &&
+        !isBookingRedirect &&
+        input.trim().length > 0 &&
+        this.feedbackAction
+      ) {
+        return this.feedbackAction.handleTypedNote(ctx);
+      }
+
+      // Customer clicked a booking button/command OR note prompt expired (>30m): exit cleanly
+      await this.session.updateConversationState(
+        conversation.id,
+        ConversationState.START,
+        activeAppointment ? activeAppointment.id : null,
+      );
+      conversation.state = ConversationState.START;
+      ctx.conversation = conversation;
+    }
 
     const isQuickKeyword =
       !isFreeTextInputState &&

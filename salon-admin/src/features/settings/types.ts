@@ -27,6 +27,7 @@ export interface PersonalProfileSalon {
   latitude?: number | null;
   longitude?: number | null;
   googleMapsUrl?: string | null;
+  googleReviewUrl?: string | null;
   locationType?: string | null;
   timezone?: string | null;
   description?: string | null;
@@ -61,6 +62,7 @@ export interface UpdatePersonalProfilePayload {
     latitude?: number;
     longitude?: number;
     googleMapsUrl?: string;
+    googleReviewUrl?: string;
     locationType?: string;
   };
 }
@@ -72,6 +74,7 @@ export interface UpdateSalonProfilePayload {
   cancelWindowHours?: number;
   allowSpecificStylist?: boolean;
   autoCancelOn15mNoReply?: boolean;
+  googleReviewUrl?: string;
 }
 
 export interface ChangePasswordPayload {

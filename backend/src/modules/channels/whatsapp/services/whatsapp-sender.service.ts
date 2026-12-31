@@ -58,6 +58,11 @@ export enum WhatsAppButtonId {
 
   // Post-Service Review & Feedback
   FEEDBACK_GREAT = 'btn_feedback_great',
+  FEEDBACK_BETTER = 'btn_feedback_better',
+  FEEDBACK_UNHAPPY = 'btn_feedback_unhappy',
+  FEEDBACK_TAG_WAIT = 'btn_feedback_tag_wait',
+  FEEDBACK_TAG_QUALITY = 'btn_feedback_tag_quality',
+  FEEDBACK_TAG_NOTE = 'btn_feedback_tag_note',
 }
 
 export interface InteractiveButton {

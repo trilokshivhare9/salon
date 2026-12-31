@@ -221,8 +221,8 @@ describe('WhatsApp Lifecycle Notifications Protocol Defense (SEATED_IN_CHAIR & C
       const ids = receipt.buttons.map((b) => b.id);
       expect(new Set(ids).size).toBe(3);
       expect(ids).toContain(WhatsAppButtonId.FEEDBACK_GREAT);
-      expect(ids).toContain(WhatsAppButtonId.BOOK);
-      expect(ids).toContain(WhatsAppButtonId.START);
+      expect(ids).toContain(WhatsAppButtonId.FEEDBACK_BETTER);
+      expect(ids).toContain(WhatsAppButtonId.FEEDBACK_UNHAPPY);
 
       // Verify button title lengths
       for (const btn of receipt.buttons) {
@@ -230,17 +230,25 @@ describe('WhatsApp Lifecycle Notifications Protocol Defense (SEATED_IN_CHAIR & C
       }
     });
 
-    it('should generate buildFeedbackThanksReply with valid structure', () => {
-      const reply = templateService.buildFeedbackThanksReply(
+    it('should generate buildFeedbackThanksReply with cta_url when review URL provided and buttons otherwise', () => {
+      const withUrl = templateService.buildFeedbackThanksReply(
         'Royal Salon',
-        'https://maps.google.com/review',
+        'https://g.page/r/royal-salon/review',
       );
 
-      expect(reply.bodyText).toContain('THANK YOU FOR YOUR FEEDBACK!');
-      expect(reply.bodyText).toContain('https://maps.google.com/review');
-      expect(reply.buttons).toHaveLength(2);
-      expect(reply.buttons[0].id).toBe(WhatsAppButtonId.BOOK);
-      expect(reply.buttons[1].id).toBe(WhatsAppButtonId.START);
+      expect(withUrl.bodyText).toContain('THANK YOU FOR THE LOVE!');
+      expect(withUrl.interactiveType).toBe('cta_url');
+      expect((withUrl as any).ctaUrl).toEqual({
+        displayText: '⭐ Google Review',
+        url: 'https://g.page/r/royal-salon/review',
+      });
+
+      const withoutUrl = templateService.buildFeedbackThanksReply('Royal Salon');
+      expect(withoutUrl.bodyText).toContain('THANK YOU FOR YOUR FEEDBACK!');
+      expect(withoutUrl.interactiveType).toBe('button');
+      expect((withoutUrl as any).buttons).toHaveLength(2);
+      expect((withoutUrl as any).buttons[0].id).toBe(WhatsAppButtonId.BOOK);
+      expect((withoutUrl as any).buttons[1].id).toBe(WhatsAppButtonId.START);
     });
   });
 
@@ -317,9 +325,9 @@ describe('WhatsApp Lifecycle Notifications Protocol Defense (SEATED_IN_CHAIR & C
           bodyText: expect.stringContaining('THANK YOU FOR VISITING'),
           interactiveType: 'button',
           buttons: expect.arrayContaining([
-            expect.objectContaining({ id: WhatsAppButtonId.FEEDBACK_GREAT }),
-            expect.objectContaining({ id: WhatsAppButtonId.BOOK }),
-            expect.objectContaining({ id: WhatsAppButtonId.START }),
+            expect.objectContaining({ id: WhatsAppButtonId.FEEDBACK_GREAT, title: '😍 Loved It!' }),
+            expect.objectContaining({ id: WhatsAppButtonId.FEEDBACK_BETTER, title: '🙂 Could Be Better' }),
+            expect.objectContaining({ id: WhatsAppButtonId.FEEDBACK_UNHAPPY, title: '😕 Not Happy' }),
           ]),
         }),
         '1344691785393273',

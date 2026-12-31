@@ -48,6 +48,19 @@ export function composeAddressString(street: string, landmark: string): string {
   return [street.trim(), landmark.trim()].filter(Boolean).join(', ');
 }
 
+export function isRawGpsCoordinateUrl(url: string): boolean {
+  const clean = (url || '').trim();
+  if (!clean) return false;
+  return (
+    /(maps\.google\.com|google\.[a-z.]+\/maps)\/?\?q=-?\d+(\.\d+)?,-?\d+(\.\d+)?/i.test(
+      clean,
+    ) ||
+    /^https?:\/\/(www\.)?google\.[a-z.]+\/maps\/@-?\d+(\.\d+)?,-?\d+(\.\d+)?/i.test(
+      clean,
+    )
+  );
+}
+
 export function buildGoogleMapsDirectionsUrl(params: {
   latitude?: number | null;
   longitude?: number | null;

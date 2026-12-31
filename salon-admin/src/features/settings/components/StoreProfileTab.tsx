@@ -1,10 +1,12 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import {
   CheckCircle2,
   ExternalLink,
   LocateFixed,
   MapPin,
   Save,
+  Star,
   Store,
   User,
 } from 'lucide-react';
@@ -13,6 +15,7 @@ import type { StoreSettingsData } from '@/features/settings/types';
 import {
   buildGoogleMapsDirectionsUrl,
   composeAddressString,
+  isRawGpsCoordinateUrl,
   parseAddressParts,
 } from '@/features/settings/utils/settings-helpers';
 import { Card } from '@/components/ui/Card';
@@ -35,6 +38,7 @@ interface StoreProfileTabProps {
         latitude?: number;
         longitude?: number;
         googleMapsUrl?: string;
+        googleReviewUrl?: string;
         locationType?: string;
       };
     };
@@ -72,6 +76,9 @@ export function StoreProfileTab({
   const [googleMapsUrl, setGoogleMapsUrl] = useState(
     data.salon.googleMapsUrl || '',
   );
+  const [googleReviewUrl, setGoogleReviewUrl] = useState(
+    data.salon.googleReviewUrl || '',
+  );
   const [locationType, setLocationType] = useState(
     data.salon.locationType || 'MANUAL',
   );
@@ -79,6 +86,25 @@ export function StoreProfileTab({
   const [ownerName, setOwnerName] = useState(data.owner.name || '');
   const [ownerEmail, setOwnerEmail] = useState(data.owner.email || '');
   const [locating, setLocating] = useState(false);
+  const [highlightReviewField, setHighlightReviewField] = useState(false);
+  const [searchParams] = useSearchParams();
+  const reviewInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    if (searchParams.get('focus') !== 'googleReviewUrl') return;
+    setHighlightReviewField(true);
+    const scrollTimer = window.setTimeout(() => {
+      reviewInputRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      reviewInputRef.current?.focus();
+    }, 120);
+    const clearTimer = window.setTimeout(() => {
+      setHighlightReviewField(false);
+    }, 2600);
+    return () => {
+      window.clearTimeout(scrollTimer);
+      window.clearTimeout(clearTimer);
+    };
+  }, [searchParams]);
 
   useEffect(() => {
     setSalonName(data.salon.name || '');
@@ -95,6 +121,7 @@ export function StoreProfileTab({
       typeof data.salon.longitude === 'number' ? data.salon.longitude : null,
     );
     setGoogleMapsUrl(data.salon.googleMapsUrl || '');
+    setGoogleReviewUrl(data.salon.googleReviewUrl || '');
     setLocationType(data.salon.locationType || 'MANUAL');
     setOwnerName(data.owner.name || '');
     setOwnerEmail(data.owner.email || '');
@@ -169,6 +196,19 @@ export function StoreProfileTab({
       return;
     }
 
+    const cleanReviewUrl = googleReviewUrl.trim();
+    if (cleanReviewUrl && !/^https?:\/\//i.test(cleanReviewUrl)) {
+      showToast('Google Review link must start with http:// or https://.', 'error');
+      return;
+    }
+    if (isRawGpsCoordinateUrl(cleanReviewUrl)) {
+      showToast(
+        'Please paste your Google Business / Review link instead of a raw GPS coordinate pin.',
+        'error',
+      );
+      return;
+    }
+
     const address = composeAddressString(street, landmark);
 
     try {
@@ -186,6 +226,7 @@ export function StoreProfileTab({
             pincode: pincode.trim() || undefined,
             ...(hasCoords ? { latitude: latitude!, longitude: longitude! } : {}),
             googleMapsUrl: cleanMapsUrl,
+            googleReviewUrl: cleanReviewUrl,
             locationType,
           },
         },
@@ -404,6 +445,72 @@ export function StoreProfileTab({
                   </a>
                 ) : null}
               </div>
+            </div>
+
+            {/* Google Review Link (Optional) */}
+            <div className="pt-1">
+              <div className="mb-1 flex flex-col gap-0.5 sm:flex-row sm:items-center sm:justify-between sm:gap-2">
+                <label
+                  htmlFor="settings-review-url"
+                  className="inline-flex items-center gap-1.5 text-xs font-bold text-ink"
+                >
+                  <Star size={12} className="text-amber-500" />
+                  <span>Google Review Link (Optional)</span>
+                </label>
+                <span className="text-[11px] font-medium text-ink-muted">
+                  Sent when client taps 😍 Loved It!
+                </span>
+              </div>
+              <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
+                <input
+                  ref={reviewInputRef}
+                  id="settings-review-url"
+                  type="url"
+                  value={googleReviewUrl}
+                  onChange={(e) => setGoogleReviewUrl(e.target.value)}
+                  placeholder="https://g.page/r/.../review"
+                  className={`h-10 w-full min-w-0 flex-1 rounded-xl border bg-canvas px-3 text-xs font-mono text-ink outline-none transition focus:border-brand sm:min-w-[200px] ${
+                    highlightReviewField
+                      ? 'border-amber-400 ring-2 ring-amber-400/50'
+                      : 'border-hairline'
+                  }`}
+                />
+                <div className="flex items-center gap-2">
+                  <a
+                    href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
+                      [salonName.trim(), city.trim()].filter(Boolean).join(' ') || 'salon',
+                    )}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex h-10 flex-1 items-center justify-center gap-1.5 rounded-xl border border-hairline bg-canvas px-3 text-xs font-bold text-ink transition hover:border-brand hover:text-brand sm:flex-initial"
+                  >
+                    <span>Find My Salon</span>
+                    <ExternalLink size={12} />
+                  </a>
+                  {googleReviewUrl.trim() && /^https?:\/\//i.test(googleReviewUrl.trim()) ? (
+                    <a
+                      href={googleReviewUrl.trim()}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex h-10 flex-1 items-center justify-center gap-1.5 rounded-xl border border-amber-200 bg-amber-50 px-3 text-xs font-bold text-amber-800 transition hover:bg-amber-100 sm:flex-initial"
+                    >
+                      <span>Test Link</span>
+                      <ExternalLink size={12} />
+                    </a>
+                  ) : null}
+                </div>
+              </div>
+              {isRawGpsCoordinateUrl(googleReviewUrl) ? (
+                <p className="mt-1.5 text-[11px] font-semibold text-red-600">
+                  Looks like a raw GPS pin URL. Paste your Google Business / “Ask for
+                  reviews” link instead.
+                </p>
+              ) : (
+                <p className="mt-1.5 text-[11px] text-ink-muted">
+                  Leave empty to keep built-in WhatsApp feedback without a Google Review
+                  button. Never falls back to GPS coordinates.
+                </p>
+              )}
             </div>
           </div>
         </Card>

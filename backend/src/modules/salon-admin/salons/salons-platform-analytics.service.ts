@@ -4,6 +4,7 @@ import {
   AppointmentStatus,
   CancelledBy,
   ErrorStatus,
+  FeedbackStatus,
   NotificationStatus,
   SalonStatus,
   ServiceStatus,
@@ -69,6 +70,8 @@ export class SalonsPlatformAnalyticsService {
       failedWa7dGroups,
       workingHoursGroups,
       unresolvedErrorGroups,
+      feedbackAllGroups,
+      feedbackUnresolvedGroups,
     ] = await Promise.all([
       this.prisma.appointment.groupBy({
         by: ['salonId', 'status'],
@@ -99,6 +102,17 @@ export class SalonsPlatformAnalyticsService {
         where: { status: ErrorStatus.UNRESOLVED },
         _count: { _all: true },
       }),
+      this.prisma.appointmentFeedback.groupBy({
+        by: ['salonId'],
+        where: { salonId: { in: salonIds } },
+        _count: { _all: true },
+        _avg: { rating: true },
+      }),
+      this.prisma.appointmentFeedback.groupBy({
+        by: ['salonId'],
+        where: { salonId: { in: salonIds }, status: FeedbackStatus.NEEDS_ATTENTION },
+        _count: { _all: true },
+      }),
     ]);
 
     const recent7dMap = new Map<string, number>(
@@ -117,6 +131,26 @@ export class SalonsPlatformAnalyticsService {
       if (row.salonId) {
         errorBySalonMap.set(row.salonId, row._count._all);
       }
+    }
+
+    const feedbackBySalonMap = new Map<string, { count: number; avgRating: number | null }>();
+    let totalReviewsCount = 0;
+    for (const row of feedbackAllGroups) {
+      totalReviewsCount += row._count._all;
+      feedbackBySalonMap.set(row.salonId, {
+        count: row._count._all,
+        avgRating:
+          row._count._all > 0 && row._avg?.rating !== null
+            ? Number(Number(row._avg.rating).toFixed(2))
+            : null,
+      });
+    }
+
+    const unresolvedReviewsMap = new Map<string, number>();
+    let unresolvedReviewsCount = 0;
+    for (const row of feedbackUnresolvedGroups) {
+      unresolvedReviewsCount += row._count._all;
+      unresolvedReviewsMap.set(row.salonId, row._count._all);
     }
 
     const apptSummaryMap = new Map<string, { completed: number; cancelled: number }>();
@@ -147,6 +181,8 @@ export class SalonsPlatformAnalyticsService {
       const appts7d = recent7dMap.get(s.id) ?? 0;
       const waFailed = failedWaMap.get(s.id) ?? 0;
       const unresolvedErrors = errorBySalonMap.get(s.id) ?? 0;
+      const feedbackStat = feedbackBySalonMap.get(s.id) || { count: 0, avgRating: null };
+      const unresolvedIssuesCount = unresolvedReviewsMap.get(s.id) ?? 0;
       const summary = apptSummaryMap.get(s.id) || { completed: 0, cancelled: 0 };
       const totalAppts = s._count?.appointments ?? 0;
 
@@ -180,6 +216,9 @@ export class SalonsPlatformAnalyticsService {
           cancelRatePct,
           failedWhatsapp7d: waFailed,
           unresolvedErrors,
+          reviewCount: feedbackStat.count,
+          avgRating: feedbackStat.avgRating,
+          unresolvedIssuesCount,
           openDaysCount,
           needsSetup,
           healthBadge,
@@ -199,6 +238,8 @@ export class SalonsPlatformAnalyticsService {
         completionRatePct,
         failedWhatsapp7d,
         unresolvedErrors: totalUnresolvedErrors,
+        totalReviewsCount,
+        unresolvedReviewsCount,
       },
       salons: enrichedSalons,
     };

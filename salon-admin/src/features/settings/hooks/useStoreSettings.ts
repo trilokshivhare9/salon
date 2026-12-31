@@ -53,6 +53,7 @@ export function useStoreSettings() {
                 ...existing.salon,
                 name: updated.salon.name || existing.salon.name,
                 city: updated.salon.city ?? existing.salon.city,
+                googleReviewUrl: updated.salon.googleReviewUrl ?? null,
               }
             : null,
         });

@@ -235,15 +235,15 @@ export function QueueItemCard({
 
       {/* Single Clean Footer Action Strip */}
       {hasFooterActions ? (
-        <div className="mt-2 flex flex-wrap items-center justify-between gap-1.5 border-t border-hairline/70 pt-2">
-          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
+        <div className="mt-2 flex flex-wrap items-center justify-between gap-1 border-t border-hairline/70 pt-2">
+          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1">
             {isPendingQuick && onAcceptQuick && onDeclineQuick ? (
               <>
                 <button
                   type="button"
                   disabled={busy}
                   onClick={() => onAcceptQuick(item.id)}
-                  className="inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-lg bg-brand px-2.5 text-[11px] font-bold text-white shadow-2xs transition hover:bg-brand-hover disabled:cursor-not-allowed disabled:opacity-55 sm:h-8 sm:rounded-xl sm:px-3 sm:text-xs"
+                  className="inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-lg bg-brand px-2.5 text-[11px] font-bold text-white shadow-2xs transition hover:bg-brand-hover disabled:cursor-not-allowed disabled:opacity-55"
                 >
                   {busy ? <Loader2 size={11} className="animate-spin" /> : <Check size={11} />}
                   Accept
@@ -252,19 +252,19 @@ export function QueueItemCard({
                   type="button"
                   disabled={busy}
                   onClick={() => onDeclineQuick(item.id, 'Salon chair busy')}
-                  className="inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border border-rose-500/35 bg-rose-500/10 px-2.5 text-[11px] font-bold text-rose-600 transition hover:bg-rose-500/20 disabled:cursor-not-allowed disabled:opacity-55 dark:text-rose-400 sm:h-8 sm:rounded-xl sm:px-3 sm:text-xs"
+                  className="inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border border-rose-500/35 bg-rose-500/10 px-2.5 text-[11px] font-bold text-rose-600 transition hover:bg-rose-500/20 disabled:cursor-not-allowed disabled:opacity-55 dark:text-rose-400"
                 >
                   <X size={11} /> Decline
                 </button>
               </>
             ) : isCompleted ? (
-              <span className="inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-lg border border-emerald-500/30 bg-tint px-2.5 text-[11px] font-bold text-brand-text sm:h-8 sm:rounded-xl sm:text-xs">
-                <CheckCircle2 size={12} className="shrink-0" />
+              <span className="inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-lg border border-emerald-500/30 bg-tint px-2.5 text-[11px] font-bold text-brand-text">
+                <CheckCircle2 size={11} className="shrink-0" />
                 Visit Done
               </span>
             ) : isClosed ? (
-              <span className="inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-lg border border-rose-500/30 bg-rose-500/10 px-2.5 text-[11px] font-bold text-rose-600 dark:text-rose-400 sm:h-8 sm:rounded-xl sm:text-xs">
-                <XCircle size={12} className="shrink-0" />
+              <span className="inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-lg border border-rose-500/30 bg-rose-500/10 px-2.5 text-[11px] font-bold text-rose-600 dark:text-rose-400">
+                <XCircle size={11} className="shrink-0" />
                 {status === AppointmentStatus.REJECTED ? 'Declined' : 'Cancelled'}
               </span>
             ) : (
@@ -276,7 +276,7 @@ export function QueueItemCard({
                     onClick={() =>
                       onAdvanceStatus(item.id, actions.primaryAction!.nextStatus)
                     }
-                    className="inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-lg bg-brand px-2.5 text-[11px] font-bold text-white shadow-2xs transition hover:bg-brand-hover disabled:cursor-not-allowed disabled:opacity-55 sm:h-8 sm:rounded-xl sm:px-3 sm:text-xs"
+                    className="inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-lg bg-brand px-2.5 text-[11px] font-bold text-white shadow-2xs transition hover:bg-brand-hover disabled:cursor-not-allowed disabled:opacity-55"
                   >
                     {busy ? <Loader2 size={11} className="animate-spin" /> : null}
                     {actions.primaryAction.label}
@@ -299,16 +299,16 @@ export function QueueItemCard({
                         ? 'Skip reminder & mark ready for visit'
                         : 'Confirm slot directly'
                     }
-                    className={`inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border px-2.5 text-[11px] font-bold shadow-2xs transition disabled:cursor-not-allowed disabled:opacity-55 sm:h-8 sm:gap-1.5 sm:rounded-xl sm:px-3 sm:text-xs ${
+                    className={`inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border px-2 text-[11px] font-bold shadow-2xs transition disabled:cursor-not-allowed disabled:opacity-55 ${
                       isSkipReminderAction
                         ? 'border-sky-500/45 bg-sky-500/14 text-sky-800 hover:bg-sky-500/22 dark:border-sky-400/40 dark:bg-sky-500/18 dark:text-sky-200'
                         : 'border-amber-500/50 bg-amber-500/16 text-amber-900 hover:bg-amber-500/24 dark:border-amber-400/45 dark:bg-amber-500/18 dark:text-amber-200'
                     }`}
                   >
                     {isSkipReminderAction ? (
-                      <BellOff size={11} className="shrink-0 sm:h-3 sm:w-3" />
+                      <BellOff size={11} className="shrink-0" />
                     ) : (
-                      <CheckCircle2 size={11} className="shrink-0 sm:h-3 sm:w-3" />
+                      <CheckCircle2 size={11} className="shrink-0" />
                     )}
                     {cutoffBypass.label}
                   </button>
@@ -319,7 +319,7 @@ export function QueueItemCard({
                     onClick={() =>
                       onAdvanceStatus(item.id, actions.secondarySeatAction!.nextStatus)
                     }
-                    className="inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border border-hairline bg-surface px-2.5 text-[11px] font-bold text-ink transition hover:border-mintborder hover:text-brand-text disabled:cursor-not-allowed disabled:opacity-55 sm:h-8 sm:rounded-xl sm:px-3 sm:text-xs"
+                    className="inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border border-hairline bg-surface px-2 text-[11px] font-bold text-ink transition hover:border-mintborder hover:text-brand-text disabled:cursor-not-allowed disabled:opacity-55"
                   >
                     {actions.secondarySeatAction.label}
                   </button>
@@ -327,9 +327,9 @@ export function QueueItemCard({
                   <Link
                     to={detailPath}
                     state={{ booking: item }}
-                    className="inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-lg border border-amber-500/35 bg-amber-500/10 px-2.5 text-[11px] font-bold text-amber-800 transition hover:bg-amber-500/20 dark:text-amber-300 sm:h-8 sm:rounded-xl sm:text-xs"
+                    className="inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-lg border border-amber-500/35 bg-amber-500/10 px-2 text-[11px] font-bold text-amber-800 transition hover:bg-amber-500/20 dark:text-amber-300"
                   >
-                    View Slot <ArrowUpRight size={12} />
+                    View Slot <ArrowUpRight size={11} />
                   </Link>
                 ) : null}
               </>
@@ -337,16 +337,15 @@ export function QueueItemCard({
           </div>
 
           {/* Utility Icon Buttons on Right: Call · Add Service · Cancel / Details */}
-          <div className="flex shrink-0 items-center gap-1.5">
+          <div className="flex shrink-0 items-center gap-1">
             {item.customer?.phone ? (
               <a
                 href={`tel:${item.customer.phone}`}
                 title={`Call ${item.customer.phone}`}
                 aria-label={`Call ${item.customer.name || 'client'}`}
-                className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-hairline bg-canvas text-ink-secondary transition hover:border-mintborder hover:bg-tint hover:text-brand-text sm:h-8 sm:w-8 sm:rounded-xl 2xl:w-auto 2xl:gap-1 2xl:px-2.5"
+                className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-hairline bg-canvas text-ink-secondary transition hover:border-mintborder hover:bg-tint hover:text-brand-text"
               >
                 <Phone size={12} className="text-brand" />
-                <span className="hidden text-[11px] font-bold 2xl:inline">Call</span>
               </a>
             ) : null}
 
@@ -357,10 +356,9 @@ export function QueueItemCard({
                 onClick={() => onOpenAddons(item)}
                 title="Add service to this visit"
                 aria-label="Add service"
-                className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-hairline bg-surface text-ink-secondary transition hover:border-mintborder hover:text-ink disabled:opacity-50 sm:h-8 sm:w-8 sm:rounded-xl 2xl:w-auto 2xl:gap-1 2xl:px-2.5"
+                className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-hairline bg-surface text-ink-secondary transition hover:border-mintborder hover:text-ink disabled:opacity-50"
               >
-                <Plus size={13} />
-                <span className="hidden text-[11px] font-bold 2xl:inline">Service</span>
+                <Plus size={12} />
               </button>
             ) : null}
 
@@ -371,16 +369,15 @@ export function QueueItemCard({
                 onClick={() => onOpenCancel(item)}
                 title="Cancel booking"
                 aria-label="Cancel booking"
-                className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-rose-500/30 bg-rose-500/[0.06] text-rose-600 transition hover:border-rose-500/50 hover:bg-rose-500/15 disabled:opacity-50 dark:text-rose-400 sm:h-8 sm:w-8 sm:rounded-xl 2xl:w-auto 2xl:gap-1 2xl:px-2"
+                className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-rose-500/30 bg-rose-500/[0.06] text-rose-600 transition hover:border-rose-500/50 hover:bg-rose-500/15 disabled:opacity-50 dark:text-rose-400"
               >
-                <XCircle size={13} />
-                <span className="hidden text-[11px] font-bold 2xl:inline">Cancel</span>
+                <XCircle size={12} />
               </button>
             ) : isTerminal && detailPath ? (
               <Link
                 to={detailPath}
                 state={{ booking: item }}
-                className="inline-flex h-7 items-center gap-0.5 whitespace-nowrap rounded-lg border border-hairline bg-canvas px-2.5 text-[11px] font-bold text-ink-secondary transition hover:border-mintborder hover:bg-tint hover:text-brand-text sm:h-8 sm:rounded-xl sm:text-xs"
+                className="inline-flex h-7 items-center gap-0.5 whitespace-nowrap rounded-lg border border-hairline bg-canvas px-2 text-[11px] font-bold text-ink-secondary transition hover:border-mintborder hover:bg-tint hover:text-brand-text"
               >
                 Details →
               </Link>

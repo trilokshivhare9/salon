@@ -178,6 +178,7 @@ export const ENDPOINTS = {
     ERRORS: (query = '') => `/super-admin/errors${query ? (query.startsWith('?') ? query : `?${query}`) : ''}`,
     ERROR_BY_ID: (id) => `/super-admin/errors/${id}`,
     ERROR_RESOLVE: (id) => `/super-admin/errors/${id}/resolve`,
+    REVIEWS: (query = '') => `/super-admin/reviews${query ? (query.startsWith('?') ? query : `?${query}`) : ''}`,
     TENANTS: '/super-admin/tenants',
     TENANT_BY_ID: (id) => `/super-admin/tenants/${id}`,
     TOGGLE_STATUS: (id) => `/super-admin/tenants/${id}/toggle-status`,

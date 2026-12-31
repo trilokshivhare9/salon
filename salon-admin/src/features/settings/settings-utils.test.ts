@@ -4,6 +4,7 @@ import {
   buildWhatsAppQrInfo,
   composeAddressString,
   evaluatePasswordStrength,
+  isRawGpsCoordinateUrl,
   parseAddressParts,
   validateBookingPolicyInput,
 } from '@/features/settings/utils/settings-helpers';
@@ -97,5 +98,18 @@ describe('settings-helpers', () => {
         addressParts: ['Vijay Nagar', 'Indore'],
       }),
     ).toBe('https://www.google.com/maps/dir/?api=1&destination=22.7533,75.8937');
+  });
+
+  it('rejects raw GPS coordinate URLs when validating Google Review links', () => {
+    expect(isRawGpsCoordinateUrl('https://maps.google.com/?q=22.7196,75.8577')).toBe(
+      true,
+    );
+    expect(isRawGpsCoordinateUrl('https://www.google.com/maps/@22.71,75.85,17z')).toBe(
+      true,
+    );
+    expect(isRawGpsCoordinateUrl('https://g.page/r/CyX_test/review')).toBe(false);
+    expect(
+      isRawGpsCoordinateUrl('https://search.google.com/local/writereview?placeid=123'),
+    ).toBe(false);
   });
 });

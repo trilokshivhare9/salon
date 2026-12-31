@@ -10,11 +10,12 @@ export class PlatformAdminPortal {
     this.container = document.getElementById(containerId);
     this.currentUser = currentUser;
     this.data = null;
-    this.activeTab = 'tenants'; // 'tenants' | 'errors'
+    this.activeTab = 'tenants'; // 'tenants' | 'reviews' | 'errors'
     this.selectedSalonId = null;
     this.searchQuery = '';
     this.healthFilter = 'ALL'; // 'ALL' | 'HEALTHY' | 'NEEDS_SETUP' | 'IDLE_7D' | 'ATTENTION'
     this.errorLogFilters = { status: 'UNRESOLVED', severity: '', search: '', page: 1, limit: 20 };
+    this.reviewFilters = { sentiment: '', status: '', salonId: '', page: 1, limit: 25 };
     ensureSuperAdminDesignStyles();
   }
 
@@ -92,6 +93,7 @@ export class PlatformAdminPortal {
     ensureSuperAdminDesignStyles();
     const { stats, salons } = this.data;
     const unresolvedErrors = stats.unresolvedErrors ?? 0;
+    const unresolvedReviews = stats.unresolvedReviewsCount ?? 0;
 
     this.container.innerHTML = `
       <div class="sa-root">
@@ -127,6 +129,11 @@ export class PlatformAdminPortal {
                 <span>Salon Tenants</span>
                 <span class="sa-tab-count">${salons.length}</span>
               </button>
+              <button class="sa-tab ${this.activeTab === 'reviews' ? 'is-active' : ''}" id="tab-btn-reviews">
+                ${Icons.star ? Icons.star({ size: 14 }) : Icons.checkCircle2({ size: 14 })}
+                <span>Client Reviews &amp; Alerts</span>
+                ${unresolvedReviews > 0 ? `<span class="sa-tab-count is-danger">${unresolvedReviews}</span>` : ''}
+              </button>
               <button class="sa-tab ${this.activeTab === 'errors' ? 'is-active' : ''}" id="tab-btn-errors">
                 ${Icons.alertTriangle({ size: 14 })}
                 <span>System Error Logs</span>
@@ -150,6 +157,8 @@ export class PlatformAdminPortal {
 
     if (this.activeTab === 'errors') {
       this.renderErrorLogsView();
+    } else if (this.activeTab === 'reviews') {
+      this.renderPlatformReviewsView();
     } else if (this.selectedSalonId) {
       const mountEl = document.getElementById('salon-detail-mount');
       if (mountEl) {
@@ -403,6 +412,14 @@ export class PlatformAdminPortal {
                     </div>
                   </div>
 
+                  <div style="display: flex; justify-content: space-between; align-items: center; padding: 6px 10px; border-radius: 8px; background: rgba(15, 23, 42, 0.55); border: 1px solid var(--sa-border); font-size: 11.5px;">
+                    <span style="color: var(--sa-text-secondary);">
+                      Client Rating: <strong style="color: #fcd34d;">${m.reviewCount > 0 && m.avgRating !== null ? `★ ${Number(m.avgRating).toFixed(1)}` : 'No ratings'}</strong>
+                      <span style="color: var(--sa-text-muted);">(${m.reviewCount ?? 0})</span>
+                    </span>
+                    ${(m.unresolvedIssuesCount ?? 0) > 0 ? `<span class="sa-badge sa-badge-rose" style="font-size: 10.5px;">${m.unresolvedIssuesCount} open issue${m.unresolvedIssuesCount === 1 ? '' : 's'}</span>` : `<span style="color: var(--sa-text-muted);">0 open issues</span>`}
+                  </div>
+
                   <!-- Card Actions Footer -->
                   <div style="display: flex; gap: 6px; align-items: center; padding-top: 10px; border-top: 1px solid var(--sa-border);">
                     <button type="button" class="sa-btn sa-btn-primary btn-inspect-salon" data-id="${s.id}" style="flex: 1;">
@@ -650,6 +667,171 @@ export class PlatformAdminPortal {
       });
     } catch (err) {
       container.innerHTML = `<div class="sa-panel" style="color: #fda4af; padding: 20px;">Error loading system error logs: ${err.message}</div>`;
+    }
+  }
+
+  async renderPlatformReviewsView() {
+    const container = document.getElementById('platform-subview-container');
+    if (!container) return;
+    ensureSuperAdminDesignStyles();
+
+    const escapeHtml = (val) =>
+      String(val ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+
+    container.innerHTML = `
+      <div class="sa-panel" style="text-align: center; padding: 48px 24px; color: var(--sa-text-muted); font-size: 13px;">
+        Loading platform client reviews &amp; alerts...
+      </div>
+    `;
+
+    try {
+      const res = await ApiClient.getSuperAdminReviews(this.reviewFilters);
+      const payload = res?.data && !Array.isArray(res?.reviews) ? res.data : res;
+      const summary = payload?.summary || {
+        totalReviews: 0,
+        averageRating: 0,
+        unresolvedCount: 0,
+        negativeCount: 0,
+        positiveCount: 0,
+      };
+      const reviews = payload?.reviews || [];
+
+      const filterChips = [
+        { key: 'ALL', label: 'All Feedback', status: '', sentiment: '' },
+        { key: 'NEEDS_ATTENTION', label: 'Needs Attention', status: 'NEEDS_ATTENTION', sentiment: '' },
+        { key: 'NEGATIVE', label: '😕 Not Happy', status: '', sentiment: 'NEGATIVE' },
+        { key: 'NEUTRAL', label: '🙂 Could Be Better', status: '', sentiment: 'NEUTRAL' },
+        { key: 'POSITIVE', label: '😍 Loved It', status: '', sentiment: 'POSITIVE' },
+        { key: 'RESOLVED', label: 'Resolved', status: 'RESOLVED', sentiment: '' },
+      ];
+
+      container.innerHTML = `
+        <div class="sa-kpi-strip">
+          <div class="sa-kpi-cell is-tone-amber">
+            <div class="sa-kpi-label"><span>Platform Avg Rating</span></div>
+            <div class="sa-kpi-value" style="color: #fcd34d;">${summary.totalReviews ? `★ ${Number(summary.averageRating).toFixed(1)}` : '—'}</div>
+            <div class="sa-kpi-meta">${summary.totalReviews} rated visit${summary.totalReviews === 1 ? '' : 's'} overall</div>
+          </div>
+          <div class="sa-kpi-cell ${summary.unresolvedCount > 0 ? 'is-tone-rose' : 'is-tone-emerald'}">
+            <div class="sa-kpi-label"><span>Open Negative Issues</span></div>
+            <div class="sa-kpi-value" style="color: ${summary.unresolvedCount > 0 ? '#fda4af' : '#6ee7b7'};">${summary.unresolvedCount}</div>
+            <div class="sa-kpi-meta">Needs Attention across salons</div>
+          </div>
+          <div class="sa-kpi-cell is-tone-emerald">
+            <div class="sa-kpi-label"><span>5★ Loved It</span></div>
+            <div class="sa-kpi-value" style="color: #6ee7b7;">${summary.positiveCount}</div>
+            <div class="sa-kpi-meta">${summary.negativeCount} negative total</div>
+          </div>
+        </div>
+
+        <div class="sa-panel">
+          <div class="sa-panel-header">
+            <div>
+              <div class="sa-panel-title">Cross-Salon Feedback Monitor (${reviews.length})</div>
+              <div class="sa-panel-sub">Real-time post-visit WhatsApp ratings across every tenant salon.</div>
+            </div>
+            <button class="sa-btn" id="btn-refresh-reviews">${Icons.refreshCw({ size: 13 })} Refresh</button>
+          </div>
+
+          <div style="display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 16px;">
+            ${filterChips.map((c) => {
+              const isActive =
+                this.reviewFilters.status === c.status &&
+                this.reviewFilters.sentiment === c.sentiment;
+              return `
+                <button type="button" class="sa-seg-btn btn-platform-review-filter ${isActive ? 'is-active' : ''}" data-status="${c.status}" data-sentiment="${c.sentiment}">
+                  ${c.label}
+                </button>
+              `;
+            }).join('')}
+          </div>
+
+          <div class="sa-table-wrap">
+            ${reviews.length === 0 ? `
+              <div style="text-align: center; padding: 44px 20px; border: 1px dashed var(--sa-border); border-radius: 10px; color: var(--sa-text-muted); font-size: 13px;">
+                No client feedback matches the selected filter.
+              </div>
+            ` : `
+              <table class="sa-table">
+                <thead>
+                  <tr>
+                    <th>Salon</th>
+                    <th>Client &amp; Service</th>
+                    <th>Stylist</th>
+                    <th>Rating</th>
+                    <th>Reason / Note</th>
+                    <th>Status</th>
+                    <th>Submitted</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${reviews.map((r) => {
+                    const sentBadge =
+                      r.sentiment === 'POSITIVE'
+                        ? { cls: 'sa-badge-emerald', label: `😍 ${r.rating}★ Loved It` }
+                        : r.sentiment === 'NEGATIVE'
+                          ? { cls: 'sa-badge-rose', label: `😕 ${r.rating}★ Not Happy` }
+                          : { cls: 'sa-badge-amber', label: `🙂 ${r.rating}★ Could Be Better` };
+                    const statusBadge =
+                      r.status === 'NEEDS_ATTENTION'
+                        ? { cls: 'sa-badge-rose', dot: 'sa-dot-rose', label: 'Needs Attention' }
+                        : r.status === 'RESOLVED'
+                          ? { cls: 'sa-badge-emerald', dot: 'sa-dot-emerald', label: 'Resolved' }
+                          : { cls: 'sa-badge-slate', dot: 'sa-dot-slate', label: 'Submitted' };
+                    return `
+                      <tr>
+                        <td>
+                          <div style="font-weight: 600; color: var(--sa-text-primary);">${escapeHtml(r.salonName)}</div>
+                          <div class="sa-mono" style="font-size: 11px; color: var(--sa-text-muted);">${escapeHtml(r.salonCode || r.salonSlug)}</div>
+                        </td>
+                        <td>
+                          <div style="font-weight: 500; color: var(--sa-text-primary);">${escapeHtml(r.customerName)}</div>
+                          <div style="font-size: 11.5px; color: var(--sa-text-muted);">${escapeHtml(r.serviceName)}</div>
+                        </td>
+                        <td style="color: var(--sa-text-secondary);">${escapeHtml(r.stylistName)}</td>
+                        <td><span class="sa-badge ${sentBadge.cls}">${sentBadge.label}</span></td>
+                        <td style="max-width: 280px;">
+                          ${r.reasonTag ? `<span class="sa-badge sa-badge-violet" style="margin-bottom: 4px;">${escapeHtml(r.reasonTag)}</span>` : ''}
+                          ${r.comment ? `<div style="font-size: 12px; color: var(--sa-text-primary); font-style: italic;">“${escapeHtml(r.comment)}”</div>` : '<span style="color: var(--sa-text-muted); font-size: 11.5px;">—</span>'}
+                          ${r.ownerNote ? `<div style="font-size: 11px; color: #6ee7b7; margin-top: 2px;">Owner: ${escapeHtml(r.ownerNote)}</div>` : ''}
+                        </td>
+                        <td>
+                          <span class="sa-badge ${statusBadge.cls}">
+                            <span class="sa-dot ${statusBadge.dot}"></span>
+                            ${statusBadge.label}
+                          </span>
+                        </td>
+                        <td style="white-space: nowrap; font-size: 12px; color: var(--sa-text-muted);">
+                          ${r.createdAt ? new Date(r.createdAt).toLocaleString() : '—'}
+                        </td>
+                      </tr>
+                    `;
+                  }).join('')}
+                </tbody>
+              </table>
+            `}
+          </div>
+        </div>
+      `;
+
+      container.querySelectorAll('.btn-platform-review-filter').forEach((btn) => {
+        btn.addEventListener('click', (e) => {
+          this.reviewFilters.status = e.currentTarget.getAttribute('data-status') || '';
+          this.reviewFilters.sentiment = e.currentTarget.getAttribute('data-sentiment') || '';
+          this.reviewFilters.page = 1;
+          this.renderPlatformReviewsView();
+        });
+      });
+
+      document.getElementById('btn-refresh-reviews')?.addEventListener('click', () => {
+        this.renderPlatformReviewsView();
+      });
+    } catch (err) {
+      container.innerHTML = `<div class="sa-panel" style="color: #fda4af; padding: 20px;">Error loading platform client reviews: ${escapeHtml(err.message)}</div>`;
     }
   }
 
@@ -2320,6 +2502,13 @@ export class PlatformAdminPortal {
   attachEventListeners() {
     document.getElementById('tab-btn-tenants')?.addEventListener('click', () => {
       this.activeTab = 'tenants';
+      this.selectedSalonId = null;
+      window.location.hash = '#super-admin';
+      this.render();
+    });
+
+    document.getElementById('tab-btn-reviews')?.addEventListener('click', () => {
+      this.activeTab = 'reviews';
       this.selectedSalonId = null;
       window.location.hash = '#super-admin';
       this.render();

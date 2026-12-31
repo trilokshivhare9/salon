@@ -41,6 +41,10 @@ export class UpdateSalonDto {
 
   @IsOptional()
   @IsString()
+  googleReviewUrl?: string;
+
+  @IsOptional()
+  @IsString()
   locationType?: string;
 
   @IsOptional()

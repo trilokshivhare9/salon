@@ -304,6 +304,15 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
           });
           return;
         }
+        if (payload.type === 'FEEDBACK_RECEIVED') {
+          void queryClient.invalidateQueries({ queryKey: ['reviews'] });
+          void queryClient.invalidateQueries({ queryKey: ['bookings'] });
+          void queryClient.invalidateQueries({ queryKey: ['customers'] });
+          void queryClient.invalidateQueries({
+            queryKey: notificationsQueryKeys.all,
+          });
+          return;
+        }
 
         if (!isSelfOrigin) {
           void queryClient.invalidateQueries({ queryKey: deskQueryKeys.all });

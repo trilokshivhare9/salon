@@ -19,6 +19,7 @@ export interface SalonRealtimeEvent {
     | 'SERVICE_UPDATED'
     | 'CUSTOMER_UPDATED'
     | 'NOTIFICATIONS_UPDATED'
+    | 'FEEDBACK_RECEIVED'
     | 'WHATSAPP_DELIVERY_FAILED';
   data: any;
   timestamp: string;

@@ -42,6 +42,10 @@ export class UpdateSalonSectionDto {
 
   @IsOptional()
   @IsString()
+  googleReviewUrl?: string;
+
+  @IsOptional()
+  @IsString()
   locationType?: string;
 
   @IsOptional()
@@ -96,6 +100,10 @@ export class UpdatePersonalProfileDto {
   @IsOptional()
   @IsString()
   googleMapsUrl?: string;
+
+  @IsOptional()
+  @IsString()
+  googleReviewUrl?: string;
 
   @IsOptional()
   @IsString()

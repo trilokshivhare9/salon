@@ -142,5 +142,9 @@ export function normalizeAppointmentRecord(raw: unknown): BookingRecord {
       ? asString(rec.cancellationReason)
       : null,
     notes: rec.notes ? asString(rec.notes) : null,
+    feedback:
+      rec.feedback && typeof rec.feedback === 'object'
+        ? (rec.feedback as BookingRecord['feedback'])
+        : null,
   };
 }
